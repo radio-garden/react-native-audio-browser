@@ -166,16 +166,16 @@ describe("a section's queue", () => {
     const offline = makeManager('path', '/recent', null)
     const { tapped } = await tapSecond(offline)
     const track = { title: 'b', src: 'b.mp3', path: tapped }
-    await offline.resolveMediaItemsForPlayback([track], 0, 0)
+    const first = await offline.resolveMediaItemsForPlayback([track], 0, 0)
     // A tap skips in place only when its parent is the queue's source.
-    expect(offline.queueSourcePath).toBe('/home')
+    expect(first.sourcePath).toBe('/home')
     expect(BrowserPathHelper.stripTrackId(tapped)).not.toBe('/home')
 
     const online = makeManager('path')
     await online.navigatePath('/home')
     const again = await online.resolveMediaItemsForPlayback([track], 0, 0)
     expect(again.tracks.map((t) => t.src)).toEqual(['a.mp3', 'b.mp3', 'c.mp3'])
-    expect(online.queueSourcePath).toBe('/recent')
+    expect(again.sourcePath).toBe('/recent')
   })
 
   it('absent queues only the section itself', async () => {

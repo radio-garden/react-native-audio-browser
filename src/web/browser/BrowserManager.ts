@@ -937,14 +937,21 @@ export class BrowserManager {
    * @param startIndex The starting index
    * @param startPositionMs The starting position in milliseconds
    * @param searchQuery Optional search query that generated these tracks
-   * @returns Object with expanded tracks and starting index
+   * @returns Object with expanded tracks and starting index, and the parent
+   *   path the queue was expanded from, which the caller records as
+   *   {@link queueSourcePath} when it applies the queue
    */
   async resolveMediaItemsForPlayback(
     tracks: Track[],
     startIndex: number,
     startPositionMs: number,
     searchQuery?: string
-  ): Promise<{ tracks: Track[]; startIndex: number; startPositionMs: number }> {
+  ): Promise<{
+    tracks: Track[]
+    startIndex: number
+    startPositionMs: number
+    sourcePath?: string
+  }> {
     // Single track: check for search context or contextual path
     if (tracks.length === 1) {
       const track = assertedNotNullish(tracks[0])
@@ -991,12 +998,11 @@ export class BrowserManager {
         const expanded = await this.expandQueueFromContextualPath(trackPath)
 
         if (expanded) {
-          // Store source path for optimization by caller on next invocation
-          this._queueSourcePath = expanded.sourcePath
           return {
             tracks: expanded.tracks,
             startIndex: expanded.selectedIndex,
-            startPositionMs
+            startPositionMs,
+            sourcePath: expanded.sourcePath
           }
         }
       }
