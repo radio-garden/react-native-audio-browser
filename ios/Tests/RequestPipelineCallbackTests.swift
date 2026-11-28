@@ -1,0 +1,60 @@
+@testable import AudioBrowserTestable
+import Foundation
+import Testing
+
+@MainActor
+@Suite("RequestPipeline's config callbacks")
+struct RequestPipelineCallbackTests {
+  private let pipeline = RequestPipeline(callbackTimeout: .milliseconds(50))
+
+  init() {
+    pipeline.config.request = TransformableRequestConfig(baseUrl: "https://api.example.com")
+  }
+
+  private func mediaUrl() async throws -> String {
+    let pipeline = pipeline
+    return try await withinTimeLimit { @MainActor in
+      await pipeline.resolveMediaUrl("/stream/1", track: Track(src: "/stream/1", title: "One")).url
+    }
+  }
+
+  @Test func aMediaTransformThatNeverSettlesFallsBackToTheRequestLayer() async throws {
+    pipeline.config.media = MediaRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
+
+    #expect(try await mediaUrl() == "https://api.example.com/stream/1")
+  }
+
+  @Test func aSyncMediaTransformThatNeverSettlesFallsBackToTheRequestLayer() async throws {
+    pipeline.config.media = MediaRequestConfig(transformSync: { _, _ in .pending() })
+
+    #expect(try await mediaUrl() == "https://api.example.com/stream/1")
+  }
+
+  @Test func aMediaResolveThatNeverSettlesFallsBackToTheLayeredConfig() async throws {
+    pipeline.config.media = MediaRequestConfig(resolve: { _ in .resolved(withResult: .pending()) })
+
+    #expect(try await mediaUrl() == "https://api.example.com/stream/1")
+  }
+
+  @Test func aBrowseTransformThatNeverSettlesFailsTheBrowse() async throws {
+    pipeline.config.browse = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
+    let pipeline = pipeline
+
+    let error = await #expect(throws: BrowserError.self) {
+      try await withinTimeLimit { @MainActor in _ = try await pipeline.fetchPage(nil, path: "/a", params: [:]) }
+    }
+
+    #expect(error?.localizedDescription == "JS callback outran 50ms")
+  }
+
+  @Test func anArtworkTransformThatNeverSettlesLeavesNoArtwork() async throws {
+    let pipeline = pipeline
+    pipeline.config.artwork = ArtworkRequestConfig(transform: { _ in .resolved(withResult: .pending()) })
+
+    let uri = try await withinTimeLimit { @MainActor in
+      await pipeline.resolveArtworkUrl(track: Track(artwork: .first("/art/1.png"), title: "One"), perRouteConfig: nil)?.uri
+    }
+
+    #expect(uri == nil)
+  }
+}

@@ -11,10 +11,9 @@ extension Promise {
     try await awaitCallback(subscribe)
   }
 
-  /// Throws `CallbackTimeoutError` after `callbackFallbackTimeout`; only for a caller with a
-  /// fallback.
-  func awaitOrTimeout() async throws -> T {
-    try await awaitCallback(timeout: callbackFallbackTimeout, subscribe)
+  /// Throws `CallbackTimeoutError` after `timeout`.
+  func awaitOrTimeout(_ timeout: Duration = callbackFallbackTimeout) async throws -> T {
+    try await awaitCallback(timeout: timeout, subscribe)
   }
 
   /// `awaitCancellable` for a promise a JS callback returned.
@@ -27,8 +26,8 @@ extension Promise {
   }
 
   /// The timeout covers both promises.
-  func awaitNestedOrTimeout<U>() async throws -> U where T == Promise<U> {
-    try await awaitCallback(timeout: callbackFallbackTimeout, subscribeNested)
+  func awaitNestedOrTimeout<U>(_ timeout: Duration = callbackFallbackTimeout) async throws -> U where T == Promise<U> {
+    try await awaitCallback(timeout: timeout, subscribeNested)
   }
 
   private func subscribe(_ deliver: @escaping @Sendable (Result<T, Error>) -> Void) {

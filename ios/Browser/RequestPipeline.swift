@@ -10,6 +10,7 @@ import os.log
 final class RequestPipeline {
   let logger = Logger(subsystem: "com.audiobrowser", category: "RequestPipeline")
   private let httpClient: HttpClient
+  private let callbackTimeout: Duration
   private let requestLayer = GenerationMemo<TransformableRequestConfig?>()
   private let browseLayer = GenerationMemo<TransformableRequestConfig?>()
 
@@ -17,8 +18,9 @@ final class RequestPipeline {
     didSet { invalidateLayers() }
   }
 
-  nonisolated init(httpClient: HttpClient = HttpClient()) {
+  nonisolated init(httpClient: HttpClient = HttpClient(), callbackTimeout: Duration = callbackFallbackTimeout) {
     self.httpClient = httpClient
+    self.callbackTimeout = callbackTimeout
   }
 
   /// Resolves the request and browse layers again on next use, as after a locale change.
@@ -282,14 +284,15 @@ final class RequestPipeline {
 
   /// Awaits an async config callback, which crosses the bridge as `Promise<Promise<…>>` (the
   /// bridge hop, then the JS promise): a single await hands a `Promise` downstream. Copies the
-  /// result out.
+  /// result out. Throws `CallbackTimeoutError` after `callbackTimeout`.
   func awaitAsyncConfig(_ promise: Promise<Promise<RequestConfig>>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitNested())
+    try await extractConfig(promise.awaitNestedOrTimeout(callbackTimeout))
   }
 
-  /// Awaits a sync config callback (one bridge await) and copies the result out.
+  /// Awaits a sync config callback (one bridge await) and copies the result out, timing out as
+  /// `awaitAsyncConfig` does.
   func awaitSyncConfig(_ promise: Promise<RequestConfig>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitCancellable())
+    try await extractConfig(promise.awaitOrTimeout(callbackTimeout))
   }
 
   /// A copy of `config`, so nothing reads the Nitro bridge's value after its Promise is gone.
