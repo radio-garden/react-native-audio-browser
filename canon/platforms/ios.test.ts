@@ -4,9 +4,37 @@ import { ios } from './runners'
 /**
  * ios/Tests/GenerationMemoTests.swift
  *
+ * @canon spec-requests-during-a-run-share-it
+ */
+ios('GenerationMemoTests › concurrentCallersShareOneComputation', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-resolver-is-reused-within-a-generation
+ */
+ios('GenerationMemoTests › keepsTheValueWithinAGeneration', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-new-generation-runs-the-resolver-again
+ */
+ios('GenerationMemoTests › invalidateComputesAgain', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
  * @canon spec-a-failed-resolve-is-not-kept
  */
 ios('GenerationMemoTests › aFailureIsNotKept', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one
+ */
+ios('GenerationMemoTests › aCallerPastTheBoundStartsAnotherRunWhoseValueReleasesEveryCaller', () => {})
 
 /**
  * ios/Tests/NowPlayingButtonRulesTests.swift
@@ -156,6 +184,13 @@ ios('RequestLayerTests › aThrowingMediaLayerFallsBackToTheRequestLayerAndStill
 ios('RequestLayerTests › aCancelledMediaLayerStaysACancellationAndRunsNoResolve', () => {})
 
 /**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
+ */
+ios('RequestLayerTests › artworkStaticFieldsMergeOverTheBasePathIncluded', () => {})
+
+/**
  * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
  *
  * @canon spec-a-load-that-never-played-gives-up-12-s-after-its-first-failure
@@ -173,7 +208,7 @@ ios('RetryCaseTests › runs › a stream that played and whose server is gone g
 /**
  * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
  *
- * @canon spec-a-connection-that-delivered-audio-reconnects-at-once
+ * @canon spec-a-connection-that-delivered-audio-reconnects-with-no-backoff
  */
 ios('RetryCaseTests › runs › a stream that closes every 10 s reconnects at once and keeps playing past 120 s', () => {})
 

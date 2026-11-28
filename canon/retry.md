@@ -17,11 +17,11 @@ How playback retries a stream that drops, when it gives up, and how the app reco
   - [`@spec a-dropped-play-intent-clears-the-deadline`](#spec-a-dropped-play-intent-clears-the-deadline) — When the play intent goes down, the deadline goes away. When it comes up again, a new silence starts.
   - [`@spec a-new-load-starts-the-budgets-over`](#spec-a-new-load-starts-the-budgets-over) — A new load, or a restart after giving up, starts the deadlines and the waits over.
 - [`@spec the-last-connection-paces-the-next`](#spec-the-last-connection-paces-the-next) — Whether the last connection delivered audio decides how soon the next connect goes out.
-  - [`@spec a-connection-that-delivered-audio-reconnects-at-once`](#spec-a-connection-that-delivered-audio-reconnects-at-once) — After a connection that delivered audio, the next connect goes out at once, so a stream that keeps closing keeps playing.
+  - [`@spec a-connection-that-delivered-audio-reconnects-with-no-backoff`](#spec-a-connection-that-delivered-audio-reconnects-with-no-backoff) — After a connection that delivered audio, the next connect waits no backoff, only for 1 s since the last connect started, so a stream that keeps closing keeps playing.
   - [`@spec the-wait-after-silent-connections-grows-to-5-s`](#spec-the-wait-after-silent-connections-grows-to-5-s) — After each connection that delivered nothing, the wait grows from 1 s by half each time, up to 5 s. It starts over after a connection that delivers audio.
   - [`@spec connects-start-at-least-1-s-apart`](#spec-connects-start-at-least-1-s-apart) — Two connects start at least 1 s apart, even after one that delivered audio.
   - [`@spec max-retries-counts-connections-in-a-row-that-delivered-nothing`](#spec-max-retries-counts-connections-in-a-row-that-delivered-nothing) — `maxRetries` counts the connections in a row that delivered nothing. A drop after audio still reconnects once, even with `maxRetries: 0`.
-  - [`@spec the-network-returning-drops-the-wait`](#spec-the-network-returning-drops-the-wait) — While offline, nothing connects. When the network returns, the rest of the wait is dropped and the next connect goes out at once.
+  - [`@spec the-network-returning-drops-the-wait`](#spec-the-network-returning-drops-the-wait) — While offline, nothing connects. When the network returns, the rest of the wait is dropped, and the next connect waits only for 1 s since the last connect started.
 - [`@spec retrying-is-advisory-and-giving-up-is-final`](#spec-retrying-is-advisory-and-giving-up-is-final) — While the library retries, the app sees an [advisory error](../GLOSSARY.md#advisory-retrying-error). Once it gives up, the error is final.
   - [`@spec a-reconnect-shows-an-advisory-error-and-no-final-one`](#spec-a-reconnect-shows-an-advisory-error-and-no-final-one) — During a reconnect, the state reads loading or buffering, its error is marked `retrying`, and no final error is emitted.
   - [`@spec an-error-that-cannot-be-retried-is-final-at-once`](#spec-an-error-that-cannot-be-retried-is-final-at-once) — With retry off, or for an error that retrying cannot fix, the error is final at once.
@@ -104,9 +104,9 @@ This follows because a connection that delivered audio shows the server is up, w
 
 Platforms: android, ios
 
-### @spec a-connection-that-delivered-audio-reconnects-at-once
+### @spec a-connection-that-delivered-audio-reconnects-with-no-backoff
 
-> After a connection that delivered audio, the next connect goes out at once, so a stream that keeps closing keeps playing.
+> After a connection that delivered audio, the next connect waits no backoff, only for 1 s since the last connect started, so a stream that keeps closing keeps playing.
 
 This follows because the server answered last time.
 
@@ -130,7 +130,7 @@ This follows because a connection that delivered audio was no failed retry.
 
 ### @spec the-network-returning-drops-the-wait
 
-> While offline, nothing connects. When the network returns, the rest of the wait is dropped and the next connect goes out at once.
+> While offline, nothing connects. When the network returns, the rest of the wait is dropped, and the next connect waits only for 1 s since the last connect started.
 
 This follows because a connect while offline cannot succeed, and the first one online most likely will.
 

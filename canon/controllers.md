@@ -164,9 +164,7 @@ Untested on: android
 
 This follows because the listener skipped to get away from the item that failed.
 
-Platforms: android, ios
-
-Untested on: ios
+Untested on: ios, web
 
 ## @spec a-remote-command-goes-to-the-apps-handler-first
 

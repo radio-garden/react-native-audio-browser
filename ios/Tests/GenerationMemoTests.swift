@@ -42,6 +42,7 @@ struct GenerationMemoTests {
     }
   }
 
+  /// @canon spec-requests-during-a-run-share-it
   @Test func concurrentCallersShareOneComputation() async throws {
     let memo = GenerationMemo<Int>()
     let gate = Gate()
@@ -55,12 +56,14 @@ struct GenerationMemoTests {
     #expect(gate.runs == 1)
   }
 
+  /// @canon spec-a-resolver-is-reused-within-a-generation
   @Test func keepsTheValueWithinAGeneration() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
     #expect(try await memo.value { 2 } == 1)
   }
 
+  /// @canon spec-a-new-generation-runs-the-resolver-again
   @Test func invalidateComputesAgain() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
@@ -211,6 +214,7 @@ struct GenerationMemoTests {
     var now = ContinuousClock.now
   }
 
+  /// @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one
   @Test func aCallerPastTheBoundStartsAnotherRunWhoseValueReleasesEveryCaller() async throws {
     let clock = TestClock()
     let memo = GenerationMemo<Int>(shareFor: .seconds(10), now: { clock.now })

@@ -12,22 +12,34 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec headers-and-query-merge-key-by-key`](#spec-headers-and-query-merge-key-by-key) — A layer's headers and query parameters merge with the base key by key. A later layer wins a key both set.
   - [`@spec a-layers-static-path-keeps-the-base-path`](#spec-a-layers-static-path-keeps-the-base-path) — A static `path` in the request, browse or media layer does not replace the path of the request. Only a transform changes the path.
   - [`@spec a-transform-replaces-its-layers-static-fields`](#spec-a-transform-replaces-its-layers-static-fields) — The config a layer's [transform](../GLOSSARY.md#transform) returns replaces that layer's static fields completely.
+  - [`@spec an-async-transform-runs-before-transformsync`](#spec-an-async-transform-runs-before-transformsync) — When a layer has both `transform` and `transformSync`, `transform` runs first, and `transformSync` receives its result.
+  - [`@spec an-artwork-layers-static-path-replaces-the-artworks-path`](#spec-an-artwork-layers-static-path-replaces-the-artworks-path) — A static `path` in the artwork layer replaces the path of the artwork request.
   - [`@spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve`](#spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve) — A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins every field, `path` included.
-  - [`@spec resolvesync-wins-over-resolve`](#spec-resolvesync-wins-over-resolve) — When a layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
-- [`@spec a-layer-resolver-runs-once-per-generation`](#spec-a-layer-resolver-runs-once-per-generation) — `requestResolver` and `browseResolver` run once in each generation of the content cache. Clearing the cache, or setting the config, starts a new generation.
+  - [`@spec resolvesync-wins-over-resolve`](#spec-resolvesync-wins-over-resolve) — When the media or artwork layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
+- [`@spec a-layer-resolver-runs-once-per-generation`](#spec-a-layer-resolver-runs-once-per-generation) — A request reuses the layer that `requestResolver` or `browseResolver` returned in its generation of the content cache, or waits on a run in progress. Clearing the cache, or setting the config, starts a new generation.
   - [`@spec a-resolver-is-reused-within-a-generation`](#spec-a-resolver-is-reused-within-a-generation) — A second request in the same generation reuses the layer the resolver returned.
   - [`@spec a-new-generation-runs-the-resolver-again`](#spec-a-new-generation-runs-the-resolver-again) — The first request after the content cache is cleared runs the resolver again.
+  - [`@spec requests-during-a-run-share-it`](#spec-requests-during-a-run-share-it) — A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
+    - [`@bug requests-during-a-run-each-start-one-on-android`](#bug-requests-during-a-run-each-start-one-on-android) — Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
+  - [`@spec a-run-silent-for-10-s-gives-way-to-a-fresh-one`](#spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one) — A request that arrives 10 s or more after the run in progress began, with no answer yet, starts a fresh run.
   - [`@spec a-failed-resolve-is-not-kept`](#spec-a-failed-resolve-is-not-kept) — When a resolver throws or rejects, the generation keeps no result, so the next request runs the resolver again.
 - [`@spec a-throwing-callback-costs-only-its-own-layer`](#spec-a-throwing-callback-costs-only-its-own-layer) — A callback that throws costs the request its own layer. A request that does not need that layer is served as if the callback had not run.
   - [`@spec a-throwing-layer-resolver-fails-the-browse-with-callback-error`](#spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error) — When `requestResolver` or `browseResolver` throws or rejects, a browse fails with the `callback-error` code.
   - [`@spec a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search`](#spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search) — When `browseResolver` throws, media, artwork and search still get the request layer that `requestResolver` returned.
   - [`@spec a-throwing-request-layer-leaves-the-media-layer-and-resolve`](#spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve) — When the request layer's resolver or transform throws, the media layer and `media.resolve` still apply, over the bare `src`.
   - [`@spec a-throwing-media-transform-keeps-the-request-layer`](#spec-a-throwing-media-transform-keeps-the-request-layer) — When the media transform throws, the request layer's `baseUrl` and headers stay on the media request.
+  - [`@spec a-throwing-request-layer-leaves-the-artwork-layer`](#spec-a-throwing-request-layer-leaves-the-artwork-layer) — When the request layer's resolver throws, artwork still resolves through the artwork layer, over the bare artwork URL.
+    - [`@bug a-throwing-request-layer-takes-the-artwork-on-android`](#bug-a-throwing-request-layer-takes-the-artwork-on-android) — Android gives no artwork when the request layer's resolver throws.
+    - [`@bug a-throwing-request-layer-takes-the-artwork-on-web`](#bug-a-throwing-request-layer-takes-the-artwork-on-web) — Web rejects the artwork when the request layer's resolver does, so the track shows no artwork.
   - [`@spec a-throwing-media-resolve-keeps-the-layers`](#spec-a-throwing-media-resolve-keeps-the-layers) — When `media.resolve` throws, the config built from the layers is the media request.
   - [`@spec a-throwing-browse-transform-fails-the-browse-with-callback-error`](#spec-a-throwing-browse-transform-fails-the-browse-with-callback-error) — When a browse, search or route transform throws, the request fails with the `callback-error` code and is not sent.
     - [`@bug a-throwing-browse-transform-sends-the-request-anyway-on-web`](#bug-a-throwing-browse-transform-sends-the-request-anyway-on-web) — Web skips the layer whose transform threw and sends the request with the config so far.
-- [`@spec a-callback-that-never-answers-falls-back-after-10-s`](#spec-a-callback-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for a callback that threw.
-  - [`@bug a-callback-that-never-answers-holds-the-request-on-web`](#bug-a-callback-that-never-answers-holds-the-request-on-web) — Web awaits a transform or `resolve` with no time limit, so one that never settles holds the request forever.
+- [`@spec a-callback-that-never-answers-falls-back-after-10-s`](#spec-a-callback-that-never-answers-falls-back-after-10-s) — A callback that has not settled 10 s after the call counts as a failure, and the request goes on as for a callback that threw.
+  - [`@spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s`](#spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
+    - [`@bug a-callback-that-never-answers-holds-the-request-on-web`](#bug-a-callback-that-never-answers-holds-the-request-on-web) — Web awaits a transform or `resolve` with no time limit, so one that never settles holds the request forever.
+  - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw.
+    - [`@bug a-silent-layer-resolver-holds-its-request-on-android`](#bug-a-silent-layer-resolver-holds-its-request-on-android) — Android awaits `requestResolver` and `browseResolver` with no time limit, so one that never settles holds every request that needs its layer.
+    - [`@bug a-silent-layer-resolver-holds-its-request-on-web`](#bug-a-silent-layer-resolver-holds-its-request-on-web) — Web awaits a layer resolver's run with no time limit. A request past the bound starts a fresh run, whose answer releases every waiting request, but with no later request, or none that answers, the request that started the silent run waits forever.
 - [`@spec a-cancelled-callback-stays-a-cancellation`](#spec-a-cancelled-callback-stays-a-cancellation) — When the request a callback serves is cancelled, the cancellation passes through the callback, and no later layer runs.
   - [`@spec a-cancelled-transform-stays-a-cancellation`](#spec-a-cancelled-transform-stays-a-cancellation) — A cancellation while a transform runs reaches the caller as a cancellation, and the layers after it do not run.
   - [`@spec a-cancelled-media-resolve-stays-a-cancellation`](#spec-a-cancelled-media-resolve-stays-a-cancellation) — A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
@@ -70,6 +82,22 @@ This follows because a transform states the whole config it wants.
 
 Untested on: android, web
 
+### @spec an-async-transform-runs-before-transformsync
+
+> When a layer has both `transform` and `transformSync`, `transform` runs first, and `transformSync` receives its result.
+
+This follows because the sync step can then adjust what the async one fetched.
+
+Untested on: android, ios
+
+### @spec an-artwork-layers-static-path-replaces-the-artworks-path
+
+> A static `path` in the artwork layer replaces the path of the artwork request.
+
+This follows because an artwork request has no content path of its own: the track's artwork URL is its base.
+
+Untested on: android, web
+
 ### @spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
 
 > A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins every field, `path` included.
@@ -80,13 +108,13 @@ Untested on: android
 
 ### @spec resolvesync-wins-over-resolve
 
-> When a layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
+> When the media or artwork layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
 
 This follows because the app answers `resolveSync` at the moment of the request, so its answer is the app's last word.
 
 ## @spec a-layer-resolver-runs-once-per-generation
 
-> `requestResolver` and `browseResolver` run once in each generation of the content cache. Clearing the cache, or setting the config, starts a new generation.
+> A request reuses the layer that `requestResolver` or `browseResolver` returned in its generation of the content cache, or waits on a run in progress. Clearing the cache, or setting the config, starts a new generation.
 
 Derives from: [`axiom-an-app-sees-one-library-on-every-platform`](../CANON.md#axiom-an-app-sees-one-library-on-every-platform)
 
@@ -98,7 +126,7 @@ This follows because a resolver may cost the app a network call or a sign-in, an
 
 This follows because the layer holds for the whole generation.
 
-Untested on: android, ios
+Untested on: android
 
 ### @spec a-new-generation-runs-the-resolver-again
 
@@ -106,7 +134,25 @@ Untested on: android, ios
 
 This follows because a new generation means the content, and so the layer, may have changed.
 
-Untested on: android, ios
+Untested on: android
+
+### @spec requests-during-a-run-share-it
+
+> A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
+
+This follows because a second run costs the app the same call again, for the same layer.
+
+#### @bug requests-during-a-run-each-start-one-on-android
+
+> Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
+
+### @spec a-run-silent-for-10-s-gives-way-to-a-fresh-one
+
+> A request that arrives 10 s or more after the run in progress began, with no answer yet, starts a fresh run.
+
+This follows because a run that has said nothing for 10 s may never answer, and a new request should not wait on it.
+
+Untested on: android
 
 ### @spec a-failed-resolve-is-not-kept
 
@@ -154,6 +200,24 @@ Untested on: web
 
 This follows because the request layer does not need the media layer.
 
+### @spec a-throwing-request-layer-leaves-the-artwork-layer
+
+> When the request layer's resolver throws, artwork still resolves through the artwork layer, over the bare artwork URL.
+
+This follows because the artwork layer does not need the request layer.
+
+Untested on: ios
+
+iOS gives no artwork when the request layer's resolver throws. Its request pipeline is outside the Swift test target, so no test can pin that yet.
+
+#### @bug a-throwing-request-layer-takes-the-artwork-on-android
+
+> Android gives no artwork when the request layer's resolver throws.
+
+#### @bug a-throwing-request-layer-takes-the-artwork-on-web
+
+> Web rejects the artwork when the request layer's resolver does, so the track shows no artwork.
+
 ### @spec a-throwing-media-resolve-keeps-the-layers
 
 > When `media.resolve` throws, the config built from the layers is the media request.
@@ -176,11 +240,17 @@ Untested on: ios
 
 ## @spec a-callback-that-never-answers-falls-back-after-10-s
 
-> A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for a callback that threw.
+> A callback that has not settled 10 s after the call counts as a failure, and the request goes on as for a callback that threw.
 
 Derives from: [`axiom-the-apps-callbacks-cannot-stall-the-library`](../CANON.md#axiom-the-apps-callbacks-cannot-stall-the-library)
 
 This follows because a callback that never answers would otherwise hold the request open forever.
+
+### @spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+
+> A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
+
+This follows because a transform and a `resolve` are callbacks the request waits on.
 
 Untested on: ios
 
@@ -189,6 +259,24 @@ iOS awaits these callbacks with no time limit too. Its request pipeline is outsi
 #### @bug a-callback-that-never-answers-holds-the-request-on-web
 
 > Web awaits a transform or `resolve` with no time limit, so one that never settles holds the request forever.
+
+### @spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+
+> A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw.
+
+This follows because a layer resolver is a callback the request waits on too.
+
+Untested on: ios
+
+iOS awaits a layer resolver with no time limit as well. Its request pipeline is outside the Swift test target, so no test can pin that yet.
+
+#### @bug a-silent-layer-resolver-holds-its-request-on-android
+
+> Android awaits `requestResolver` and `browseResolver` with no time limit, so one that never settles holds every request that needs its layer.
+
+#### @bug a-silent-layer-resolver-holds-its-request-on-web
+
+> Web awaits a layer resolver's run with no time limit. A request past the bound starts a fresh run, whose answer releases every waiting request, but with no later request, or none that answers, the request that started the silent run waits forever.
 
 ## @spec a-cancelled-callback-stays-a-cancellation
 
@@ -199,6 +287,8 @@ Derives from: [`axiom-the-apps-callbacks-cannot-stall-the-library`](../CANON.md#
 This follows because a cancelled request has no one waiting for its result, so serving it is wasted work.
 
 Platforms: android, ios
+
+Web cancels no request in flight: a JavaScript promise cannot be cancelled, so a callback there always runs to its end.
 
 ### @spec a-cancelled-transform-stays-a-cancellation
 

@@ -242,6 +242,7 @@ struct RequestLayerTests {
     )
   }
 
+  /// @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
   @Test func artworkStaticFieldsMergeOverTheBasePathIncluded() async throws {
     let result = try await artwork(
       Config(path: "/artwork/{id}", baseUrl: "https://img", headers: ["B": "2"]),

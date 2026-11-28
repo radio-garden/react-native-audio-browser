@@ -1186,8 +1186,7 @@ class BrowserManager(
 
   /**
    * One resolver layer, cached apart from the other so a throwing browseResolver leaves the request
-   * layer to media, artwork and search. No in-flight dedupe: concurrent first requests may both
-   * resolve, which is harmless, and a resolver that throws caches nothing, so the next read
+   * layer to media, artwork and search. A resolver that throws caches nothing, so the next read
    * retries.
    */
   private inner class ResolvedLayer(

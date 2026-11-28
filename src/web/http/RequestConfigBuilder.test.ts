@@ -33,6 +33,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
     expect(out.headers).toEqual({ b: '2' })
   })
 
+  /** @canon spec-an-async-transform-runs-before-transformsync */
   it('runs both as a pipeline: async first, then sync sees the async output', async () => {
     const order: string[] = []
     const layer: TransformableRequestConfig = {
@@ -259,6 +260,17 @@ describe('RequestConfigBuilder.resolveMediaRequest', () => {
       'User-Agent': 'media',
       'X-Shared': 'yes'
     })
+  })
+
+  /** @canon spec-headers-and-query-merge-key-by-key */
+  it('merges the shared query under the media query key by key', async () => {
+    const out = await RequestConfigBuilder.resolveMediaRequest(
+      '/t.mp3',
+      { baseUrl: 'https://a', query: { a: '1', b: '1' } },
+      { query: { b: '2' } }
+    )
+
+    expect(out.path).toBe('https://a/t.mp3?a=1&b=2')
   })
 
   it('folds baseUrl into the resolved path', async () => {

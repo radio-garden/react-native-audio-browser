@@ -4,6 +4,7 @@ import com.audiobrowser.TestFixtures.artworkConfig
 import com.audiobrowser.TestFixtures.mediaConfig
 import com.audiobrowser.TestFixtures.track
 import com.audiobrowser.TestFixtures.transformableConfig
+import com.audiobrowser.knownBug
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.ImageContext
@@ -20,6 +21,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -96,7 +98,7 @@ class BrowserUrlResolutionTest {
     assertEquals(listOf(queued), resolvedFor)
   }
 
-  /** @canon spec-a-callback-that-never-answers-falls-back-after-10-s */
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
@@ -188,17 +190,18 @@ class BrowserUrlResolutionTest {
       assertEquals("key", source?.headers?.get("x-auth"))
     }
 
+  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-android */
   @Test
-  fun `resolveArtworkUrl gives no artwork when the requestResolver throws`() = runTest {
+  fun `resolveArtworkUrl applies the artwork layer when the requestResolver throws`() = runTest {
     bm.config =
       BrowserConfig(
         requestResolver = { throw IllegalStateException("resolver failed") },
         artwork = artworkConfig(headers = mapOf("x-token" to "abc")),
       )
-    assertNull(bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png")))
+    val artwork = bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))
+    knownBug { assertNotNull(artwork) }
   }
 
-  /** @canon spec-a-callback-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveArtworkUrl gives no artwork when artwork resolveSync never answers`() =
     runTest(timeout = 5.seconds) {

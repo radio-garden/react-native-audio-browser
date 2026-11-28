@@ -44,6 +44,20 @@ android('BrowserManagerCallbackErrorTest › a request resolver that rejects fai
 android('BrowserManagerCallbackErrorTest › a browse resolver that throws fails with callback-error', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
+ *
+ * @canon bug-a-silent-layer-resolver-holds-its-request-on-android
+ */
+android.fails('BrowserManagerLayerResolutionTest › a request whose resolver never answers goes on after the timeout', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
+ *
+ * @canon bug-requests-during-a-run-each-start-one-on-android
+ */
+android.fails('BrowserManagerLayerResolutionTest › requests that arrive while a resolver runs share its run', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerTest.kt
  *
  * @canon spec-a-tap-queues-the-playable-tracks-of-its-section
@@ -60,7 +74,7 @@ android('BrowserManagerTest › expandQueueFromContextualPath pins the tapped co
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
  *
- * @canon spec-a-callback-that-never-answers-falls-back-after-10-s
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
  */
 android('BrowserUrlResolutionTest › resolveMediaUrl falls back to the layered config when media resolveSync never answers', () => {})
 
@@ -95,9 +109,9 @@ android('BrowserUrlResolutionTest › a throwing browseResolver leaves the reque
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
  *
- * @canon spec-a-callback-that-never-answers-falls-back-after-10-s
+ * @canon bug-a-throwing-request-layer-takes-the-artwork-on-android
  */
-android('BrowserUrlResolutionTest › resolveArtworkUrl gives no artwork when artwork resolveSync never answers', () => {})
+android.fails('BrowserUrlResolutionTest › resolveArtworkUrl applies the artwork layer when the requestResolver throws', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/SectionScopeTest.kt
@@ -278,7 +292,7 @@ android('RetryCaseTest › runs › a stream that played and whose server is gon
 /**
  * android/src/test/java/com/audiobrowser/player/RetryCaseTest.kt (spec/retry-cases.json)
  *
- * @canon spec-a-connection-that-delivered-audio-reconnects-at-once
+ * @canon spec-a-connection-that-delivered-audio-reconnects-with-no-backoff
  */
 android('RetryCaseTest › runs › a stream that closes every 10 s reconnects at once and keeps playing past 120 s', () => {})
 
@@ -399,7 +413,7 @@ android('RetryLoopCaseTest › runs › a stream that played and whose server is
 /**
  * android/src/test/java/com/audiobrowser/player/RetryLoopCaseTest.kt (spec/retry-cases.json)
  *
- * @canon spec-a-connection-that-delivered-audio-reconnects-at-once
+ * @canon spec-a-connection-that-delivered-audio-reconnects-with-no-backoff
  */
 android('RetryLoopCaseTest › runs › a stream that closes every 10 s reconnects at once and keeps playing past 120 s', () => {})
 

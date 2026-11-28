@@ -148,7 +148,7 @@
     },
     {
       "name": "a stream that closes every 10 s reconnects at once and keeps playing past 120 s",
-      "canon": "spec-a-connection-that-delivered-audio-reconnects-at-once",
+      "canon": "spec-a-connection-that-delivered-audio-reconnects-with-no-backoff",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },

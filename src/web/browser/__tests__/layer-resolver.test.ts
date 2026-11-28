@@ -106,6 +106,52 @@ describe('BrowserManager layer resolver', () => {
     })
   })
 
+  /** @canon spec-requests-during-a-run-share-it */
+  it('shares one run between requests that arrive while it runs', async () => {
+    let calls = 0
+    let answer: (config: { baseUrl: string }) => void = () => {}
+    const manager = makeManager()
+    manager.configuration = {
+      path: '/',
+      requestResolver: () => {
+        calls += 1
+        return new Promise((resolve) => (answer = resolve))
+      }
+    }
+
+    const first = manager.resolvedRequestConfig()
+    const second = manager.resolvedRequestConfig()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    answer({ baseUrl: 'https://api.example.com' })
+
+    expect(await first).toEqual({ baseUrl: 'https://api.example.com' })
+    expect(await second).toEqual({ baseUrl: 'https://api.example.com' })
+    expect(calls).toBe(1)
+  })
+
+  /** @canon bug-a-silent-layer-resolver-holds-its-request-on-web */
+  it.fails('lets a request go on 10 s after its resolver, silent, was called', async () => {
+    vi.useFakeTimers()
+    try {
+      const manager = makeManager()
+      manager.configuration = {
+        path: '/',
+        requestResolver: () => new Promise<never>(() => {})
+      }
+      let settled = false
+      manager.resolvedRequestConfig().then(
+        () => (settled = true),
+        () => (settled = true)
+      )
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(settled).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   describe('a resolver that stays silent', () => {
     let now: MockInstance<() => number>
     beforeEach(() => {
@@ -113,6 +159,7 @@ describe('BrowserManager layer resolver', () => {
     })
     afterEach(() => now.mockRestore())
 
+    /** @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one */
     it('is called again by a request past the bound', async () => {
       const answers = [
         new Promise<never>(() => {}),
