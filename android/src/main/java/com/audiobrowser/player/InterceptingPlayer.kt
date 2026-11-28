@@ -264,9 +264,21 @@ internal class InterceptingPlayer(
       super.seekTo(positionMs)
     }
 
-  // Media3 sets here the queue of a track picked on an external surface and of playback
-  // resumption. A pick in the queue the player holds is a skip, and new metadata on its tracks
-  // replaces theirs in place.
+  override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem, startPositionMs)
+  }
+
+  override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem, resetPosition)
+  }
+
+  override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+    if (!AppliedRequest.isIn(mediaItems)) super.setMediaItems(mediaItems, resetPosition)
+  }
+
+  // Sets the queue of a controller's play from a list, of playback resumption and of a load a
+  // handler took. A queue the player holds is a skip, and new metadata on its tracks replaces
+  // theirs in place.
   override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
     if (AppliedRequest.isIn(mediaItems)) return
     val tracks = mediaItems.map { it.localConfiguration?.tag as? Track }

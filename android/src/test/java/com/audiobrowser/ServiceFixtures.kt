@@ -3,11 +3,14 @@ package com.audiobrowser
 import android.content.ComponentName
 import android.os.Binder
 import android.os.Bundle
+import android.os.Looper
 import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -46,3 +49,17 @@ val Service.session: MediaLibrarySession
       )
     return checkNotNull(session) { "the session is released" }
   }
+
+/**
+ * The future's value, running the main looper until it completes: a session callback applies a
+ * request there before its future completes. Throws as [Future.get] does, after 5 s if it never
+ * completes.
+ */
+fun <T> Future<T>.settled(): T {
+  repeat(500) {
+    if (isDone) return get(0, TimeUnit.SECONDS)
+    shadowOf(Looper.getMainLooper()).idle()
+    Thread.sleep(10)
+  }
+  return get(0, TimeUnit.SECONDS)
+}

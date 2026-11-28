@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
@@ -11,11 +12,13 @@ import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.buildService
+import com.audiobrowser.session
+import com.audiobrowser.settled
 import com.margelo.nitro.audiobrowser.Track
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,17 +26,19 @@ import org.mockito.Mockito.RETURNS_DEFAULTS
 import org.mockito.Mockito.mock
 import org.mockito.stubbing.Answer
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
 /**
- * A car's pick in the queue's own source list completes its future off Main, and Media3 applies
- * what it hands back later, on Main. What the app does to the queue in between stands.
+ * A car's play request completes its future off Main, and Media3 applies what it hands back later,
+ * on Main. What the app does to the queue in between stands, whether the car picked in the queue's
+ * own source list or played from another.
  */
 @RunWith(RobolectricTestRunner::class)
 class ControllerPickHandBackTest {
 
-  private val controller = buildService()
-  private val player = controller.get().player
+  private val service = buildService()
+  private val player = service.get().player
   private val car =
     MediaSession.ControllerInfo.createTestOnlyControllerInfo(
       "car",
@@ -62,9 +67,24 @@ class ControllerPickHandBackTest {
             TestFixtures.section(children = arrayOf(station("a"), station("b"), station("c")))
           ),
       )
+    val other =
+      TestFixtures.resolvedTrack(
+        path = "/other",
+        sections =
+          arrayOf(
+            TestFixtures.section(children = arrayOf(station("d"), station("e"), station("f")))
+          ),
+      )
     val browserManager =
       BrowserManager().apply {
-        config = BrowserConfig(routes = arrayOf(TestFixtures.staticRoute("/list", page)))
+        config =
+          BrowserConfig(
+            routes =
+              arrayOf(
+                TestFixtures.staticRoute("/list", page),
+                TestFixtures.staticRoute("/other", other),
+              )
+          )
       }
     val configuration = TestFixtures.browserConfiguration()
     player.browser =
@@ -80,37 +100,34 @@ class ControllerPickHandBackTest {
       )
     player.notifyBrowserConfigurationReady()
     list = runBlocking { browserManager.navigate("/list") }.flattenedChildren!!.toTypedArray()
+    runBlocking { browserManager.navigate("/other") }
     player.setQueue(list, sourcePath = "/list", prepare = false)
     shadowOf(Looper.getMainLooper()).idle()
   }
 
   @After
   fun destroy() {
-    controller.destroy()
+    mediaControllers.forEach { it.release() }
+    service.destroy()
   }
 
   /**
-   * The car picks "c" from the list, [appChange] runs once the pick's future has completed, and
-   * then Media3 applies the pick's hand-back as `MediaUtils.setMediaItemsWithStartIndexAndPosition`
-   * does.
+   * The car plays [mediaId], "c" from the queue's list unless given, [appChange] runs once the
+   * request's future has completed, and then Media3 applies the hand-back as
+   * `MediaUtils.setMediaItemsWithStartIndexAndPosition` does.
    */
-  private fun pickThen(appChange: () -> Unit) {
+  private fun pickThen(mediaId: String = "c", appChange: () -> Unit) {
     val pick =
       player
         .getMediaSessionCallback()
         .onSetMediaItems(
           session,
           car,
-          mutableListOf(MediaItem.Builder().setMediaId("c").build()),
+          mutableListOf(MediaItem.Builder().setMediaId(mediaId).build()),
           C.INDEX_UNSET,
           C.TIME_UNSET,
         )
-    for (attempt in 1..250) {
-      if (pick.isDone) break
-      shadowOf(Looper.getMainLooper()).idle()
-      Thread.sleep(20)
-    }
-    val handBack = pick.get(0, TimeUnit.SECONDS)
+    val handBack = pick.settled()
     appChange()
     shadowOf(Looper.getMainLooper()).idle()
     player.forwardingPlayer.setMediaItems(
@@ -139,7 +156,7 @@ class ControllerPickHandBackTest {
   }
 
   @Test
-  fun `an add by the app after a car's pick completes stands, and the pick plays`() {
+  fun `an add by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.add(station("d")) }
 
     assertEquals(listOf("a", "b", "c", "d"), queueIds())
@@ -147,7 +164,7 @@ class ControllerPickHandBackTest {
   }
 
   @Test
-  fun `a remove by the app after a car's pick completes stands, and the pick plays`() {
+  fun `a remove by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.remove(listOf(0)) }
 
     assertEquals(listOf("b", "c"), queueIds())
@@ -155,11 +172,27 @@ class ControllerPickHandBackTest {
   }
 
   @Test
-  fun `a move by the app after a car's pick completes stands, and the pick plays`() {
+  fun `a move by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.move(2, 0) }
 
     assertEquals(listOf("c", "a", "b"), queueIds())
     assertEquals(0, player.currentIndex)
+  }
+
+  @Test
+  fun `a new queue from the app after a car's play from another list completes stands`() {
+    pickThen("e") { player.setQueue(arrayOf(station("x"), station("y")), startIndex = 1) }
+
+    assertEquals(listOf("x", "y"), queueIds())
+    assertEquals(1, player.currentIndex)
+  }
+
+  @Test
+  fun `a car's play from another list sets that list's queue`() {
+    pickThen("e") {}
+
+    assertEquals(listOf("d", "e", "f"), queueIds())
+    assertEquals(1, player.currentIndex)
   }
 
   @Test
@@ -168,5 +201,41 @@ class ControllerPickHandBackTest {
 
     assertEquals(listOf("a", "b", "c"), queueIds())
     assertEquals(2, player.currentIndex)
+  }
+
+  private val mediaControllers = mutableListOf<MediaController>()
+
+  /** A Media3 controller connected to the session, which runs Media3's own apply of a request. */
+  private fun mediaController(): MediaController =
+    MediaController.Builder(RuntimeEnvironment.getApplication(), service.get().session.token)
+      .buildAsync()
+      .settled()
+      .also { mediaControllers += it }
+
+  private fun idleUntil(what: String, condition: () -> Boolean) {
+    repeat(500) {
+      if (condition()) return
+      shadowOf(Looper.getMainLooper()).idle()
+      Thread.sleep(10)
+    }
+    fail("timed out waiting for $what: ${queueIds()} at ${player.currentIndex}")
+  }
+
+  @Test
+  fun `a controller's pick in the queue's list, applied by Media3, skips to it in the queue`() {
+    mediaController().setMediaItem(MediaItem.Builder().setMediaId("c").build())
+
+    idleUntil("the pick") { player.currentIndex == 2 }
+    assertEquals(listOf("a", "b", "c"), queueIds())
+  }
+
+  @Test
+  fun `a controller's play from another list, then a pick in it, applied by Media3, ends at the pick`() {
+    val car = mediaController()
+
+    car.setMediaItem(MediaItem.Builder().setMediaId("e").build())
+    car.setMediaItem(MediaItem.Builder().setMediaId("f").build())
+
+    idleUntil("the pick") { queueIds() == listOf("d", "e", "f") && player.currentIndex == 2 }
   }
 }
