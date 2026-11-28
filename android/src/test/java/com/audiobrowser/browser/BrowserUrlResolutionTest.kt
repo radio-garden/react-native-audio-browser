@@ -263,6 +263,26 @@ class BrowserUrlResolutionTest {
     }
 
   @Test
+  fun `resolveArtworkUrl gives no artwork when the artwork transformSync never answers`() =
+    runTest(timeout = 5.seconds) {
+      val silent = JsPromise<RequestConfig>()
+      bm.config = BrowserConfig(artwork = artworkConfig(transformSync = { silent.promise }))
+      val source =
+        backgroundScope.async {
+          bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(source.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(source.isCompleted)
+      assertNull(source.await())
+    }
+
+  @Test
   fun `a cancelled artwork resolve stays cancelled`() =
     runTest(timeout = 5.seconds) {
       val silent = JsPromise<RequestConfig>()

@@ -13,6 +13,7 @@ import com.margelo.nitro.audiobrowser.ImageQueryParams
 import com.margelo.nitro.audiobrowser.ImageShape
 import com.margelo.nitro.audiobrowser.ImageSource
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
+import com.margelo.nitro.audiobrowser.MediaTransformParams
 import com.margelo.nitro.audiobrowser.NativeBrowserConfiguration
 import com.margelo.nitro.audiobrowser.NativeRouteEntry
 import com.margelo.nitro.audiobrowser.RequestConfig
@@ -116,6 +117,14 @@ object TestFixtures {
       _,
       _ ->
       JsPromise<RequestConfig>().apply { reject(Exception(message)) }.promise
+    }
+
+  /** A sync transform whose promise never settles, as from JS that never answers. */
+  fun silentTransformSync() =
+    Func_std__shared_ptr_Promise_RequestConfig___RequestConfig_std__optional_std__unordered_map_std__string__std__string__ {
+      _,
+      _ ->
+      JsPromise<RequestConfig>().promise
     }
 
   fun mediaConfig(
@@ -247,12 +256,13 @@ object TestFixtures {
     imageQueryParams: ImageQueryParams? = null,
     resolveSync: ((Track) -> Promise<RequestConfig>)? = null,
     baseUrl: String? = null,
+    transformSync: ((MediaTransformParams) -> Promise<RequestConfig>)? = null,
   ) =
     ArtworkRequestConfig(
       resolve = null,
       resolveSync = resolveSync,
       transform = null,
-      transformSync = null,
+      transformSync = transformSync,
       imageQueryParams = imageQueryParams,
       method = null,
       path = path,

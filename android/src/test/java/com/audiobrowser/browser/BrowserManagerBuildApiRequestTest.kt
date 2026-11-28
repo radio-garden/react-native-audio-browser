@@ -1,11 +1,18 @@
 package com.audiobrowser.browser
 
+import com.audiobrowser.TestFixtures.silentTransformSync
 import com.audiobrowser.TestFixtures.throwingTransform
 import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.navigationErrorFor
+import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.margelo.nitro.audiobrowser.NavigationErrorType
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -125,4 +132,31 @@ class BrowserManagerBuildApiRequestTest {
       assertEquals("token expired", error.message)
     }
   }
+
+  @Test
+  fun `a route transform that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))
+      val request =
+        backgroundScope.async {
+          runCatching {
+            bm.buildApiRequest(
+              kindConfig = null,
+              routeConfig = transformableConfig().copy(transformSync = silentTransformSync()),
+              path = "/library",
+              params = emptyMap(),
+            )
+          }
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(request.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      val error = navigationErrorFor(request.await().exceptionOrNull() as CallbackException)
+      assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+      assertEquals("JS callback outran 10s", error.message)
+    }
 }
