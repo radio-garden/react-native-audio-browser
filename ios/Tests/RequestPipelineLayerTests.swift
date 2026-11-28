@@ -95,4 +95,12 @@ struct RequestPipelineLayerTests {
 
     #expect(message == "browse failed")
   }
+
+  @Test func theRequestResolversErrorWinsWhenBothFail() async {
+    pipeline.config.requestResolver = Self.rejecting("request failed")
+
+    let message = await callbackErrorMessage { try await pipeline.fetchPage(nil, path: "/a", params: [:]) }
+
+    #expect(message == "request failed")
+  }
 }

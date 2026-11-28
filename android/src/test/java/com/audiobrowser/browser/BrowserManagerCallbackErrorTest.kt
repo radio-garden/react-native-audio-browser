@@ -181,4 +181,27 @@ class BrowserManagerCallbackErrorTest {
     assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
     assertEquals("signed out", error.message)
   }
+
+  @Test
+  fun `the request resolver's error wins when both resolvers throw`() {
+    browserManager.config =
+      BrowserConfig(
+        requestResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { reject(Exception("request failed")) }
+              .promise
+          },
+        browseResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { reject(Exception("browse failed")) }
+              .promise
+          },
+      )
+
+    val error = navigationErrorOf { browserManager.resolve("/a") }
+
+    assertEquals("request failed", error.message)
+  }
 }

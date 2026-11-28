@@ -112,6 +112,8 @@ final class RequestPipeline {
     path: String,
     params: [String: String],
   ) async throws -> Fetched<ResolvedTrack> {
+    // The request layer first, as on Android and web: its resolver's error wins when both fail.
+    _ = try await resolvedRequestLayer()
     let request = try await buildApiRequest(
       kind: resolvedBrowseLayer(), routeConfig, path: path, params: params,
     )

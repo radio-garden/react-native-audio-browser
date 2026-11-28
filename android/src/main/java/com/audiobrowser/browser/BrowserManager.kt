@@ -1278,6 +1278,8 @@ class BrowserManager(
     routeParams: Map<String, String>,
   ): Fetched<ResolvedTrack> {
     return withContext(Dispatchers.IO) {
+      // The request layer first, as on iOS and web: its resolver's error wins when both fail.
+      resolvedRequestConfig()
       // apiConfig is null for the implicit default.
       val httpRequest = buildApiRequest(resolvedBrowseConfig(), apiConfig, path, routeParams)
       val fetched =
