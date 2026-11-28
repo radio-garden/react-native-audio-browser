@@ -759,7 +759,7 @@ internal constructor(
         unprepared = { restoredUnprepared },
         leadShuffleOrder = ::leadShuffleOrder,
         skipTo = ::skipTo,
-        loadAfter = ::loadAfter,
+        loadLandedOn = ::loadLandedOn,
         replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
@@ -853,11 +853,16 @@ internal constructor(
    * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
    * rebuild carries an ended engine idle, and it stays ended as an ended engine does.
    */
-  private fun loadAfter(move: () -> Unit) {
+  private inline fun loadAfter(move: () -> Unit) {
     playGeneration++
     val index = sessionPlayer.currentMediaItemIndex
     move()
     if (playbackState == PlaybackState.ENDED && sessionPlayer.currentMediaItemIndex == index) return
+    sessionPlayer.prepare()
+  }
+
+  private fun loadLandedOn() {
+    playGeneration++
     sessionPlayer.prepare()
   }
 

@@ -215,6 +215,66 @@ class SkipInPlaceTest {
   }
 
   @Test
+  fun `a controller's next at the queue's end on a stopped player loads nothing`() {
+    playOnlyUntilReady(folder.silentWavUri(Duration.ofMinutes(1)))
+    player.stop()
+    shadowOf(Looper.getMainLooper()).idle()
+    engineEvents.clear()
+
+    player.forwardingPlayer.seekToNext()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+    assertFalse("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
+  fun `a controller's next at the queue's end on a stopped live item loads nothing`() {
+    playOnlyUntilReady(folder.liveHlsUri(segments = 6))
+    player.stop()
+    shadowOf(Looper.getMainLooper()).idle()
+    engineEvents.clear()
+
+    player.forwardingPlayer.seekToNext()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+    assertFalse("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
+  fun `a controller's previous that restarts the item on a stopped player loads nothing`() {
+    val wav = folder.silentWavUri(Duration.ofMinutes(1))
+    playOnlyUntilReady(wav, wav, startIndex = 1)
+    player.exoPlayer.seekTo(30_000)
+    idleUntil("ready at 30 s") { player.exoPlayer.playbackState == MediaPlayer.STATE_READY }
+    player.stop()
+    shadowOf(Looper.getMainLooper()).idle()
+    engineEvents.clear()
+
+    player.forwardingPlayer.seekToPrevious()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, player.exoPlayer.currentMediaItemIndex)
+    assertTrue(player.exoPlayer.currentPosition < 1_000)
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+    assertFalse("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
+  fun `a controller's previous that restarts an item a failed load parked loads it again`() {
+    play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
+    idleUntil("the load to fail", stepMs = 10) { player.exoPlayer.playerError != null }
+    watchEngine()
+
+    player.forwardingPlayer.seekToPrevious()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(0, player.exoPlayer.currentMediaItemIndex)
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
   fun `a controller's seek into a queue item after a failed load loads it`() {
     play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
     idleUntil("the load to fail", stepMs = 10) { player.exoPlayer.playerError != null }
@@ -423,6 +483,26 @@ class SkipInPlaceTest {
     player.forwardingPlayer.setMediaItems(others, 0, C.TIME_UNSET)
 
     assertEquals(others[0].mediaId, player.exoPlayer.currentMediaItem?.mediaId)
+  }
+
+  /** Plays a queue of [srcs] from [startIndex] until it is ready. */
+  private fun playOnlyUntilReady(vararg srcs: String, startIndex: Int = 0) {
+    goOnline(context)
+    player.setup(PlayerSetupOptions())
+    player.exoPlayer.trackSelectionParameters =
+      player.exoPlayer.trackSelectionParameters
+        .buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+        .build()
+    player.setQueue(
+      srcs
+        .mapIndexed { index, src -> TestFixtures.track(title = "$index", src = src) }
+        .toTypedArray(),
+      startIndex,
+    )
+    player.play()
+    idleUntil("ready", stepMs = 10) { player.exoPlayer.playbackState == MediaPlayer.STATE_READY }
+    watchEngine()
   }
 
   private fun playUntilReady(src: String) {

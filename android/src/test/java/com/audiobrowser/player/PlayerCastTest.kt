@@ -87,6 +87,30 @@ class PlayerCastTest {
   }
 
   @Test
+  fun `a controller's next at the queue's end on a stopped receiver loads nothing`() {
+    player.stop()
+    idle()
+    val loads = receiver.loads.size
+
+    player.forwardingPlayer.seekToNext()
+    idle()
+
+    assertEquals(loads, receiver.loads.size)
+  }
+
+  @Test
+  fun `a controller's previous that restarts the item on a stopped receiver loads nothing`() {
+    player.stop()
+    idle()
+    val loads = receiver.loads.size
+
+    player.forwardingPlayer.seekToPrevious()
+    idle()
+
+    assertEquals(loads, receiver.loads.size)
+  }
+
+  @Test
   fun `the receiver taking over is a fresh connect, not a stall`() {
     remote.endSession()
     idleExpecting("local") { player.localEngine.isActive }
