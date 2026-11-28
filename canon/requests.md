@@ -21,7 +21,6 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-new-generation-runs-the-resolver-again`](#spec-a-new-generation-runs-the-resolver-again) — The first request after the content cache is cleared runs the resolver again.
   - [`@spec requests-during-a-run-share-it`](#spec-requests-during-a-run-share-it) — A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
     - [`@bug requests-during-a-run-each-start-one-on-android`](#bug-requests-during-a-run-each-start-one-on-android) — Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
-  - [`@spec a-run-silent-for-10-s-gives-way-to-a-fresh-one`](#spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one) — A request that arrives 10 s or more after the run in progress began, with no answer yet, starts a fresh run.
   - [`@spec a-failed-resolve-is-not-kept`](#spec-a-failed-resolve-is-not-kept) — When a resolver throws or rejects, the generation keeps no result, so the next request runs the resolver again.
 - [`@spec a-throwing-callback-costs-only-its-own-layer`](#spec-a-throwing-callback-costs-only-its-own-layer) — A callback that throws costs the request its own layer. A request that does not need that layer is served as if the callback had not run.
   - [`@spec a-throwing-layer-resolver-fails-the-browse-with-callback-error`](#spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error) — When `requestResolver` or `browseResolver` throws or rejects, a browse fails with the `callback-error` code.
@@ -33,9 +32,7 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-throwing-browse-transform-fails-the-browse-with-callback-error`](#spec-a-throwing-browse-transform-fails-the-browse-with-callback-error) — When a browse, search or route transform throws, the request fails with the `callback-error` code and is not sent.
 - [`@spec a-callback-that-never-answers-falls-back-after-10-s`](#spec-a-callback-that-never-answers-falls-back-after-10-s) — A callback that has not settled 10 s after the call counts as a failure, and the request goes on as for a callback that threw.
   - [`@spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s`](#spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
-  - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw.
-    - [`@bug a-silent-layer-resolver-holds-its-request-on-android`](#bug-a-silent-layer-resolver-holds-its-request-on-android) — Android awaits `requestResolver` and `browseResolver` with no time limit, so one that never settles holds every request that needs its layer.
-    - [`@bug a-silent-layer-resolver-holds-its-request-on-web`](#bug-a-silent-layer-resolver-holds-its-request-on-web) — Web awaits a layer resolver's run with no time limit. A request past the bound starts a fresh run, whose answer releases every waiting request, but with no later request, or none that answers, the request that started the silent run waits forever.
+  - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw, nothing is kept for the generation, and the next request starts a fresh run.
 - [`@spec a-cancelled-callback-stays-a-cancellation`](#spec-a-cancelled-callback-stays-a-cancellation) — When the request a callback serves is cancelled, the cancellation passes through the callback, and no later layer runs.
   - [`@spec a-cancelled-transform-stays-a-cancellation`](#spec-a-cancelled-transform-stays-a-cancellation) — A cancellation while a transform runs reaches the caller as a cancellation, and the layers after it do not run.
   - [`@spec a-cancelled-media-resolve-stays-a-cancellation`](#spec-a-cancelled-media-resolve-stays-a-cancellation) — A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
@@ -142,14 +139,6 @@ This follows because a second run costs the app the same call again, for the sam
 
 > Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
 
-### @spec a-run-silent-for-10-s-gives-way-to-a-fresh-one
-
-> A request that arrives 10 s or more after the run in progress began, with no answer yet, starts a fresh run.
-
-This follows because a run that has said nothing for 10 s may never answer, and a new request should not wait on it.
-
-Untested on: android
-
 ### @spec a-failed-resolve-is-not-kept
 
 > When a resolver throws or rejects, the generation keeps no result, so the next request runs the resolver again.
@@ -226,21 +215,9 @@ This follows because a transform and a `resolve` are callbacks the request waits
 
 ### @spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s
 
-> A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw.
+> A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw, nothing is kept for the generation, and the next request starts a fresh run.
 
 This follows because a layer resolver is a callback the request waits on too.
-
-Untested on: ios
-
-iOS awaits a layer resolver with no time limit as well. Its request pipeline is outside the Swift test target, so no test can pin that yet.
-
-#### @bug a-silent-layer-resolver-holds-its-request-on-android
-
-> Android awaits `requestResolver` and `browseResolver` with no time limit, so one that never settles holds every request that needs its layer.
-
-#### @bug a-silent-layer-resolver-holds-its-request-on-web
-
-> Web awaits a layer resolver's run with no time limit. A request past the bound starts a fresh run, whose answer releases every waiting request, but with no later request, or none that answers, the request that started the silent run waits forever.
 
 ## @spec a-cancelled-callback-stays-a-cancellation
 

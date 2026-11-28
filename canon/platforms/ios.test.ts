@@ -30,13 +30,6 @@ ios('GenerationMemoTests › invalidateComputesAgain', () => {})
 ios('GenerationMemoTests › aFailureIsNotKept', () => {})
 
 /**
- * ios/Tests/GenerationMemoTests.swift
- *
- * @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one
- */
-ios('GenerationMemoTests › aCallerPastTheBoundStartsAnotherRunWhoseValueReleasesEveryCaller', () => {})
-
-/**
  * ios/Tests/NowPlayingButtonRulesTests.swift
  *
  * @canon spec-a-pick-moves-to-the-item
@@ -259,6 +252,34 @@ ios('RequestPipelineCallbackTests › aSearchTransformThatNeverSettlesFailsTheSe
  * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
  */
 ios('RequestPipelineCallbackTests › anArtworkTransformThatNeverSettlesLeavesNoArtwork', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aRequestResolverThatNeverSettlesFailsTheBrowse', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aBrowseResolverThatNeverSettlesFailsTheBrowse', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aRequestResolverThatNeverSettlesLeavesMediaToTheMediaLayer', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aTimedOutLayerResolverIsNotKeptSoTheNextRequestRetries', () => {})
 
 /**
  * ios/Tests/RequestPipelineCallbackTests.swift
