@@ -13,7 +13,14 @@ import { BrowserPathHelper } from '../util/BrowserPathHelper'
 
 const CALLBACK_FALLBACK_TIMEOUT_MS = 10_000
 
-async function settleOrTimeout<T>(promise: Promise<T>): Promise<T> {
+/**
+ * What an async config callback (`transform`, `resolve`) settles with;
+ * rejects once it outruns 10 s. Every async config callback goes through
+ * this, as through native's `awaitAsyncConfig`.
+ */
+async function awaitAsyncConfig(
+  promise: Promise<RequestConfig>
+): Promise<RequestConfig> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
@@ -213,7 +220,7 @@ export const RequestConfigBuilder = {
     if (layer.transform || layer.transformSync) {
       let cfg = base
       if (layer.transform) {
-        cfg = await settleOrTimeout(layer.transform(cfg, params))
+        cfg = await awaitAsyncConfig(layer.transform(cfg, params))
       }
       if (layer.transformSync) cfg = layer.transformSync(cfg, params)
       return cfg
@@ -394,7 +401,7 @@ export const RequestConfigBuilder = {
   ): Promise<RequestConfig | undefined> {
     let resolved: RequestConfig | undefined
     if (config.resolve) {
-      resolved = await settleOrTimeout(config.resolve(track))
+      resolved = await awaitAsyncConfig(config.resolve(track))
     }
     if (config.resolveSync) {
       const sync = config.resolveSync(track)
@@ -496,7 +503,7 @@ export const RequestConfigBuilder = {
 
       // Step 4: Apply transform — async first, then sync (pipeline)
       if (artworkConfig.transform) {
-        mergedConfig = await settleOrTimeout(
+        mergedConfig = await awaitAsyncConfig(
           artworkConfig.transform({
             request: mergedConfig,
             context: imageContext
