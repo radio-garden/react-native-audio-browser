@@ -271,6 +271,17 @@ class PlayerRetryTest {
     )
   }
 
+  /**
+   * Waits for the loop to hold the idle engine between connections, with the clock no faster than
+   * real time. A clock ahead of ExoPlayer's lagging threads spends the reconnect's backoff before
+   * its error arrives, and the loop then reconnects at once, with no hold to see.
+   */
+  private fun awaitHeldIdleEngine() =
+    idleUntil("the loop holding the idle engine") {
+      ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+      player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
+    }
+
   private fun awaitRetry(what: String) =
     idleUntil(what) {
       ShadowSystemClock.advanceBy(Duration.ofMillis(100))
@@ -469,10 +480,7 @@ class PlayerRetryTest {
   fun `the wake mode's lock is held while the loop keeps the idle engine, and let go on pause`() {
     goOnline(context)
     play(refusedUrl(), retryPolicy = endlessRetry, wakeMode = AndroidPlayerWakeMode.NETWORK)
-    idleUntil("the loop holding the idle engine") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
-    }
+    awaitHeldIdleEngine()
     assertTrue("no wake lock while held", player.retryLocks!!.wakeLockHeld)
 
     player.pause()
@@ -543,10 +551,7 @@ class PlayerRetryTest {
       }
     }
     play("http://127.0.0.1:${server.localPort}/live", retryPolicy = endlessRetry)
-    idleUntil("the loop holding the engine") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
-    }
+    awaitHeldIdleEngine()
     val audio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
     assertNotSame(
       "no focus held during the wait",
@@ -579,10 +584,7 @@ class PlayerRetryTest {
     }
     val base = "http://127.0.0.1:${server.localPort}"
     play("$base/one", "$base/two", retryPolicy = endlessRetry)
-    idleUntil("the loop holding the engine") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
-    }
+    awaitHeldIdleEngine()
 
     player.forwardingPlayer.seekToNext()
 
