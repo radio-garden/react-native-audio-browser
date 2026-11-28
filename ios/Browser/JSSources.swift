@@ -32,7 +32,10 @@ enum JSSources {
 
   /// A source that returns a JS promise behind Nitro's: a search callback, or a layer resolver,
   /// whose sync-or-async thunk the TS side wraps in a promise.
-  nonisolated(nonsending) static func nested<T>(_ call: () -> Promise<Promise<T>>) async throws -> T {
-    try await BrowserError.fromCallback { try await call().awaitNested() }
+  nonisolated(nonsending) static func nested<T>(
+    timeout: Duration? = nil,
+    _ call: () -> Promise<Promise<T>>,
+  ) async throws -> T {
+    try await BrowserError.fromCallback { try await call().awaitNested(timeout: timeout) }
   }
 }
