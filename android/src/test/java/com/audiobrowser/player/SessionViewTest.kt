@@ -11,6 +11,7 @@ import androidx.media3.session.legacy.PlaybackStateCompat
 import androidx.media3.session.legacyState
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
@@ -67,7 +68,7 @@ class SessionViewTest {
 
   @Test
   fun `a cancelled retry reads paused`() {
-    play(RetryPolicy.Infinite())
+    play(endlessRetry)
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
 
     player.pause()
@@ -107,7 +108,7 @@ class SessionViewTest {
 
   @Test
   fun `a stop after a cancelled retry reads idle`() {
-    play(RetryPolicy.Infinite())
+    play(endlessRetry)
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
     idleUntil("an idle engine") { player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE }
@@ -165,7 +166,7 @@ class SessionViewTest {
       }
     }
     try {
-      play(RetryPolicy.Infinite(), "http://127.0.0.1:${server.localPort}/live", live = true)
+      play(endlessRetry, "http://127.0.0.1:${server.localPort}/live", live = true)
       idleUntil("PLAYING") { player.playbackState == PlaybackState.PLAYING }
       drop.countDown()
       // Stands in for the drop, which the engine never reads: its disabled audio track stops it

@@ -11,6 +11,7 @@ import androidx.media3.session.controllerState
 import androidx.media3.session.legacyState
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
@@ -82,9 +83,7 @@ class RetryMaskingTest {
 
   @Test
   fun `the loop reconnects, and its idle engine and error reach no surface`() {
-    // The clock outruns a connection's real I/O: a slow one would bring a give-up into the test.
-    val noGiveUp = Duration.ofHours(1).toMillis()
-    play("http://127.0.0.1:${server.localPort}/live.mp3", RetryPolicy.Infinite(noGiveUp, noGiveUp))
+    play("http://127.0.0.1:${server.localPort}/live.mp3", endlessRetry)
     var held = 0
     stepUntil("the loop holding the idle engine a while") {
       if (player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE) {
@@ -140,7 +139,7 @@ class RetryMaskingTest {
     )
   }
 
-  private fun play(src: String, retryPolicy: RetryPolicy = RetryPolicy.Infinite()) {
+  private fun play(src: String, retryPolicy: RetryPolicy) {
     goOnline(context)
     player.setup(PlayerSetupOptions(retryPolicy = retryPolicy))
     player.setCallbacks(callbacks)

@@ -6,6 +6,7 @@ import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.util.Util
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
@@ -91,7 +92,7 @@ class SessionPlayTest {
 
   @Test
   fun `setPlayWhenReady(true) after a cancelled retry reloads`() {
-    load(refusedUrl(), RetryPolicy.Infinite())
+    load(refusedUrl(), endlessRetry)
     player.play()
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
@@ -138,7 +139,7 @@ class SessionPlayTest {
 
   @Test
   fun `a setup's raised intent over a cancelled retry loads nothing`() {
-    load(refusedUrl(), RetryPolicy.Infinite())
+    load(refusedUrl(), endlessRetry)
     player.play()
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
