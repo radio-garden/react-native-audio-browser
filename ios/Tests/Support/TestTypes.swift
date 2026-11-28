@@ -355,6 +355,18 @@ func makeRetryLoop(givesUp: Bool = false, delay: TimeInterval = 0) -> RetryLoop 
   return loop
 }
 
+/// An enabled RetryLoop on a `VirtualClock`, which gives up on the first connection that delivers
+/// nothing when `givesUp`.
+@MainActor
+func makeVirtualRetryLoop(givesUp: Bool = false, online: Bool = true) -> (RetryLoop, VirtualClock) {
+  let clock = VirtualClock()
+  let loop = RetryLoop(online: online, clock: clock)
+  loop.updatePolicy(from: givesUp ? .second(RetryConfig(
+    maxRetries: 0, maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
+  )) : .first(true))
+  return (loop, clock)
+}
+
 /// Real time, plus every wait skipped so far: a test need not sit out the waits between connects.
 final class SkippingClock: RetryClock, @unchecked Sendable {
   private let real = ContinuousRetryClock()

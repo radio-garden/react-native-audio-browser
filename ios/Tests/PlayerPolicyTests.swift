@@ -29,13 +29,13 @@ private func makePlaying(
   return (player, engine, callbacks)
 }
 
-/// Playing with retries that follow the play intent, then stalled: the buffer ran dry and
-/// AVPlayer waits (.buffering), with a stall timeout short enough to await.
+/// Playing with retries that follow the play intent, then stalled at 0 ms on a virtual clock: the
+/// buffer ran dry and AVPlayer waits (.buffering).
 @MainActor
-private func makeStalling(givesUp: Bool = false) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks) {
+private func makeStalling(givesUp: Bool = false) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks, VirtualClock) {
+  let (retry, clock) = makeVirtualRetryLoop(givesUp: givesUp)
   let engine = MockPlayerEngine()
-  let player = makePlayer(engine: engine, retry: makeRetryLoop(givesUp: givesUp))
-  player.retry.stallTimeout = .milliseconds(10)
+  let player = makePlayer(engine: engine, retry: retry)
   let callbacks = MockPlayerCallbacks()
   player.callbacks = callbacks
   try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], playWhenReady: true)
@@ -43,15 +43,13 @@ private func makeStalling(givesUp: Bool = false) throws -> (Player, MockPlayerEn
   player.transition(.avPlayerPlaying)
   engine.emit(.stalled)
   player.transition(.avPlayerWaiting)
-  return (player, engine, callbacks)
+  return (player, engine, callbacks, clock)
 }
 
 /// A live stream that loaded and waits to play, its retry loop on a virtual clock.
 @MainActor
 private func makeVirtual(online: Bool = true) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks, VirtualClock) {
-  let clock = VirtualClock()
-  let retry = RetryLoop(online: online, clock: clock)
-  retry.updatePolicy(from: .first(true))
+  let (retry, clock) = makeVirtualRetryLoop(online: online)
   let engine = MockPlayerEngine()
   let player = makePlayer(engine: engine, retry: retry)
   let callbacks = MockPlayerCallbacks()
@@ -69,9 +67,7 @@ private func makeConnecting(
   previousBuffered: Double = 0,
   live: Bool = true,
 ) throws -> (Player, MockPlayerEngine, VirtualClock) {
-  let clock = VirtualClock()
-  let retry = RetryLoop(clock: clock)
-  retry.updatePolicy(from: .first(true))
+  let (retry, clock) = makeVirtualRetryLoop()
   let engine = MockPlayerEngine()
   engine.bufferedPosition = previousBuffered
   let player = makePlayer(engine: engine, retry: retry)
@@ -626,34 +622,37 @@ struct PlayerEngineEventTests {
 @MainActor
 struct PlayerRecoveringTests {
   @Test func aStallThatOutlastsTheTimeoutIsRetried() async throws {
-    let (player, engine, callbacks) = try makeStalling()
-    await player.retry.stallTask?.value
-    #expect(callbacks.playbackChanges.last?.error?.code == TrackPlayerError.PlaybackError.playbackStalled.code)
-    #expect(callbacks.playbackChanges.last?.error?.retrying == true)
-    await player.retry.pendingTask?.value
+    let (player, engine, callbacks, clock) = try makeStalling()
+    await clock.run(until: 29_999)
+    #expect(engine.resolveAndLoadCalls.count == 1)
+    #expect(!callbacks.playbackChanges.contains { $0.error != nil })
+    await clock.run(until: 30_000)
+    #expect(callbacks.playbackChanges.contains {
+      $0.error?.code == TrackPlayerError.PlaybackError.playbackStalled.code && $0.error?.retrying == true
+    })
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(engine.shortStartBufferRequests == [false, true])
     #expect(player.state == .loading)
   }
 
   @Test func aStallWithNoFailureEndsInPlaybackStalledOnceTheBudgetIsSpent() async throws {
-    let (player, engine, callbacks) = try makeStalling(givesUp: true)
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    let (player, engine, callbacks, clock) = try makeStalling(givesUp: true)
+    await clock.run(until: 30_000)
     // The stalled connection had played, so even `maxRetries: 0` reconnects it once.
     #expect(engine.resolveAndLoadCalls.count == 2)
     player.transition(.avPlayerWaiting)
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    await clock.run(until: 59_999)
+    #expect(player.state != .error)
+    await clock.run(until: 60_000)
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackStalled)
     #expect(callbacks.errorEvents.count == 1)
   }
 
   @Test func aStallThatRecoversIsNotRetried() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.transition(.avPlayerPlaying)
-    await player.retry.stallTask?.value
+    await clock.run(until: 100_000)
     #expect(player.retry.pendingTask == nil)
     #expect(engine.resolveAndLoadCalls.count == 1)
   }
@@ -668,7 +667,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aResumeIntoBufferingStartsANewWatch() throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, _) = try makeStalling()
     player.pause()
     engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
     player.play()
@@ -679,7 +678,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aPauseEndsTheStallWatch() throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, _) = try makeStalling()
     player.pause()
     engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
     #expect(player.retry.stallTask == nil)
@@ -688,7 +687,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aTrackChangeEndsTheStallWatch() throws {
-    let (player, _, _) = try makeStalling()
+    let (player, _, _, _) = try makeStalling()
     let stallWatch = player.retry.stallTask
     try player.setQueue([Track(id: "t2", src: "https://example.com/b.mp3", title: "B")])
     #expect(stallWatch?.isCancelled == true)
@@ -778,23 +777,27 @@ struct PlayerRecoveringTests {
   /// A link slower than the bitrate rebuffers for longer than the timeout, and a reload would
   /// throw away the buffer it is filling.
   @Test func aStallThatStillReceivesDataKeepsWaiting_untilAWindowBringsNone() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     engine.bufferedPosition = 12
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.retry.pendingTask == nil)
     #expect(player.retry.stallTask != nil)
     #expect(engine.resolveAndLoadCalls.count == 1)
 
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    await clock.run(until: 59_999)
+    #expect(engine.resolveAndLoadCalls.count == 1)
+    await clock.run(until: 60_000)
+    #expect(engine.resolveAndLoadCalls.count == 2)
+    #expect(player.retry.stallTask != nil)
+    await clock.run(until: 89_999)
     #expect(engine.resolveAndLoadCalls.count == 2)
   }
 
   /// Near a track's end, a pause leaves the state in .buffering, so the resume is no transition.
   @Test func aResumeWhileTheStateHeldBufferingStartsANewWatch() async throws {
-    let (player, _, _) = try makeStalling()
+    let (player, _, _, clock) = try makeStalling()
     player.pause()
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.state == .buffering)
     #expect(player.retry.stallTask == nil)
 
@@ -805,10 +808,10 @@ struct PlayerRecoveringTests {
 
   /// The stalled item is still alive: data arriving later must not play it under the error.
   @Test func aTerminalStallLeavesNothingThatCanPlay() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.retry.updatePolicy(from: nil)
     let pauses = engine.pausePlaybackCallCount
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.state == .error)
     #expect(engine.pausePlaybackCallCount == pauses + 1)
 
@@ -828,9 +831,11 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aStallWithRetryOffIsTerminalAtTheTimeout() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.retry.updatePolicy(from: nil)
-    await player.retry.stallTask?.value
+    await clock.run(until: 29_999)
+    #expect(player.state == .buffering)
+    await clock.run(until: 30_000)
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackStalled)
     #expect(engine.resolveAndLoadCalls.count == 1)
@@ -865,7 +870,7 @@ struct PlayerRecoveringTests {
   /// The error pauses AVPlayer, and an item still connecting can report late: neither the pause,
   /// nor its playing, nor its failure takes the state out of .error.
   @Test func aTerminalErrorHoldsAgainstTheAVPlayersLateEvents() async throws {
-    let (player, engine, callbacks) = try makeStalling(givesUp: true)
+    let (player, engine, callbacks, clock) = try makeStalling(givesUp: true)
     engine.emit(.failed(URLError(.badURL), httpStatusCode: nil))
     #expect(player.state == .error)
     let loads = engine.resolveAndLoadCalls.count
@@ -874,7 +879,7 @@ struct PlayerRecoveringTests {
     engine.emit(.timeControlStatus(.playing, waitingForNoItem: false))
     engine.emit(.audioDidStart)
     engine.emit(.failed(NSError(domain: "AVFoundationErrorDomain", code: -11800), httpStatusCode: nil))
-    await player.retry.pendingTask?.value
+    await clock.run(until: ReconnectPacer.maxBackoffMs)
 
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackFailed)
