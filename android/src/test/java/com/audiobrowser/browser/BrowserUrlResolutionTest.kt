@@ -85,7 +85,6 @@ class BrowserUrlResolutionTest {
         media =
           mediaConfig(
             resolveSync = { track ->
-              // Records the track and stops: a Nitro Promise cannot be returned off-device.
               resolvedFor.add(track)
               throw IllegalStateException("recorded")
             }
@@ -99,6 +98,34 @@ class BrowserUrlResolutionTest {
   }
 
   /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  @Test
+  fun `resolveMediaUrl runs media resolve after the media transform, and its config wins`() =
+    runTest {
+      val order = mutableListOf<String>()
+      fun answer(config: RequestConfig) =
+        JsPromise<RequestConfig>().apply { resolve(config) }.promise
+      bm.config =
+        BrowserConfig(
+          media =
+            mediaConfig(
+              resolveSync = { _ ->
+                order.add("resolve")
+                answer(RequestConfig(null, "/signed/1", null, null, null, null, null, null))
+              },
+              transformSync = { request, _ ->
+                order.add("transform")
+                answer(request.copy(baseUrl = "https://media.example.com", path = "/transformed/1"))
+              },
+            )
+        )
+
+      val resolved = bm.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
+
+      assertEquals(listOf("transform", "resolve"), order)
+      assertEquals("https://media.example.com", resolved?.baseUrl)
+      assertEquals("/signed/1", resolved?.path)
+    }
+
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {

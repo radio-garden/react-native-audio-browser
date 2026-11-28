@@ -124,12 +124,13 @@ object TestFixtures {
     query: Map<String, String>? = null,
     headers: Map<String, String>? = null,
     resolveSync: ((Track) -> Promise<RequestConfig>)? = null,
+    transformSync: ((RequestConfig, Map<String, String>?) -> Promise<RequestConfig>)? = null,
   ) =
     MediaRequestConfig(
       resolve = null,
       resolveSync = resolveSync,
       transform = null,
-      transformSync = null,
+      transformSync = transformSync,
       method = null,
       path = path,
       baseUrl = baseUrl,
