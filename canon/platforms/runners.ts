@@ -5,12 +5,8 @@
  * empty one.
  */
 type Test = (title: string, body: () => void) => void
-type Runner = Test & { fails: Test }
 
-const ignore: Test = () => {}
-const runner = (): Runner =>
-  Object.assign((() => {}) as Test, { fails: ignore })
+const nothing: Test = () => {}
 
-export const android = runner()
-
-export const ios = runner()
+export const android = Object.assign(nothing, { fails: nothing })
+export const ios = android

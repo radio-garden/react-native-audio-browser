@@ -10,10 +10,9 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 
-**Platforms.** A leaf spec owes a test on each of `android`, `ios` and `web`. `yarn canon:check` holds it to that, through `scripts/canon-platforms.ts`. Four things change what a spec owes:
+**Platforms.** A leaf spec owes a test on each of `android`, `ios` and `web`. `yarn canon:check` holds it to that, through `scripts/canon-platforms.ts`. Three things change what a spec owes, and an `@exception` is not supported yet:
 
 - A `@bug` inside the spec whose stem ends in `-on-<platform>` says that platform breaks the claim. A test on that platform, expected to fail, pins it.
-- An `@exception` whose stem ends in `-on-<platform>` says a fact keeps a claim from holding on that platform. It sits beside the leaf for the part that holds, which then owes no test there, and it owes a test of its own on that platform.
 - `Platforms: android, ios` limits a spec, and every spec inside it, to the platforms it names.
 - `Untested on: web` names a platform where no test proves the claim yet. A sentence under it says so when the platform is known to break the claim but no test can pin that yet.
 
