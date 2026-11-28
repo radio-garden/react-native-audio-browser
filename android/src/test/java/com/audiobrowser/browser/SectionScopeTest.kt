@@ -47,6 +47,7 @@ class SectionScopeTest {
     assertEquals(2, scoped.tappedOffset)
   }
 
+  /** @canon spec-a-stale-position-starts-at-the-first-copy */
   @Test
   fun `stale index falls back to the first identity match`() {
     val scoped = SectionScope.scoped(sections, "dup", tappedIndex = 1)!!

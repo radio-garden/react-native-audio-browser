@@ -337,6 +337,7 @@ struct RetryLoopHandleErrorTests {
     return (loop, record)
   }
 
+  /// @canon spec-an-error-that-cannot-be-retried-is-final-at-once
   @Test func aNonRetryableErrorSurfacesAtOnce() {
     let (loop, record) = makeLoop()
     loop.handleError(URLError(.badURL), context: .playback)
@@ -345,6 +346,7 @@ struct RetryLoopHandleErrorTests {
     #expect(loop.pendingTask == nil)
   }
 
+  /// @canon spec-an-error-that-cannot-be-retried-is-final-at-once
   @Test func aDisabledPolicySurfacesAtOnce() {
     let (loop, record) = makeLoop()
     loop.updatePolicy(from: nil)

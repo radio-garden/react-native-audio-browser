@@ -75,6 +75,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
     expect(out).toEqual(base)
   })
 
+  /** @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base */
   it('falls back to a static field merge when no transform is set', async () => {
     const layer: TransformableRequestConfig = {
       baseUrl: 'https://override.example.com'
@@ -246,6 +247,7 @@ describe('RequestConfigBuilder.resolveMediaRequest', () => {
     expect(out.headers).toEqual({ 'X-Api-Key': 'k' })
   })
 
+  /** @canon spec-headers-and-query-merge-key-by-key */
   it('merges the shared request layer under the media layer', async () => {
     const out = await RequestConfigBuilder.resolveMediaRequest(
       src,
@@ -312,6 +314,7 @@ describe('RequestConfigBuilder.resolveMediaRequest', () => {
     expect(out.headers).toBeUndefined()
   })
 
+  /** @canon spec-a-throwing-media-transform-keeps-the-request-layer */
   it('keeps the shared layer when the media transform throws', async () => {
     const out = await RequestConfigBuilder.resolveMediaRequest(
       '/track.mp3',
@@ -355,6 +358,7 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     expect(out.path).toBe('/signed/7.mp3')
   })
 
+  /** @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve */
   it('runs after the media transform, and wins over it', async () => {
     const order: string[] = []
     const out = await RequestConfigBuilder.resolveMediaRequest(
@@ -378,6 +382,7 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     expect(out.headers).toEqual({ A: 'resolve' })
   })
 
+  /** @canon spec-resolvesync-wins-over-resolve */
   it('merges resolveSync over resolve, and both over the layers', async () => {
     const out = await RequestConfigBuilder.resolveMediaRequest(
       src,
@@ -409,6 +414,7 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     expect(out.mediaLayerHeaders).toBe(true)
   })
 
+  /** @canon spec-a-throwing-media-resolve-keeps-the-layers */
   it('keeps the layers when the resolver throws', async () => {
     const out = await RequestConfigBuilder.resolveMediaRequest(
       src,
@@ -424,6 +430,28 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     // native loses the per-track shaping, not the layers under it
     expect(out.path).toBe('https://api.example.com/track.mp3')
     expect(out.headers).toEqual({ 'X-Shared': 'yes' })
+  })
+
+  /** @canon bug-a-callback-that-never-answers-holds-the-request-on-web */
+  it.fails('falls back to the layers when the resolver never answers within 10 s', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      let out: RequestConfig | undefined
+      void RequestConfigBuilder.resolveMediaRequest(
+        src,
+        { baseUrl: 'https://api.example.com' },
+        { resolve: () => new Promise<RequestConfig>(() => {}) },
+        track
+      ).then((config) => (out = config))
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(out?.path).toBe('https://api.example.com/track.mp3')
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
   })
 
   it('skips the resolver when there is no track', async () => {

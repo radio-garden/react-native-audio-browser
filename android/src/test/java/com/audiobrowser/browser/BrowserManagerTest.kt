@@ -190,6 +190,7 @@ class BrowserManagerTest {
       assertFalse(returned)
     }
 
+  /** @canon spec-a-tap-queues-the-playable-tracks-of-its-section */
   @Test
   fun `expandQueueFromContextualPath scopes the queue to the tapped section`() = runBlocking {
     serveSections(
@@ -220,6 +221,7 @@ class BrowserManagerTest {
     assertEquals(1, index)
   }
 
+  /** @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate */
   @Test
   fun `expandQueueFromContextualPath pins the tapped copy of a duplicate identity`() = runBlocking {
     // The stamped index 2 is the second "a".

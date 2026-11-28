@@ -23,6 +23,7 @@ function makeManager(): BrowserManager {
 }
 
 describe('BrowserManager layer resolver', () => {
+  /** @canon spec-a-resolver-is-reused-within-a-generation */
   it('invokes a resolver once per generation and reuses it across requests', async () => {
     let calls = 0
     const manager = makeManager()
@@ -38,6 +39,7 @@ describe('BrowserManager layer resolver', () => {
     expect(calls).toBe(1)
   })
 
+  /** @canon spec-a-new-generation-runs-the-resolver-again */
   it('re-invokes the resolver after invalidateAllContent', async () => {
     let calls = 0
     const manager = makeManager()

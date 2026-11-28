@@ -102,6 +102,7 @@ class MediaUrlReloadTest {
     assertReloadAfterStopResolvesAfresh(RetryPolicy.Default)
   }
 
+  /** @canon spec-a-recovery-asks-for-a-fresh-url */
   @Test
   fun `a reload after an error resolves the url afresh`() {
     unreadable += 1

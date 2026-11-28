@@ -67,12 +67,14 @@ describe('QueueManager', () => {
       q.currentIndex = 0
     })
 
+    /** @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off */
     it('advances and stops at the end (no wrap by default)', () => {
       expect(q.nextIndex()).toBe(1)
       q.currentIndex = 2
       expect(q.nextIndex()).toBeUndefined()
     })
 
+    /** @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off */
     it('goes back and stops at the start', () => {
       q.currentIndex = 1
       expect(q.previousIndex()).toBe(0)
@@ -94,6 +96,7 @@ describe('QueueManager', () => {
       q.currentIndex = 2
     })
 
+    /** @canon spec-next-and-previous-wrap-with-repeat-on-the-queue */
     it('only wraps when repeat mode is playlist', () => {
       expect(q.wrapAroundFirstIndex()).toBeUndefined()
       expect(q.wrapAroundLastIndex()).toBeUndefined()

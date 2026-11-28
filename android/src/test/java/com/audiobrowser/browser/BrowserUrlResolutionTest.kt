@@ -96,6 +96,7 @@ class BrowserUrlResolutionTest {
     assertEquals(listOf(queued), resolvedFor)
   }
 
+  /** @canon spec-a-callback-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
@@ -119,6 +120,7 @@ class BrowserUrlResolutionTest {
       assertEquals("/stream/1", resolved.await()?.path)
     }
 
+  /** @canon spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve */
   @Test
   fun `resolveMediaUrl falls back to the layered config when the requestResolver throws`() =
     runTest {
@@ -132,6 +134,7 @@ class BrowserUrlResolutionTest {
       assertEquals("/stream/1", resolved?.path)
     }
 
+  /** @canon spec-a-failed-resolve-is-not-kept */
   @Test
   fun `resolveMediaUrl uses the requestResolver again once it recovers`() = runTest {
     var calls = 0
@@ -147,6 +150,7 @@ class BrowserUrlResolutionTest {
     assertEquals("https://api.example.com", resolved?.baseUrl)
   }
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   @Test
   fun `a throwing browseResolver leaves the request layer to a relative media src`() = runTest {
     bm.config =
@@ -159,6 +163,7 @@ class BrowserUrlResolutionTest {
     assertEquals("/stream/1", resolved?.path)
   }
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   @Test
   fun `a throwing browseResolver leaves the request layer to artwork`() = runTest {
     bm.config =
@@ -193,6 +198,7 @@ class BrowserUrlResolutionTest {
     assertNull(bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png")))
   }
 
+  /** @canon spec-a-callback-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveArtworkUrl gives no artwork when artwork resolveSync never answers`() =
     runTest(timeout = 5.seconds) {

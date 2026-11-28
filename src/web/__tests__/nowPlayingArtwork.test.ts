@@ -172,6 +172,7 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBeUndefined()
   })
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   it('resolves the artwork when the browse layer fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {

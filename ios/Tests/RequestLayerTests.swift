@@ -36,12 +36,14 @@ private struct Config: RequestFields, Equatable {
 
 @Suite("RequestLayer")
 struct RequestLayerTests {
+  /// @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
   @Test func mergeLetsTheOverrideWinFieldByField() {
     let base = Config(method: "GET", path: "/a", baseUrl: "https://a", userAgent: "base")
     let merged = RequestLayer.merge(base, Config(path: "/b", userAgent: "over"))
     #expect(merged == Config(method: "GET", path: "/b", baseUrl: "https://a", userAgent: "over"))
   }
 
+  /// @canon spec-headers-and-query-merge-key-by-key
   @Test func mergeCombinesHeadersAndQueryByKey() {
     let base = Config(headers: ["A": "1", "B": "1"], query: ["x": "1"])
     let merged = RequestLayer.merge(base, Config(headers: ["B": "2"], query: ["y": "2"]))
@@ -49,17 +51,20 @@ struct RequestLayerTests {
     #expect(merged.query == ["x": "1", "y": "2"])
   }
 
+  /// @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
   @Test func anEmptyOverrideChangesNothing() {
     let base = Config(method: "POST", path: "/a", baseUrl: "https://a", headers: ["A": "1"])
     #expect(RequestLayer.merge(base, Config()) == base)
   }
 
+  /// @canon spec-a-layers-static-path-keeps-the-base-path
   @Test func applyStaticKeepsTheBasePath() {
     let base = Config(path: "/page", baseUrl: "https://a")
     let applied = RequestLayer.applyStatic(Config(path: "/ignored", baseUrl: "https://b"), to: base)
     #expect(applied == Config(path: "/page", baseUrl: "https://b"))
   }
 
+  /// @canon spec-a-transform-replaces-its-layers-static-fields
   @Test func transformsWinCompletelyInOrder() async throws {
     let base = Config(path: "/page", baseUrl: "https://a", headers: ["A": "1"])
     let layer = Config(baseUrl: "https://static")
@@ -94,12 +99,14 @@ struct RequestLayerTests {
     }
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledTransformStaysACancellation() async {
     await #expect(throws: CancellationError.self) {
       _ = try await RequestLayer.apply(Config(), transforms: [{ _ in throw CancellationError() }], to: Config())
     }
   }
 
+  /// @canon spec-resolvesync-wins-over-resolve
   @Test func mergeResolvedLetsSyncWin() {
     let asyncResolved = Config(baseUrl: "https://async", userAgent: "ASYNC")
     let syncResolved = Config(userAgent: "SYNC")
@@ -156,6 +163,7 @@ struct RequestLayerTests {
     )
   }
 
+  /// @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
   @Test func theMediaLayerAppliesOverTheRequestLayerAndTheResolvedConfigOverBoth() async throws {
     var order: [String] = []
     let result = try await media(
@@ -167,6 +175,7 @@ struct RequestLayerTests {
     #expect(result == Config(path: "/stream.mp3", baseUrl: "https://cdn", headers: ["A": "1"], userAgent: "resolved"))
   }
 
+  /// @canon spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve
   @Test func aThrowingRequestLayerStillAppliesTheMediaLayerAndTheResolvedConfigToTheBase() async throws {
     var skipped: [RequestLayer.MediaLayer] = []
     let result = try await media(
@@ -181,6 +190,7 @@ struct RequestLayerTests {
     #expect(result.userAgent == "resolved")
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledRequestLayerStaysACancellationAndRunsNoLaterLayer() async {
     var later = false
     await #expect(throws: CancellationError.self) {
@@ -193,6 +203,7 @@ struct RequestLayerTests {
     #expect(!later)
   }
 
+  /// @canon spec-a-throwing-media-transform-keeps-the-request-layer
   @Test func aThrowingMediaLayerFallsBackToTheRequestLayerAndStillAppliesTheResolvedConfig() async throws {
     var skipped: [RequestLayer.MediaLayer] = []
     let result = try await media(
@@ -205,6 +216,7 @@ struct RequestLayerTests {
     #expect(result == Config(path: "/stream.mp3", baseUrl: "https://api", headers: ["Auth": "t"], query: ["sig": "s"], userAgent: "shared"))
   }
 
+  /// @canon spec-a-cancelled-transform-stays-a-cancellation
   @Test func aCancelledMediaLayerStaysACancellationAndRunsNoResolve() async {
     var resolved = false
     await #expect(throws: CancellationError.self) {

@@ -47,6 +47,7 @@ struct NowPlayingButtonRulesTests {
     #expect(!NowPlayingButtonRules.queueItemPickAllowed(false))
   }
 
+  /// @canon spec-a-pick-moves-to-the-item
   @Test func queueItemPick_skipsOnTheQueueTheRowWasBuiltFor() {
     #expect(NowPlayingButtonRules.queueItemPick(skipToQueueItem: nil, rowQueueVersion: 7, queueVersion: 7) == .skip)
     #expect(NowPlayingButtonRules.queueItemPick(skipToQueueItem: true, rowQueueVersion: 7, queueVersion: 7) == .skip)
@@ -56,6 +57,7 @@ struct NowPlayingButtonRulesTests {
     #expect(NowPlayingButtonRules.queueItemPick(skipToQueueItem: nil, rowQueueVersion: 7, queueVersion: 8) == .rebuild)
   }
 
+  /// @canon spec-a-pick-is-refused-while-its-capability-is-off
   @Test func queueItemPick_refusedWithTheCapabilityOffOrNoPlayer() {
     #expect(NowPlayingButtonRules.queueItemPick(skipToQueueItem: false, rowQueueVersion: 7, queueVersion: 7) == .refuse)
     #expect(NowPlayingButtonRules.queueItemPick(skipToQueueItem: false, rowQueueVersion: 7, queueVersion: 8) == .refuse)

@@ -82,6 +82,7 @@ struct GenerationMemoTests {
     #expect(try await result.value == 2)
   }
 
+  /// @canon spec-a-failed-resolve-is-not-kept
   @Test func aFailureIsNotKept() async throws {
     let memo = GenerationMemo<Int>()
     await #expect(throws: Failure.self) { try await memo.value { throw Failure() } }

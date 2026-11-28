@@ -251,6 +251,7 @@ struct ContextualPathQueueReuseTests {
     #expect(browser.expandedPaths.isEmpty)
   }
 
+  /// @canon spec-a-stamped-tap-with-no-exact-match-queues-its-section-again
   @Test func indexStampedPathNotInQueue_reExpandsInsteadOfIdentitySkip() async {
     let (selector, browser, player) = makeSelector()
     let parentPath = "/city"
@@ -284,6 +285,7 @@ struct ContextualPathQueueReuseTests {
     #expect(browser.expandedPaths == [stamped("dup", 5)])
   }
 
+  /// @canon spec-a-stamped-tap-on-the-playing-track-moves-to-it
   @Test func indexStampedPathOfThePlayingTrack_skipsToItAfterThePageMovedIt() async {
     let (selector, browser, player) = makeSelector()
     let parentPath = "/recent"
@@ -446,6 +448,7 @@ struct ContextualPathExpansionTests {
     }
   }
 
+  /// @canon spec-a-tapped-track-gone-from-the-page-plays-alone
   @Test func expansionReturnsNil_fallsBackToLoadTrack() async {
     let (selector, browser, player) = makeSelector()
     let parentPath = "/library/radio"

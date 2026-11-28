@@ -82,6 +82,10 @@ describe('RemoteCommandController', () => {
     }
   ] as const
 
+  /**
+   * @canon spec-without-a-handler-the-default-action-runs
+   * @canon spec-the-commands-event-reaches-the-app-either-way
+   */
   it.each(VOID_COMMANDS)(
     '$action runs $transport and emits $emit by default',
     ({ action, transport, emit }) => {
@@ -95,6 +99,10 @@ describe('RemoteCommandController', () => {
     }
   )
 
+  /**
+   * @canon spec-an-apps-handler-replaces-the-default-action
+   * @canon spec-the-commands-event-reaches-the-app-either-way
+   */
   it('prefers a consumer handler over the default action, still emitting', () => {
     const handleRemotePlay = vi.fn()
     const host = makeHost({ handleRemotePlay })

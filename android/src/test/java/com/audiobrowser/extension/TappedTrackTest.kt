@@ -33,11 +33,13 @@ class TappedTrackTest {
     )
   }
 
+  /** @canon spec-a-stamped-tap-with-no-exact-match-queues-its-section-again */
   @Test
   fun `index-stamped path with no exact match misses instead of identity-skipping`() {
     assertEquals(-1, queue.indexOfTappedTrack(stamped("a", 7), "a", currentIndex = 1))
   }
 
+  /** @canon spec-a-stamped-tap-on-the-playing-track-moves-to-it */
   @Test
   fun `index-stamped path with no exact match finds the playing track by identity`() {
     // The page moved the playing track since the queue was made.

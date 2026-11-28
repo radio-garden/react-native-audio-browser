@@ -87,6 +87,7 @@ class RequestConfigBuilderTest {
     assertEquals("application/json", result.contentType)
   }
 
+  /** @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base */
   @Test
   fun `mergeConfig should override base with specific values`() {
     val base =
@@ -123,6 +124,7 @@ class RequestConfigBuilderTest {
     assertEquals("OverrideAgent", result.userAgent)
   }
 
+  /** @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base */
   @Test
   fun `mergeConfig should preserve base values when override is null`() {
     val base =
@@ -159,6 +161,7 @@ class RequestConfigBuilderTest {
     assertEquals("BaseAgent", result.userAgent)
   }
 
+  /** @canon spec-headers-and-query-merge-key-by-key */
   @Test
   fun `mergeConfig should merge headers and query parameters`() {
     val base =
@@ -292,6 +295,7 @@ class RequestConfigBuilderTest {
     )
   }
 
+  /** @canon spec-resolvesync-wins-over-resolve */
   @Test
   fun `composeResolved merges async then sync with sync winning`() {
     val async =
@@ -337,6 +341,7 @@ class RequestConfigBuilderTest {
       assertEquals("base-ua", merged.userAgent)
     }
 
+  /** @canon spec-a-layers-static-path-keeps-the-base-path */
   @Test
   fun `mergeConfig TransformableRequestConfig carries the base path over a static layer path`() =
     runTest {
@@ -407,6 +412,7 @@ class RequestConfigBuilderTest {
     assertEquals(base, RequestConfigBuilder.mergeConfigOrBase(base, layer))
   }
 
+  /** @canon spec-a-throwing-media-transform-keeps-the-request-layer */
   @Test
   fun `mergeConfigOrBase MediaRequestConfig skips a layer whose transform throws`() = runTest {
     val base =
@@ -417,6 +423,7 @@ class RequestConfigBuilderTest {
     assertEquals("/stream.mp3", merged.path)
   }
 
+  /** @canon spec-a-cancelled-transform-stays-a-cancellation */
   @Test
   fun `a transform cancelled while JS is silent hands back no config`() =
     runTest(timeout = 5.seconds) {
@@ -450,6 +457,7 @@ class RequestConfigBuilderTest {
       assertFalse(returned)
     }
 
+  /** @canon spec-a-cancelled-media-resolve-stays-a-cancellation */
   @Test
   fun `a media resolve cancelled while JS is silent hands back no config`() =
     runTest(timeout = 5.seconds) {

@@ -1,8 +1,9 @@
 {
-  "about": "Conformance cases for SilenceBudget and ReconnectPacer (docs/adr/0014), run by ios/Tests/RetryCaseTests.swift and android/src/test/java/com/audiobrowser/player/RetryCaseTest.kt. Times are milliseconds. Each step is one event and the deadline after it (null for none); an \"ended\" step also states what the connection delivered (audio or nothing), when it started, and the wait before the next connect: milliseconds, \"online\" or \"giveUp\". Any other step may state the wait too. Each case starts online, with no play intent.",
+  "about": "Conformance cases for SilenceBudget and ReconnectPacer (docs/adr/0014), run by ios/Tests/RetryCaseTests.swift and android/src/test/java/com/audiobrowser/player/RetryCaseTest.kt. A case's \"canon\" names the CANON.md units it proves. Times are milliseconds. Each step is one event and the deadline after it (null for none); an \"ended\" step also states what the connection delivered (audio or nothing), when it started, and the wait before the next connect: milliseconds, \"online\" or \"giveUp\". Any other step may state the wait too. Each case starts online, with no play intent.",
   "cases": [
     {
       "name": "a dead address that never played gives up 12 s after its first failure",
+      "canon": "spec-a-load-that-never-played-gives-up-12-s-after-its-first-failure",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -50,6 +51,10 @@
     },
     {
       "name": "a stream that played and whose server is gone gives up after 120 s of silence, the backoff capped at 5 s",
+      "canon": [
+        "spec-a-load-that-played-gives-up-120-s-after-its-audio-stops",
+        "spec-the-wait-after-silent-connections-grows-to-5-s"
+      ],
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -143,6 +148,7 @@
     },
     {
       "name": "a stream that closes every 10 s reconnects at once and keeps playing past 120 s",
+      "canon": "spec-a-connection-that-delivered-audio-reconnects-at-once",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -761,6 +767,7 @@
     },
     {
       "name": "a stall that no connection end follows still gives up 120 s into its silence",
+      "canon": "spec-a-stall-gives-up-at-its-deadline-without-another-failure",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -874,6 +881,7 @@
     },
     {
       "name": "4.9 s of audio leaves a silence's deadline where it was, and 5 s ends the silence",
+      "canon": "spec-a-silence-ends-only-after-5-s-of-unbroken-audio",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -887,6 +895,7 @@
     },
     {
       "name": "the backoff grows with each connection that delivers nothing and starts over after one that delivers audio",
+      "canon": "spec-the-wait-after-silent-connections-grows-to-5-s",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -946,6 +955,7 @@
     },
     {
       "name": "offline during the silence of a played stream: the time counts, and the connect goes out when the network returns",
+      "canon": "spec-time-offline-counts-toward-the-silence",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -974,6 +984,7 @@
     },
     {
       "name": "offline before a load ever played: the first-connect clock restarts at the next online failure, and the silence still counts",
+      "canon": "spec-time-offline-does-not-spend-the-first-connect-budget",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -1028,6 +1039,7 @@
     },
     {
       "name": "a play intent that goes down clears the deadline, and one that comes up starts a new silence",
+      "canon": "spec-a-dropped-play-intent-clears-the-deadline",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -1072,6 +1084,7 @@
     },
     {
       "name": "a new load starts over: the short budget again, and the first backoff",
+      "canon": "spec-a-new-load-starts-the-budgets-over",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -1114,6 +1127,7 @@
     },
     {
       "name": "maxRetries 2 gives up on the third connection in a row that delivers nothing",
+      "canon": "spec-max-retries-counts-connections-in-a-row-that-delivered-nothing",
       "maxRetries": 2,
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
@@ -1156,6 +1170,10 @@
     },
     {
       "name": "maxRetries counts in a row: a connection that delivers audio starts the count over, one that ends offline leaves it",
+      "canon": [
+        "spec-max-retries-counts-connections-in-a-row-that-delivered-nothing",
+        "spec-connects-start-at-least-1-s-apart"
+      ],
       "maxRetries": 1,
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
@@ -1291,6 +1309,7 @@
     },
     {
       "name": "a restart after giving up is a new load: the waits and the deadline start over",
+      "canon": "spec-a-new-load-starts-the-budgets-over",
       "maxRetries": 1,
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
@@ -1362,6 +1381,7 @@
     },
     {
       "name": "back online, the next connect goes out at once: what remains of the backoff is dropped",
+      "canon": "spec-the-network-returning-drops-the-wait",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -1410,6 +1430,7 @@
     },
     {
       "name": "a stream that closes every 5 s, audible 4.2 s of each, gives up 120 s after its load: no run reaches 5 s",
+      "canon": "spec-a-silence-ends-only-after-5-s-of-unbroken-audio",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },
@@ -1657,6 +1678,7 @@
     },
     {
       "name": "maxRetries 0 on a stream that played: a drop reconnects once, and that connection delivering nothing gives up",
+      "canon": "spec-max-retries-counts-connections-in-a-row-that-delivered-nothing",
       "maxRetries": 0,
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
@@ -1761,6 +1783,7 @@
     },
     {
       "name": "before a load ever played, a blip offline drops the 12 s deadline until the next online failure",
+      "canon": "spec-time-offline-does-not-spend-the-first-connect-budget",
       "steps": [
         { "at": 0, "event": "load", "deadline": null },
         { "at": 0, "event": "intentUp", "deadline": 120000 },

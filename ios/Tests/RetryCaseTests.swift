@@ -78,7 +78,7 @@ private struct RetryCase: Decodable, CustomTestStringConvertible {
   var testDescription: String { name }
 
   init(from decoder: Decoder) throws {
-    let c = try strictContainer(decoder, keys: ["name", "maxRetries", "recoveryMs", "firstConnectMs", "steps"])
+    let c = try strictContainer(decoder, keys: ["name", "canon", "maxRetries", "recoveryMs", "firstConnectMs", "steps"])
     name = try c.decode(String.self, forKey: Key(stringValue: "name"))
     maxRetries = try c.decodeIfPresent(Int.self, forKey: Key(stringValue: "maxRetries"))
     recoveryMs = try c.decodeIfPresent(Int.self, forKey: Key(stringValue: "recoveryMs"))
@@ -112,6 +112,7 @@ struct RetryCaseTests {
     #expect(try !loadedCases.get().isEmpty)
   }
 
+  /// @canon-cases spec/retry-cases.json
   @Test(arguments: (try? loadedCases.get()) ?? [])
   fileprivate func runs(_ retryCase: RetryCase) throws {
     var budget = SilenceBudget(online: true)

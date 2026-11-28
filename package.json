@@ -128,7 +128,12 @@
   },
   "packageManager": "yarn@4.18.0",
   "canon": {
-    "documents": [],
+    "documents": [
+      "CANON.md",
+      "canon/requests.md",
+      "canon/retry.md",
+      "canon/controllers.md"
+    ],
     "suites": "canon/platforms",
     "sources": [
       "src",
