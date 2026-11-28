@@ -14,9 +14,9 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-transform-replaces-its-layers-static-fields`](#spec-a-transform-replaces-its-layers-static-fields) — The config a layer's [transform](../GLOSSARY.md#transform) returns replaces that layer's static fields completely.
   - [`@spec an-async-transform-runs-before-transformsync`](#spec-an-async-transform-runs-before-transformsync) — When a layer has both `transform` and `transformSync`, `transform` runs first, and `transformSync` receives its result.
   - [`@spec an-artwork-layers-static-path-replaces-the-artworks-path`](#spec-an-artwork-layers-static-path-replaces-the-artworks-path) — A static `path` in the artwork layer replaces the path of the artwork request.
-  - [`@spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve`](#spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve) — A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins every field, `path` included.
+  - [`@spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve`](#spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve) — A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins each field it sets, `path` included, and its headers and query merge key by key.
   - [`@spec resolvesync-wins-over-resolve`](#spec-resolvesync-wins-over-resolve) — When the media or artwork layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
-- [`@spec a-layer-resolver-runs-once-per-generation`](#spec-a-layer-resolver-runs-once-per-generation) — A request reuses the layer that `requestResolver` or `browseResolver` returned in its generation of the content cache, or waits on a run in progress. Clearing the cache, or setting the config, starts a new generation.
+- [`@spec a-layer-resolver-is-kept-for-its-generation`](#spec-a-layer-resolver-is-kept-for-its-generation) — A request reuses the layer that `requestResolver` or `browseResolver` returned in its generation of the content cache, or waits on a run in progress. Clearing the cache, or setting the config, starts a new generation.
   - [`@spec a-resolver-is-reused-within-a-generation`](#spec-a-resolver-is-reused-within-a-generation) — A second request in the same generation reuses the layer the resolver returned.
   - [`@spec a-new-generation-runs-the-resolver-again`](#spec-a-new-generation-runs-the-resolver-again) — The first request after the content cache is cleared runs the resolver again.
   - [`@spec requests-during-a-run-share-it`](#spec-requests-during-a-run-share-it) — A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
@@ -100,7 +100,7 @@ Untested on: android, web
 
 ### @spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
 
-> A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins every field, `path` included.
+> A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins each field it sets, `path` included, and its headers and query merge key by key.
 
 This follows because `media.resolve` sees the track itself, so it acts last and can sign the URL the layers built.
 
@@ -112,7 +112,7 @@ Untested on: android
 
 This follows because the app answers `resolveSync` at the moment of the request, so its answer is the app's last word.
 
-## @spec a-layer-resolver-runs-once-per-generation
+## @spec a-layer-resolver-is-kept-for-its-generation
 
 > A request reuses the layer that `requestResolver` or `browseResolver` returned in its generation of the content cache, or waits on a run in progress. Clearing the cache, or setting the config, starts a new generation.
 
