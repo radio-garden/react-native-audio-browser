@@ -444,8 +444,8 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     expect(out.headers).toEqual({ 'X-Shared': 'yes' })
   })
 
-  /** @canon bug-a-callback-that-never-answers-holds-the-request-on-web */
-  it.fails('falls back to the layers when the resolver never answers within 10 s', async () => {
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  it('falls back to the layers when the resolver never answers within 10 s', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     try {

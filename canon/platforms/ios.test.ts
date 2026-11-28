@@ -186,9 +186,128 @@ ios('RequestLayerTests › aCancelledMediaLayerStaysACancellationAndRunsNoResolv
 /**
  * ios/Tests/RequestLayerTests.swift
  *
+ * @canon spec-a-throwing-media-resolve-keeps-the-layers
+ */
+ios('RequestLayerTests › aThrowingResolveFallsBackToTheMediaLayer', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-cancelled-media-resolve-stays-a-cancellation
+ */
+ios('RequestLayerTests › aCancelledResolveStaysACancellation', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
+ */
+ios('RequestLayerTests › aThrowingRequestLayerLeavesTheArtworkConfigOverTheBase', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
  * @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
  */
 ios('RequestLayerTests › artworkStaticFieldsMergeOverTheBasePathIncluded', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aMediaTransformThatNeverSettlesFallsBackToTheRequestLayer', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aSyncMediaTransformThatNeverSettlesFallsBackToTheRequestLayer', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aMediaResolveThatNeverSettlesFallsBackToTheLayeredConfig', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aBrowseTransformThatNeverSettlesFailsTheBrowse', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-throwing-browse-transform-fails-the-browse-with-callback-error
+ */
+ios('RequestPipelineCallbackTests › aThrowingBrowseTransformFailsTheBrowse', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › aSearchTransformThatNeverSettlesFailsTheSearch', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+ios('RequestPipelineCallbackTests › anArtworkTransformThatNeverSettlesLeavesNoArtwork', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
+ */
+ios('RequestPipelineCallbackTests › artworkKeepsTheArtworkConfigWhenTheRequestResolverThrows', () => {})
+
+/**
+ * ios/Tests/RequestPipelineCallbackTests.swift
+ *
+ * @canon spec-a-cancelled-media-resolve-stays-a-cancellation
+ */
+ios('RequestPipelineCallbackTests › aLoadCancelledDuringMediaResolveSkipsTheLayers', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
+ */
+ios('RequestPipelineLayerTests › aThrowingBrowseResolverLeavesTheRequestLayerToARelativeMediaSrc', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
+ */
+ios('RequestPipelineLayerTests › aThrowingBrowseResolverLeavesTheRequestLayerToArtwork', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
+ */
+ios('RequestPipelineLayerTests › aThrowingBrowseResolverLeavesTheRequestLayerToSearch', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error
+ */
+ios('RequestPipelineLayerTests › aThrowingBrowseResolverStillFailsABrowse', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error
+ */
+ios('RequestPipelineLayerTests › theRequestResolversErrorWinsWhenBothFail', () => {})
 
 /**
  * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)

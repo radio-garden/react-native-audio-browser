@@ -20,24 +20,28 @@ struct RequestPipelineCallbackTests {
 
   // MARK: - Never settling
 
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func aMediaTransformThatNeverSettlesFallsBackToTheRequestLayer() async throws {
     pipeline.config.media = MediaRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
 
     #expect(try await mediaUrl() == "https://api.example.com/stream/1")
   }
 
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func aSyncMediaTransformThatNeverSettlesFallsBackToTheRequestLayer() async throws {
     pipeline.config.media = MediaRequestConfig(transformSync: { _, _ in .pending() })
 
     #expect(try await mediaUrl() == "https://api.example.com/stream/1")
   }
 
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func aMediaResolveThatNeverSettlesFallsBackToTheLayeredConfig() async throws {
     pipeline.config.media = MediaRequestConfig(resolve: { _ in .resolved(withResult: .pending()) })
 
     #expect(try await mediaUrl() == "https://api.example.com/stream/1")
   }
 
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func aBrowseTransformThatNeverSettlesFailsTheBrowse() async throws {
     pipeline.config.browse = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
     let pipeline = pipeline
@@ -49,6 +53,21 @@ struct RequestPipelineCallbackTests {
     #expect(error?.localizedDescription == "JS callback outran 50ms")
   }
 
+  /// @canon spec-a-throwing-browse-transform-fails-the-browse-with-callback-error
+  @Test func aThrowingBrowseTransformFailsTheBrowse() async {
+    struct Rejected: LocalizedError {
+      var errorDescription: String? { "token expired" }
+    }
+    pipeline.config.browse = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .rejected(withError: Rejected())) })
+
+    let error = await #expect(throws: BrowserError.self) {
+      _ = try await pipeline.fetchPage(nil, path: "/a", params: [:])
+    }
+
+    #expect(error?.localizedDescription == "token expired")
+  }
+
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func aSearchTransformThatNeverSettlesFailsTheSearch() async throws {
     let pipeline = pipeline
     let search = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) }, path: "/search")
@@ -62,6 +81,7 @@ struct RequestPipelineCallbackTests {
     #expect(error?.localizedDescription == "JS callback outran 50ms")
   }
 
+  /// @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
   @Test func anArtworkTransformThatNeverSettlesLeavesNoArtwork() async throws {
     let pipeline = pipeline
     pipeline.config.artwork = ArtworkRequestConfig(transform: { _ in .resolved(withResult: .pending()) })
@@ -97,6 +117,7 @@ struct RequestPipelineCallbackTests {
     #expect(uri == "https://img.example.com/art/1.png")
   }
 
+  /// @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
   @Test func artworkKeepsTheArtworkConfigWhenTheRequestResolverThrows() async {
     struct Rejected: Error {}
     pipeline.config.requestResolver = { .resolved(withResult: .rejected(withError: Rejected())) }
@@ -109,6 +130,7 @@ struct RequestPipelineCallbackTests {
 
   // MARK: - Cancellation
 
+  /// @canon spec-a-cancelled-media-resolve-stays-a-cancellation
   @Test func aLoadCancelledDuringMediaResolveSkipsTheLayers() async throws {
     let pipeline = RequestPipeline()
     pipeline.config.request = TransformableRequestConfig(baseUrl: "https://api.example.com")

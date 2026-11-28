@@ -187,8 +187,8 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
-  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-web */
-  it.fails('resolves an absolute artwork when the request resolver fails', async () => {
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
+  it('resolves an absolute artwork when the request resolver fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
       requestResolver: () => Promise.reject(new Error('signed out')),

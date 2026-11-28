@@ -76,7 +76,7 @@ android('BrowserManagerTest › expandQueueFromContextualPath pins the tapped co
  *
  * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
  */
-android('BrowserUrlResolutionTest › resolveMediaUrl falls back to the layered config when media resolveSync never answers', () => {})
+android('BrowserUrlResolutionTest › resolveMediaUrl runs media resolve after the media transform, and its config wins', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
@@ -109,9 +109,16 @@ android('BrowserUrlResolutionTest › a throwing browseResolver leaves the reque
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
  *
- * @canon bug-a-throwing-request-layer-takes-the-artwork-on-android
+ * @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
  */
-android.fails('BrowserUrlResolutionTest › resolveArtworkUrl applies the artwork layer when the requestResolver throws', () => {})
+android('BrowserUrlResolutionTest › a throwing requestResolver leaves the artwork config\'s headers to unattributed artwork', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
+ */
+android('BrowserUrlResolutionTest › resolveArtworkUrl keeps the artwork config when the requestResolver throws', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/SectionScopeTest.kt

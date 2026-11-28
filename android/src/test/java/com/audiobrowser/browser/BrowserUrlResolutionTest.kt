@@ -4,7 +4,6 @@ import com.audiobrowser.TestFixtures.artworkConfig
 import com.audiobrowser.TestFixtures.mediaConfig
 import com.audiobrowser.TestFixtures.track
 import com.audiobrowser.TestFixtures.transformableConfig
-import com.audiobrowser.knownBug
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.ImageContext
@@ -21,7 +20,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -217,6 +215,7 @@ class BrowserUrlResolutionTest {
       assertEquals("key", source?.headers?.get("x-auth"))
     }
 
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
   @Test
   fun `a throwing requestResolver leaves the artwork config's headers to unattributed artwork`() =
     runTest {
@@ -229,6 +228,7 @@ class BrowserUrlResolutionTest {
       assertEquals("abc", source?.headers?.get("x-token"))
     }
 
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
   @Test
   fun `resolveArtworkUrl keeps the artwork config when the requestResolver throws`() = runTest {
     bm.config =

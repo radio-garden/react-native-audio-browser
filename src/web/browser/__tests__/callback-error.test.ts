@@ -81,8 +81,8 @@ describe('a JS callback that fails', () => {
     })
   })
 
-  /** @canon bug-a-throwing-browse-transform-sends-the-request-anyway-on-web */
-  it.fails('fails the navigation with callback-error when a route transform throws', async () => {
+  /** @canon spec-a-throwing-browse-transform-fails-the-browse-with-callback-error */
+  it('fails the navigation with callback-error when a route transform throws', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const error = await navigationErrorOf(
       {

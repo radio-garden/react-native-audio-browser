@@ -225,6 +225,7 @@ struct RequestLayerTests {
     #expect(!resolved)
   }
 
+  /// @canon spec-a-throwing-media-resolve-keeps-the-layers
   @Test func aThrowingResolveFallsBackToTheMediaLayer() async throws {
     var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
@@ -236,6 +237,7 @@ struct RequestLayerTests {
     #expect(result == Config(path: "/stream.mp3", baseUrl: "https://cdn"))
   }
 
+  /// @canon spec-a-cancelled-media-resolve-stays-a-cancellation
   @Test func aCancelledResolveStaysACancellation() async {
     var skipped: [RequestLayer.SkippedLayer] = []
     await #expect(throws: CancellationError.self) {
@@ -264,6 +266,7 @@ struct RequestLayerTests {
     )
   }
 
+  /// @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
   @Test func aThrowingRequestLayerLeavesTheArtworkConfigOverTheBase() async throws {
     var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await artwork(
