@@ -31,6 +31,8 @@ import com.audiobrowser.util.CoilArtworkLoader
 import com.audiobrowser.util.CoilArtworkLoaderHolder
 import com.audiobrowser.util.CoilBitmapLoader
 import com.audiobrowser.util.SearchParamsFactory
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
 import com.margelo.nitro.audiobrowser.ImageContext
 import kotlinx.coroutines.CoroutineScope
@@ -257,6 +259,21 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     player.clear()
     player.stop()
     stopForeground(STOP_FOREGROUND_REMOVE)
+  }
+
+  // A restore that has not played posts no notification, car or not; a play may reach Media3
+  // before the restore's flag clears, so an update that must start the foreground goes through.
+  // Here, not in onUpdateNotification: once its default has run, Media3 posts whatever the
+  // override does.
+  @OptIn(UnstableApi::class)
+  override fun onUpdateNotificationAsync(
+    session: MediaSession,
+    startInForegroundRequired: Boolean,
+  ): ListenableFuture<Void?> {
+    if (player.restoredUnprepared && !startInForegroundRequired) {
+      return Futures.immediateVoidFuture()
+    }
+    return super.onUpdateNotificationAsync(session, startInForegroundRequired)
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
