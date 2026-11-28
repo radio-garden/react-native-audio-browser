@@ -8,13 +8,16 @@ extension AudioSessionController {
   private static var volumeObservation: NSKeyValueObservation?
 
   private convenience init() {
-    self.init { active in
-      if active {
-        try AVAudioSession.sharedInstance().setActive(true)
-      } else {
-        try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-      }
-    }
+    self.init(
+      setActive: { active in
+        if active {
+          try AVAudioSession.sharedInstance().setActive(true)
+        } else {
+          try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+      },
+      otherAudioPlaying: { AVAudioSession.sharedInstance().isOtherAudioPlaying },
+    )
     let center = NotificationCenter.default
     Self.observers = [
       center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
@@ -101,6 +104,8 @@ extension AudioSessionController {
     if let reason, AVAudioSession.RouteChangeReason(rawValue: reason) == .oldDeviceUnavailable {
       player?.handleRouteDisconnected()
     }
-    if let output = Self.currentOutput { outputChanged.emit(output) }
+    let output = Self.currentOutput
+    routeChanged.emit(output?.type)
+    if let output { outputChanged.emit(output) }
   }
 }

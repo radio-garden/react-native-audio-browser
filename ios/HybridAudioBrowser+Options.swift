@@ -61,6 +61,7 @@ public extension HybridAudioBrowser {
     engine = newEngine
     player = newPlayer
     AudioSessionController.shared.player = newPlayer
+    HybridAudioBrowser.carConnection.player = newPlayer
     browserManager.favorites.queue = newPlayer
 
     // `options.keepSessionAliveOnError` is ignored: on iOS an error never clears the now-playing

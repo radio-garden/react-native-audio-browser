@@ -200,9 +200,39 @@ final class Player {
 
   private(set) var playWhenReady = false
 
+  /// Whether a car is connected (`CarConnectionTracker`). A connect, or a paused restore landing
+  /// while connected, claims the now-playing surfaces for the restored track, so the car's card
+  /// offers it.
+  var carConnected = false {
+    didSet { if carConnected, !oldValue { claimNowPlayingForCar() } }
+  }
+
+  private var carClaim = RestoreCarClaim()
+
+  /// Activates the session and renders a burst of silence, which elects the app onto the
+  /// now-playing surfaces (docs/adr/0016), then releases it. Never while another app plays audio:
+  /// a non-mixable session would interrupt it.
+  private func claimNowPlayingForCar() {
+    guard carConnected, carClaim.claims, !playWhenReady, !audioSession.isOtherAudioPlaying else { return }
+    carClaim.step(.began)
+    audioSession.activate(for: self) { [weak self] in
+      guard let self else { return }
+      guard carClaim.inFlight else {
+        // A play since owns the session; anything else cancelled the claim and leaves it idle.
+        if !playWhenReady { audioSession.scheduleRelease() }
+        return
+      }
+      engine.reactivateNowPlayingSession()
+      engine.primeNowPlaying()
+      carClaim.step(.took)
+      audioSession.scheduleRelease()
+    }
+  }
+
   func setPlayWhenReady(_ newValue: Bool) {
     let changed = newValue != playWhenReady
     playWhenReady = newValue
+    if newValue { carClaim.step(.played) }
     retry.playIntentChanged(newValue)
     // A play during an interruption owns the intent: a later pause must not be auto-resumed.
     if newValue { shouldResumeAfterInterruption = false }
@@ -446,6 +476,7 @@ final class Player {
   }
 
   func stop() {
+    carClaim.step(.stopped)
     // A pending retry would turn the stop into .error, and the next play must start over rather
     // than resume where it failed. Cancelled first, or the lowered intent parks it for a reload.
     retry.cancel()
@@ -485,6 +516,7 @@ final class Player {
   /// iOS has already paused the AVPlayer, but that pause is swallowed while the intent holds, so
   /// the paused state is forced here.
   func handleInterruptionBegan() {
+    carClaim.step(.interrupted)
     // A nested interruption keeps what the first one captured. `.error` holds the intent with
     // nothing playing: there is nothing to resume.
     shouldResumeAfterInterruption = shouldResumeAfterInterruption || playingState.playing
@@ -509,6 +541,7 @@ final class Player {
   /// The system refused the session (a call, or a nonmixable activation from the background):
   /// paused, rather than buffering under the intent with nothing to hear.
   func handleAudioSessionActivationFailed() {
+    carClaim.step(.refused)
     dropInterruptionResume()
     guard playWhenReady else { return }
     pause()
@@ -752,6 +785,7 @@ final class Player {
   /// Loads the new current track. `start` is held as the deferred seek, so the ready transition
   /// waits for it (no flash at 0) and the snapshot saved on the way records it.
   func handleCurrentTrackChanged(startingAt start: TimeInterval? = nil, loadingOnPlay: Bool = false) {
+    carClaim.step(.currentTrackChanged)
     defer { pushSkipAvailability() }
     sleepTimerManager.onTrackChanged()
 
@@ -1287,7 +1321,10 @@ final class Player {
       )
     } catch {
       logger.error("restore: \(error)")
+      return
     }
+    carClaim.step(.restored(paused: !self.playWhenReady))
+    claimNowPlayingForCar()
   }
 
   /// Plays what `TrackSelector` resolved a picked track to.

@@ -90,7 +90,9 @@ final class SessionLog {
 
 @MainActor
 private func makeController(_ session: FakeAudioSession) -> AudioSessionController {
-  AudioSessionController(setActive: { try session.setActive($0) }, releaseDelay: .milliseconds(20))
+  AudioSessionController(
+    setActive: { try session.setActive($0) }, otherAudioPlaying: { false }, releaseDelay: .milliseconds(20),
+  )
 }
 
 /// Yields until `condition` holds, or fails after 2 s.

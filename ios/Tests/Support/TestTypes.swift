@@ -156,7 +156,11 @@ final class MockPlayerEngine: PlayerEngine {
   var updateRemoteShuffleModeCalls: [Bool] = []
   var updateSkipAvailabilityCalls: [(canNext: Bool, canPrevious: Bool)] = []
 
-  func primeNowPlaying() { primeCount += 1 }
+  func primeNowPlaying() {
+    primeCount += 1
+    onSeamCall?("primeNowPlaying")
+  }
+
   func loadNowPlayingMetadata(for track: Track) { loadNowPlayingMetadataCalls.append(track) }
   func clearNowPlaying() { clearNowPlayingCallCount += 1 }
   func updateRemoteRepeatMode(_ mode: RepeatMode) { updateRemoteRepeatModeCalls.append(mode) }
@@ -169,6 +173,7 @@ final class MockPlayerEngine: PlayerEngine {
   var nowPlayingTrackChangedCount = 0
   var appliedTimedMetadata: [TimedMetadata] = []
   var activateCount = 0
+  var otherAudioPlaying = false
   var cancelReleaseCount = 0
   var scheduleReleaseCount = 0
   var activateRequesters: [AudioSessionPlayer] = []
@@ -232,6 +237,8 @@ extension MockPlayerEngine: AudioSessionControlling {
     detached.append(player)
     onSeamCall?("detach")
   }
+
+  var isOtherAudioPlaying: Bool { otherAudioPlaying }
 }
 
 /// A Player whose retry loop sees a play intent of `retries`, or the real one when `retries` is

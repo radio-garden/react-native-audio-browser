@@ -115,11 +115,15 @@ public extension HybridAudioBrowser {
 
   /// Called by the CarPlay scene delegate on scene connect/disconnect only, not on controller
   /// start/stop, which also cycle on a JS reload and would emit spurious changes.
+  @MainActor
   internal static func setCarPlayConnected(_ connected: Bool) {
     guard carPlayConnected != connected else { return }
     carPlayConnected = connected
+    carConnection.scene = connected
     shared?.onCarConnectedChanged(connected)
   }
+
+  @MainActor internal static let carConnection = CarConnectionTracker()
 
   func isCarConnected() throws -> Bool {
     HybridAudioBrowser.carPlayConnected
