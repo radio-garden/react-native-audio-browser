@@ -101,6 +101,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+    player.liveConnectionDropped = false
     val lastPosition = player.oldPosition.toSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(
@@ -195,6 +196,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     if (left) {
       connectionEnded = false
       player.restoredUnprepared = false
+      player.liveConnectionDropped = false
       player.resetPlayedSinceConnect()
     }
     val loop = player.retryLoop

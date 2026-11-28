@@ -15,6 +15,7 @@ import com.audiobrowser.refusedUrl
 import com.audiobrowser.silentMp3Bytes
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.audiobrowser.TrackRequest
 import java.io.IOException
@@ -218,22 +219,24 @@ class SkipInPlaceTest {
   fun `a next at the queue's end on a stopped player loads nothing, on demand or live`() {
     val onDemand = folder.silentWavUri(Duration.ofMinutes(1))
     val live = folder.liveHlsUri(segments = 6)
+    val controllerNext = { player.forwardingPlayer.seekToNext() }
+    val appNext = { player.next() }
     val cases =
       listOf(
-        "a controller's on demand" to onDemand,
-        "a controller's live" to live,
-        "the app's on demand" to onDemand,
-        "the app's live" to live,
+        Triple("a controller's on demand", onDemand, controllerNext),
+        Triple("a controller's live", live, controllerNext),
+        Triple("the app's on demand", onDemand, appNext),
+        Triple("the app's live", live, appNext),
       )
-    for ((index, case) in cases.withIndex()) {
-      val (name, src) = case
-      playOnlyUntilReady(src, setup = index == 0)
+    player.setup(PlayerSetupOptions())
+    for ((name, src, next) in cases) {
+      playOnlyUntilReady(src)
       player.stop()
       shadowOf(Looper.getMainLooper()).idle()
       engineEvents.clear()
       val generation = player.playGeneration
 
-      if (name.startsWith("the app's")) player.next() else player.forwardingPlayer.seekToNext()
+      next()
       shadowOf(Looper.getMainLooper()).idle()
 
       assertEquals(name, MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
@@ -245,6 +248,7 @@ class SkipInPlaceTest {
   @Test
   fun `a controller's previous that restarts the item on a stopped player loads nothing`() {
     val wav = folder.silentWavUri(Duration.ofMinutes(1))
+    player.setup(PlayerSetupOptions())
     playOnlyUntilReady(wav, wav, startIndex = 1)
     player.exoPlayer.seekTo(30_000)
     idleUntil("ready at 30 s") { player.exoPlayer.playbackState == MediaPlayer.STATE_READY }
@@ -318,7 +322,18 @@ class SkipInPlaceTest {
   }
 
   @Test
-  fun `a controller's previous on a paused live stream it can't rewind leaves it disconnected`() {
+  fun `a controller's previous on a paused live stream it can't rewind leaves it disconnected`() =
+    assertPausedLiveStaysDisconnected {
+      player.forwardingPlayer.seekToPrevious()
+    }
+
+  @Test
+  fun `the app's previous on a paused live stream it can't rewind leaves it disconnected`() =
+    assertPausedLiveStaysDisconnected {
+      player.previous()
+    }
+
+  private fun assertPausedLiveStaysDisconnected(previous: () -> Unit) {
     play(streamWithoutLength(), live = true)
     idleUntil("ready") { player.exoPlayer.playbackState == MediaPlayer.STATE_READY }
     watchEngine()
@@ -327,12 +342,49 @@ class SkipInPlaceTest {
       player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
     }
     engineEvents.clear()
+    val generation = player.playGeneration
 
-    player.forwardingPlayer.seekToPrevious()
+    previous()
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
     assertFalse("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+    assertEquals(generation, player.playGeneration)
+  }
+
+  @Test
+  fun `a controller's previous on a live item a pause left after a cancelled retry loads it again`() {
+    play(refusedUrl(), RetryPolicy.Infinite(), live = true)
+    idleUntil("a pending retry") { player.playbackError?.retrying == true }
+    player.pause()
+    idleUntil("an idle engine") { player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE }
+    assertEquals(PlaybackState.PAUSED, player.playbackState)
+    watchEngine()
+    val generation = player.playGeneration
+
+    player.forwardingPlayer.seekToPrevious()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+    assertEquals(generation + 1, player.playGeneration)
+  }
+
+  @Test
+  fun `a controller's previous on the item after a paused live stream's removal loads it`() {
+    play(streamWithoutLength(), live = true)
+    idleUntil("ready") { player.exoPlayer.playbackState == MediaPlayer.STATE_READY }
+    player.pause()
+    idleUntil("the connection dropped", stepMs = 10) {
+      player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
+    }
+    player.remove(listOf(0))
+    shadowOf(Looper.getMainLooper()).idle()
+    watchEngine()
+
+    player.forwardingPlayer.seekToPrevious()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
   }
 
   @Test
@@ -563,10 +615,9 @@ class SkipInPlaceTest {
     assertEquals(others[0].mediaId, player.exoPlayer.currentMediaItem?.mediaId)
   }
 
-  /** Plays a queue of [srcs] from [startIndex] until it is ready, set up first with [setup]. */
-  private fun playOnlyUntilReady(vararg srcs: String, startIndex: Int = 0, setup: Boolean = true) {
+  /** Plays a queue of [srcs] from [startIndex] on the player set up, until it is ready. */
+  private fun playOnlyUntilReady(vararg srcs: String, startIndex: Int = 0) {
     goOnline(context)
-    if (setup) player.setup(PlayerSetupOptions())
     player.exoPlayer.trackSelectionParameters =
       player.exoPlayer.trackSelectionParameters
         .buildUpon()

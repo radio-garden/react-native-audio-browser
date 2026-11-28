@@ -860,7 +860,7 @@ internal constructor(
     val reload =
       sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
         !restoredUnprepared &&
-        !liveStreamParked &&
+        !(liveConnectionDropped && liveStreamParked) &&
         (playbackState == PlaybackState.ERROR || playbackState == PlaybackState.PAUSED)
     move()
     if (sessionPlayer.currentMediaItemIndex == index && !reload) return
@@ -1536,7 +1536,14 @@ internal constructor(
     if (playbackState !in LIVE_CONNECTION_STATES) return
     if (exoPlayer.playbackState == ExoPlayer.STATE_IDLE) return
     stopRetrying()
+    liveConnectionDropped = true
   }
+
+  /**
+   * Set when a pause drops a live stream's connection, not when it cancels a retry; the engine's
+   * first move out of idle and a move to another item clear it.
+   */
+  internal var liveConnectionDropped = false
 
   /** A live window that seeks at least [PAUSABLE_LIVE_WINDOW_MS] behind its live edge. */
   private val liveItemPausable: Boolean
