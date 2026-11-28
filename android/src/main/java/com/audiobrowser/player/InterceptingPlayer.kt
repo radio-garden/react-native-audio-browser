@@ -1,10 +1,12 @@
 package com.audiobrowser.player
 
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.Timeline
+import androidx.media3.session.MediaSession
 import com.audiobrowser.Callbacks
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.util.TrackFactory
@@ -256,6 +258,7 @@ internal class InterceptingPlayer(
   // resumption. A pick in the queue the player holds is a skip, and new metadata on its tracks
   // replaces theirs in place.
   override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+    if (AppliedRequest.isIn(mediaItems)) return
     val tracks = mediaItems.map { it.localConfiguration?.tag as? Track }
     if (!holds(tracks)) {
       super.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -274,6 +277,18 @@ internal class InterceptingPlayer(
         val held = getMediaItemAt(index).localConfiguration?.tag as? Track
         track != null && held != null && track.loading() == held.loading()
       }
+}
+
+/**
+ * What a session callback hands Media3 for a request it has already applied to the player. Media3
+ * still sets its items, and [InterceptingPlayer] sets nothing for them.
+ */
+internal object AppliedRequest {
+  private val item = MediaItem.Builder().setMediaId("applied").build()
+
+  val result = MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET)
+
+  fun isIn(mediaItems: List<MediaItem>): Boolean = mediaItems.singleOrNull() === item
 }
 
 /**

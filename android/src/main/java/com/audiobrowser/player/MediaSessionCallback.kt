@@ -960,27 +960,31 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
 
         // A tap within the queue's own source list skips rather than rebuilds.
         if (trackId != null && parentPath == player.queueSourcePath) {
-          val (queueTracks, currentIndex) =
+          val handler = audioBrowser.configuration.handleTrackLoad
+          val (queueTracks, index) =
             withContext(Dispatchers.Main) {
               if (player.playGeneration != playGenerationAtRequest) {
                 throw CancellationException("Play request superseded by a queue change")
               }
-              player.tracks to player.currentIndex
+              val queueTracks = player.tracks
+              val index =
+                queueTracks.indexOfTappedTrack(singleContextualPath, trackId, player.currentIndex)
+              // Media3 applies what this returns only after a hop off Main and back, behind any
+              // change the app makes meanwhile, so the skip happens here, with the check.
+              if (index >= 0 && handler == null) player.skipTo(index, startPositionMs)
+              queueTracks to index
             }
-          val index = queueTracks.indexOfTappedTrack(singleContextualPath, trackId, currentIndex)
           if (index >= 0) {
             Timber.d("Queue already from $parentPath, skipping to index $index")
-            val track = queueTracks[index]
             return@future handleTrackLoad(
-              audioBrowser.configuration.handleTrackLoad,
-              track,
+              handler,
+              queueTracks[index],
               queueTracks,
               index.toDouble(),
               startPosition,
               ::currentPlayerState,
             ) {
-              val existingItems = queueTracks.map { TrackFactory.toMedia3(it) }
-              MediaSession.MediaItemsWithStartPosition(existingItems, index, startPositionMs)
+              AppliedRequest.result
             }
           }
         }
