@@ -172,6 +172,33 @@ class SkipInPlaceTest {
   }
 
   @Test
+  fun `a controller's pick of a queue item after a failed load loads it`() {
+    play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
+    idleUntil("the load to fail") { player.exoPlayer.playerError != null }
+    watchEngine()
+
+    // What Media3 runs for a car's skipToQueueItem.
+    player.forwardingPlayer.seekToDefaultPosition(1)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, player.exoPlayer.currentMediaItemIndex)
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
+  fun `a controller's seek into a queue item after a failed load loads it`() {
+    play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
+    idleUntil("the load to fail") { player.exoPlayer.playerError != null }
+    watchEngine()
+
+    player.forwardingPlayer.seekTo(1, 0)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, player.exoPlayer.currentMediaItemIndex)
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
   fun `a skip to the playing on-demand item starts it over`() {
     playUntilReady(folder.silentWavUri(Duration.ofMinutes(1)))
     player.exoPlayer.seekTo(30_000)

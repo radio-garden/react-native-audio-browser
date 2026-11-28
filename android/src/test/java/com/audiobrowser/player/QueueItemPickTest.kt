@@ -70,6 +70,26 @@ class QueueItemPickTest {
   }
 
   @Test
+  fun `a pick past the end of the queue leaves it where it was`() {
+    player.forwardingPlayer.seekToDefaultPosition(5)
+    player.forwardingPlayer.seekTo(5, 0)
+    idle()
+
+    assertEquals(0, index)
+  }
+
+  @Test
+  fun `a pick of the only item of an empty queue does nothing`() {
+    player.clear()
+    idle()
+
+    player.forwardingPlayer.seekToDefaultPosition(0)
+    idle()
+
+    assertEquals(0, player.exoPlayer.mediaItemCount)
+  }
+
+  @Test
   fun `a pick of another item is dropped while the capability is off`() {
     skipToQueueItem(false)
 

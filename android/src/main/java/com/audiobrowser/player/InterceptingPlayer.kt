@@ -237,15 +237,25 @@ internal class InterceptingPlayer(
     mediaItemIndex != currentMediaItemIndex &&
       !optionsProvider().capabilities.isEnabled(Capability.SKIP_TO_QUEUE_ITEM)
 
+  // A pick of a queue item is the app's skip, which loads it on an engine an error or a stop left
+  // idle. A controller can still show a longer queue than the player holds: the engine ignores an
+  // index past its end, where the app's skip throws.
+  private fun holdsIndex(mediaItemIndex: Int) = mediaItemIndex in 0 until mediaItemCount
+
   override fun seekToDefaultPosition(mediaItemIndex: Int) {
     if (refusesQueueItem(mediaItemIndex)) return
-    super.seekToDefaultPosition(mediaItemIndex)
+    if (holdsIndex(mediaItemIndex)) skipTo(mediaItemIndex, C.TIME_UNSET)
+    else super.seekToDefaultPosition(mediaItemIndex)
   }
 
   override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
     if (refusesQueueItem(mediaItemIndex)) return
     intercept({ it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0)) }) {
-      super.seekTo(mediaItemIndex, positionMs)
+      if (mediaItemIndex != currentMediaItemIndex && holdsIndex(mediaItemIndex)) {
+        skipTo(mediaItemIndex, positionMs)
+      } else {
+        super.seekTo(mediaItemIndex, positionMs)
+      }
     }
   }
 
