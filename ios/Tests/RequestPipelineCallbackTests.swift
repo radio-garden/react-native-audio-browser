@@ -60,6 +60,40 @@ struct RequestPipelineCallbackTests {
     #expect(uri == nil)
   }
 
+  // MARK: - A failing request layer
+
+  @Test func artworkKeepsTheArtworkConfigWhenTheRequestLayerThrows() async throws {
+    struct Rejected: Error {}
+    pipeline.config.request = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .rejected(withError: Rejected())) })
+    pipeline.config.artwork = ArtworkRequestConfig(baseUrl: "https://img.example.com")
+
+    let source = await pipeline.resolveArtworkUrl(track: Track(artwork: .first("/art/1.png"), title: "One"), perRouteConfig: nil)
+
+    #expect(source?.uri == "https://img.example.com/art/1.png")
+  }
+
+  @Test func artworkKeepsTheArtworkConfigWhenTheRequestLayerNeverSettles() async throws {
+    let pipeline = pipeline
+    pipeline.config.request = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
+    pipeline.config.artwork = ArtworkRequestConfig(baseUrl: "https://img.example.com")
+
+    let uri = try await withinTimeLimit { @MainActor in
+      await pipeline.resolveArtworkUrl(track: Track(artwork: .first("/art/1.png"), title: "One"), perRouteConfig: nil)?.uri
+    }
+
+    #expect(uri == "https://img.example.com/art/1.png")
+  }
+
+  @Test func artworkKeepsTheArtworkConfigWhenTheRequestResolverThrows() async {
+    struct Rejected: Error {}
+    pipeline.config.requestResolver = { .resolved(withResult: .rejected(withError: Rejected())) }
+    pipeline.config.artwork = ArtworkRequestConfig(baseUrl: "https://img.example.com")
+
+    let source = await pipeline.resolveArtworkUrl(track: Track(artwork: .first("/art/1.png"), title: "One"), perRouteConfig: nil)
+
+    #expect(source?.uri == "https://img.example.com/art/1.png")
+  }
+
   // MARK: - Cancellation
 
   @Test func aLoadCancelledDuringMediaResolveSkipsTheLayers() async throws {

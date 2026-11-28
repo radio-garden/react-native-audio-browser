@@ -205,8 +205,8 @@ final class RequestPipeline {
   /// `asset:` image, which only CarPlay tabs draw; the artwork URL
   /// as is when no artwork config applies; else the request layer and the artwork config, in
   /// `RequestLayer.artwork`'s order. `perRouteConfig` replaces the global artwork config;
-  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or a
-  /// callback fails.
+  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or an
+  /// artwork callback fails.
   func resolveArtworkUrl(track: Track, perRouteConfig: ArtworkRequestConfig?, imageContext: ImageContext? = nil) async -> ImageSource? {
     let artworkUrl = track.artwork?.url
     if let artworkUrl, let local = LocalArtwork(artworkUrl) {
@@ -230,7 +230,6 @@ final class RequestPipeline {
     }
 
     do {
-      let base = try await applyLayer(resolvedRequestLayer(), to: .base(path: artworkUrl), params: [:])
       let resolve: (nonisolated(nonsending)() async throws -> RequestConfig?)? =
         if artworkConfig.resolve != nil || artworkConfig.resolveSync != nil {
           { try await self.resolved(artworkConfig.resolve, artworkConfig.resolveSync, for: track) }
@@ -246,12 +245,14 @@ final class RequestPipeline {
       }
       guard let request = try await RequestLayer.artwork(
         RequestConfig(fieldsOf: artworkConfig),
-        over: base,
+        over: .base(path: artworkUrl),
+        requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
         resolve: resolve,
         trackHasArtwork: track.artwork != nil,
         sizeQuery: RequestLayer.sizeQuery(artworkConfig.imageQueryParams, imageContext),
         transforms: transforms,
         id: track.id,
+        onSkip: { _, error in self.logger.error("Artwork request layer failed: \(error.localizedDescription)") },
       ) else { return nil }
 
       let uri = RequestLayer.buildUrl(request)

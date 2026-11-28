@@ -155,7 +155,7 @@ struct RequestLayerTests {
     requestLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
     resolve: nonisolated(nonsending)() async throws -> Config? = { nil },
     mediaLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
-    onSkip: (RequestLayer.MediaLayer, any Error) -> Void = { _, _ in },
+    onSkip: (RequestLayer.SkippedLayer, any Error) -> Void = { _, _ in },
   ) async throws -> Config {
     try await RequestLayer.media(
       over: base, requestLayer: requestLayer, resolve: resolve, mediaLayer: mediaLayer,
@@ -177,7 +177,7 @@ struct RequestLayerTests {
 
   /// @canon spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve
   @Test func aThrowingRequestLayerStillAppliesTheMediaLayerAndTheResolvedConfigToTheBase() async throws {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
       requestLayer: { _ in throw LayerFailed() },
       resolve: { Config(userAgent: "resolved") },
@@ -205,7 +205,7 @@ struct RequestLayerTests {
 
   /// @canon spec-a-throwing-media-transform-keeps-the-request-layer
   @Test func aThrowingMediaLayerFallsBackToTheRequestLayerAndStillAppliesTheResolvedConfig() async throws {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
       requestLayer: { RequestLayer.merge($0, Config(baseUrl: "https://api", headers: ["Auth": "t"], userAgent: "shared")) },
       resolve: { Config(query: ["sig": "s"]) },
@@ -226,7 +226,7 @@ struct RequestLayerTests {
   }
 
   @Test func aThrowingResolveFallsBackToTheMediaLayer() async throws {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     let result = try await media(
       resolve: { throw LayerFailed() },
       mediaLayer: { RequestLayer.applyStatic(Config(baseUrl: "https://cdn"), to: $0) },
@@ -237,7 +237,7 @@ struct RequestLayerTests {
   }
 
   @Test func aCancelledResolveStaysACancellation() async {
-    var skipped: [RequestLayer.MediaLayer] = []
+    var skipped: [RequestLayer.SkippedLayer] = []
     await #expect(throws: CancellationError.self) {
       try await media(resolve: { throw CancellationError() }, onSkip: { layer, _ in skipped.append(layer) })
     }
@@ -249,16 +249,36 @@ struct RequestLayerTests {
   private func artwork(
     _ artwork: Config = Config(),
     over base: Config = Config(path: "/art.png"),
+    requestLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
     resolve: (nonisolated(nonsending)() async throws -> Config?)? = nil,
     trackHasArtwork: Bool = true,
     sizeQuery: [String: String] = [:],
     transforms: [nonisolated(nonsending)(Config) async throws -> Config] = [],
     id: String? = nil,
+    onSkip: (RequestLayer.SkippedLayer, any Error) -> Void = { _, _ in },
   ) async throws -> Config? {
     try await RequestLayer.artwork(
-      artwork, over: base, resolve: resolve, trackHasArtwork: trackHasArtwork,
-      sizeQuery: sizeQuery, transforms: transforms, id: id,
+      artwork, over: base, requestLayer: requestLayer, resolve: resolve,
+      trackHasArtwork: trackHasArtwork, sizeQuery: sizeQuery, transforms: transforms, id: id,
+      onSkip: onSkip,
     )
+  }
+
+  @Test func aThrowingRequestLayerLeavesTheArtworkConfigOverTheBase() async throws {
+    var skipped: [RequestLayer.SkippedLayer] = []
+    let result = try await artwork(
+      Config(baseUrl: "https://img"),
+      requestLayer: { _ in throw LayerFailed() },
+      onSkip: { layer, _ in skipped.append(layer) },
+    )
+    #expect(skipped == [.request])
+    #expect(result == Config(path: "/art.png", baseUrl: "https://img"))
+  }
+
+  @Test func aCancelledArtworkRequestLayerStaysACancellation() async {
+    await #expect(throws: CancellationError.self) {
+      try await artwork(requestLayer: { _ in throw CancellationError() })
+    }
   }
 
   /// @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path

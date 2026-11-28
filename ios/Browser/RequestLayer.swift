@@ -113,8 +113,8 @@ enum RequestLayer {
 
   // MARK: - Media
 
-  /// A layer of a media request that `RequestLayer.media` skipped.
-  enum MediaLayer { case request, media, resolve }
+  /// A layer of a media or artwork request that `RequestLayer.media` or `artwork` skipped.
+  enum SkippedLayer { case request, media, resolve }
 
   /// A media request, built in order: `requestLayer` over `base`; `mediaLayer`; then what
   /// `resolve` produces over that. A layer that throws anything but a
@@ -124,7 +124,7 @@ enum RequestLayer {
     requestLayer: nonisolated(nonsending)(C) async throws -> C,
     resolve: nonisolated(nonsending)() async throws -> C?,
     mediaLayer: nonisolated(nonsending)(C) async throws -> C,
-    onSkip: (MediaLayer, any Error) -> Void,
+    onSkip: (SkippedLayer, any Error) -> Void,
   ) async throws -> C {
     let request = try await skipping(.request, requestLayer, over: base, onSkip: onSkip)
     let merged = try await skipping(.media, mediaLayer, over: request, onSkip: onSkip)
@@ -134,10 +134,10 @@ enum RequestLayer {
   }
 
   private nonisolated(nonsending) static func skipping<C>(
-    _ kind: MediaLayer,
+    _ kind: SkippedLayer,
     _ layer: nonisolated(nonsending)(C) async throws -> C,
     over input: C,
-    onSkip: (MediaLayer, any Error) -> Void,
+    onSkip: (SkippedLayer, any Error) -> Void,
   ) async throws -> C {
     do {
       return try await layer(input)
@@ -149,19 +149,23 @@ enum RequestLayer {
 
   // MARK: - Artwork
 
-  /// An artwork request, built in order: `artwork` over `base`, path included; what `resolve`
-  /// produces; `sizeQuery`; the transforms in turn; then `id` for `{id}`. Nil when `resolve`
-  /// produces nothing for a track without artwork, or when no path remains.
+  /// An artwork request, built in order: `requestLayer` over `base`; `artwork` over that, path
+  /// included; what `resolve` produces; `sizeQuery`; the transforms in turn; then `id` for `{id}`.
+  /// A `requestLayer` that throws anything but a cancellation is skipped, as in `media`, and
+  /// reported to `onSkip`. Nil when `resolve` produces nothing for a track without artwork, or
+  /// when no path remains.
   nonisolated(nonsending) static func artwork<C: RequestFields>(
     _ artwork: C,
     over base: C,
+    requestLayer: nonisolated(nonsending)(C) async throws -> C,
     resolve: (nonisolated(nonsending)() async throws -> C?)?,
     trackHasArtwork: Bool,
     sizeQuery: [String: String],
     transforms: [nonisolated(nonsending)(C) async throws -> C],
     id: String?,
+    onSkip: (SkippedLayer, any Error) -> Void,
   ) async throws -> C? {
-    var request = merge(base, artwork)
+    var request = try await merge(skipping(.request, requestLayer, over: base, onSkip: onSkip), artwork)
     if let resolve {
       if let resolved = try await resolve() {
         request = merge(request, resolved)
