@@ -350,7 +350,7 @@ describe('RequestConfigBuilder.resolveMediaRequest', () => {
 
 /**
  * `media.resolve(track)` is the final, most-specific layer — the shape native
- * runs (Android `applyMediaResolve`, iOS `applyMediaResolveLayer`) and the one
+ * runs (Android `applyMediaResolve`, iOS `RequestLayer.media`) and the one
  * the public docs promise. Web ignored it entirely until these landed, so a
  * config minting per-track signed URLs played on both native platforms and
  * silently played the unsigned src on web.

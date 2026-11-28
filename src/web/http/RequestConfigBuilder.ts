@@ -326,7 +326,7 @@ export const RequestConfigBuilder = {
    *
    * Last, not first: native runs the media layer's transform and then lets the
    * per-track resolver win over the result (Android `applyMediaResolve`, iOS
-   * `applyMediaResolveLayer`), so a resolver minting a signed URL is not
+   * `RequestLayer.media`), so a resolver minting a signed URL is not
    * overwritten by the static layer that shaped the unsigned one. Override-wins
    * on every field, `path` included — replacing the URL outright is the point.
    *
