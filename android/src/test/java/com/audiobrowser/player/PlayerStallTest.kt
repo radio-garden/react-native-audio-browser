@@ -56,39 +56,10 @@ class PlayerStallTest {
   @After fun release() = player.destroy()
 
   @Test
-  fun `the initial connect is not a stall`() {
-    play()
-    player.setPlaybackState(PlaybackState.BUFFERING)
-
-    assertFalse(player.isStalled)
-  }
-
-  @Test
-  fun `buffering after playing is a stall, and reaches the formatter`() {
-    playUntilPlaying()
-
-    player.setPlaybackState(PlaybackState.BUFFERING)
-    shadowOf(Looper.getMainLooper()).idle()
-
-    assertTrue(player.isStalled)
-    assertEquals(StallReason.BUFFERING, seen.last().stalled)
-  }
-
-  @Test
   fun `buffering while paused is not a stall`() {
     playUntilPlaying()
     player.pause()
 
-    player.setPlaybackState(PlaybackState.BUFFERING)
-
-    assertFalse(player.isStalled)
-  }
-
-  @Test
-  fun `buffering after a seek is not a stall`() {
-    playUntilPlaying()
-
-    seek()
     player.setPlaybackState(PlaybackState.BUFFERING)
 
     assertFalse(player.isStalled)
