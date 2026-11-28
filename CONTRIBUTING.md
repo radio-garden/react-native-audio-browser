@@ -99,7 +99,7 @@ The hook never blocks a commit, and `git commit --no-verify` skips it. Run `yarn
 
 ## The canon
 
-[`CANON.md`](CANON.md) and the files in [`canon/`](canon/) state what the library does on every platform, as claims that tests cite. Each spec is proven on Android, iOS and web by tests that carry its id. A behaviour change starts there:
+[`CANON.md`](https://github.com/radio-garden/react-native-audio-browser/blob/next/CANON.md) and the files in [`canon/`](https://github.com/radio-garden/react-native-audio-browser/tree/next/canon) state what the library does on every platform, as claims that tests cite. Each spec is proven on Android, iOS and web by tests that carry its id. A behaviour change starts there:
 
 1. Find the spec the change resembles, and refine it, or add a spec under the axiom it follows from. A fix starts from the spec the defect breaks, or from the one that is missing.
 2. On each platform, write the test and see it fail. Tag it with `@canon` and the spec's id, in a `/** */` comment above a vitest `it` or a Kotlin `@Test`, or a `///` comment above a Swift `@Test`. In Kotlin and Swift only annotations may sit between the comment and the test; the check fails on a tag it cannot attach to a test. A case in `spec/retry-cases.json` names its specs in its `"canon"` field.
