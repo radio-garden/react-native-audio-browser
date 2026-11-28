@@ -759,7 +759,7 @@ internal constructor(
         unprepared = { restoredUnprepared },
         leadShuffleOrder = ::leadShuffleOrder,
         skipTo = ::skipTo,
-        loadLandedOn = ::loadLandedOn,
+        moveAndLoad = ::moveAndLoad,
         replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
@@ -845,23 +845,25 @@ internal constructor(
     if (removesCurrent && playWhenReady) prepare()
   }
 
-  fun next() = loadAfter { sessionPlayer.seekToNextMediaItem() }
+  fun next() = moveAndLoad { sessionPlayer.seekToNextMediaItem() }
 
-  fun previous() = loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  fun previous() = moveAndLoad { sessionPlayer.seekToPreviousMediaItem() }
 
   /**
-   * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
-   * rebuild carries an ended engine idle, and it stays ended as an ended engine does.
+   * Runs [move], a next or a previous, the app's or a controller's, then loads the item it lands
+   * on: another one, or the same one when an error, a pause that cancelled a retry or a stall left
+   * it idle. A stopped player, an ended queue, a paused restore and a paused live stream, which
+   * reconnects only to play, stay as they are when the move stays on their item.
    */
-  private inline fun loadAfter(move: () -> Unit) {
-    playGeneration++
+  internal fun moveAndLoad(move: () -> Unit) {
     val index = sessionPlayer.currentMediaItemIndex
+    val reload =
+      sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
+        !restoredUnprepared &&
+        !liveStreamParked &&
+        (playbackState == PlaybackState.ERROR || playbackState == PlaybackState.PAUSED)
     move()
-    if (playbackState == PlaybackState.ENDED && sessionPlayer.currentMediaItemIndex == index) return
-    sessionPlayer.prepare()
-  }
-
-  private fun loadLandedOn() {
+    if (sessionPlayer.currentMediaItemIndex == index && !reload) return
     playGeneration++
     sessionPlayer.prepare()
   }

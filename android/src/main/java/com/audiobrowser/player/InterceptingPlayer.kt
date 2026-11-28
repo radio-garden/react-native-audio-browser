@@ -94,8 +94,8 @@ internal class InterceptingPlayer(
   private val leadShuffleOrder: (startIndex: Int, count: Int) -> Unit,
   /** The app's own skip, past the intercepted seeks. */
   private val skipTo: (index: Int, positionMs: Long) -> Unit,
-  /** Loads the item a controller's next or previous landed on: moves playGeneration, prepares. */
-  private val loadLandedOn: () -> Unit,
+  /** The app's own next and previous around a move: loads the item it lands on, as they do. */
+  private val moveAndLoad: (move: () -> Unit) -> Unit,
   /** Replaces each track of the queue with the one at its index, in place. */
   private val replaceTracks: (tracks: List<Track>) -> Unit,
   private val playPlayer: () -> Unit,
@@ -182,17 +182,6 @@ internal class InterceptingPlayer(
   override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
 
   override fun stop() = intercept({ it.handleRemoteStop() }) { stopPlayer() }
-
-  // A move that stays on the item, a next at the queue's end or a previous that restarts the item,
-  // reloads it only where the session shows it paused and ready, after an error or a cancelled
-  // retry: a stopped player stays stopped.
-  private inline fun moveAndLoad(move: () -> Unit) {
-    val index = currentMediaItemIndex
-    move()
-    val parked =
-      super.getPlaybackState() == MediaPlayer.STATE_IDLE && playbackState == MediaPlayer.STATE_READY
-    if (currentMediaItemIndex != index || parked) loadLandedOn()
-  }
 
   override fun seekToNext() =
     intercept({ it.handleRemoteNext() }) { moveAndLoad { super.seekToNext() } }
