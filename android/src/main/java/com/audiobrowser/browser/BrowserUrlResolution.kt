@@ -31,7 +31,7 @@ suspend fun BrowserManager.resolveMediaUrl(originalUrl: String, track: Track): M
     try {
       resolvedRequestConfig()
     } catch (e: CallbackException) {
-      Timber.e(e, "Layers failed to resolve; resolving the media URL without the request layer")
+      Timber.e(e, "The request layer failed to resolve; resolving the media URL without it")
       null
     }
   var base =
