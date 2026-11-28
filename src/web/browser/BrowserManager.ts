@@ -600,15 +600,17 @@ export class BrowserManager {
   ): Promise<ResolvedTrack> {
     const request = await this.resolvedRequestConfig()
     const browse = await this.resolvedBrowseConfig()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path },
-      [
-        request,
-        // fall back to the route's kind config when no browse layer is configured
-        browse ?? kindConfig,
-        routeConfig
-      ],
-      params
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path },
+        [
+          request,
+          // fall back to the route's kind config when no browse layer is configured
+          browse ?? kindConfig,
+          routeConfig
+        ],
+        params
+      )
     )
     const response = await this.httpClient.executeRequest(merged)
     return assertBrowsePageShape(response, path)
@@ -627,10 +629,12 @@ export class BrowserManager {
     queryParams: Record<string, string>
   ): Promise<Track[]> {
     const request = await this.resolvedRequestConfig()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path: searchConfig.path, query: queryParams },
-      [request, searchConfig],
-      queryParams
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path: searchConfig.path, query: queryParams },
+        [request, searchConfig],
+        queryParams
+      )
     )
     const response = await this.httpClient.executeRequest(merged)
     return parseSearchResponse(response)

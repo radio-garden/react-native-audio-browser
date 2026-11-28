@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import type { NativeBrowserConfiguration } from '../../../types/browser-native'
 import type { HttpClient } from '../../http/HttpClient'
 import { BrowserManager } from '../BrowserManager'
@@ -132,6 +132,70 @@ describe('a JS callback that fails', () => {
     expect(error).toMatchObject({
       code: 'callback-error',
       message: 'signed out'
+    })
+  })
+
+  it('fails the navigation with callback-error when a browse transform throws', async () => {
+    const error = await navigationErrorOf(
+      {
+        request: { baseUrl: 'https://api.example.com' },
+        browse: {
+          transform: () => Promise.reject(new Error('token expired'))
+        }
+      },
+      '/a'
+    )
+
+    expect(error).toMatchObject({
+      code: 'callback-error',
+      message: 'token expired'
+    })
+  })
+
+  it('fails the navigation with callback-error when a search transform throws', async () => {
+    const error = await navigationErrorOf(
+      {
+        request: { baseUrl: 'https://api.example.com' },
+        routes: [
+          {
+            path: '__search__',
+            searchConfig: {
+              path: '/search',
+              transformSync: () => {
+                throw new Error('search signer failed')
+              }
+            }
+          }
+        ]
+      },
+      '/__search?q=jazz'
+    )
+
+    expect(error).toMatchObject({
+      code: 'callback-error',
+      message: 'search signer failed'
+    })
+  })
+
+  describe('that never settles', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it('fails the navigation with callback-error once a browse transform outruns 10 s', async () => {
+      vi.useFakeTimers()
+      const error = navigationErrorOf(
+        {
+          request: { baseUrl: 'https://api.example.com' },
+          browse: { transform: () => new Promise(() => {}) }
+        },
+        '/a'
+      )
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      await expect(error).resolves.toMatchObject({
+        code: 'callback-error',
+        message: 'JS callback outran 10s'
+      })
     })
   })
 })

@@ -59,7 +59,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
         throw new Error('boom')
       }
     }
-    const out = await RequestConfigBuilder.applyLayer(base, layer)
+    const out = await RequestConfigBuilder.applyLayerOrBase(base, layer)
     expect(out).toEqual(base)
   })
 
@@ -70,7 +70,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
         throw new Error('boom')
       }
     }
-    const out = await RequestConfigBuilder.applyLayer(base, layer)
+    const out = await RequestConfigBuilder.applyLayerOrBase(base, layer)
     // the layer's input, not the half-applied config — matches native's single
     // catch around the pair
     expect(out).toEqual(base)
@@ -485,6 +485,39 @@ describe('RequestConfigBuilder.resolveArtworkSource', () => {
     )
 
     expect(out?.uri).toBe(data)
+  })
+})
+
+describe('RequestConfigBuilder — a request layer whose transform throws', () => {
+  const requestLayer: TransformableRequestConfig = {
+    transform: async () => {
+      throw new Error('boom')
+    }
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('leaves the media layer to the media request', async () => {
+    const out = await RequestConfigBuilder.resolveMediaRequest(
+      '/stream/1',
+      requestLayer,
+      { baseUrl: 'https://media.example.com' }
+    )
+
+    expect(out.path).toBe('https://media.example.com/stream/1')
+  })
+
+  it('leaves the artwork config to the artwork', async () => {
+    const out = await RequestConfigBuilder.resolveArtworkSourceAsync(
+      { title: 'One', artwork: '/art/1.png' },
+      requestLayer,
+      { baseUrl: 'https://img.example.com' }
+    )
+
+    expect(out?.uri).toBe('https://img.example.com/art/1.png')
   })
 })
 
