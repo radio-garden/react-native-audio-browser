@@ -153,7 +153,7 @@ struct RequestLayerTests {
   private func media(
     over base: Config = Config(path: "/stream.mp3"),
     requestLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
-    resolve: nonisolated(nonsending)() async -> Config? = { nil },
+    resolve: nonisolated(nonsending)() async throws -> Config? = { nil },
     mediaLayer: nonisolated(nonsending)(Config) async throws -> Config = { $0 },
     onSkip: (RequestLayer.MediaLayer, any Error) -> Void = { _, _ in },
   ) async throws -> Config {
@@ -223,6 +223,25 @@ struct RequestLayerTests {
       try await media(resolve: { resolved = true; return nil }, mediaLayer: { _ in throw CancellationError() })
     }
     #expect(!resolved)
+  }
+
+  @Test func aThrowingResolveFallsBackToTheMediaLayer() async throws {
+    var skipped: [RequestLayer.MediaLayer] = []
+    let result = try await media(
+      resolve: { throw LayerFailed() },
+      mediaLayer: { RequestLayer.applyStatic(Config(baseUrl: "https://cdn"), to: $0) },
+      onSkip: { layer, _ in skipped.append(layer) },
+    )
+    #expect(skipped == [.resolve])
+    #expect(result == Config(path: "/stream.mp3", baseUrl: "https://cdn"))
+  }
+
+  @Test func aCancelledResolveStaysACancellation() async {
+    var skipped: [RequestLayer.MediaLayer] = []
+    await #expect(throws: CancellationError.self) {
+      try await media(resolve: { throw CancellationError() }, onSkip: { layer, _ in skipped.append(layer) })
+    }
+    #expect(skipped.isEmpty)
   }
 
   // MARK: - artwork

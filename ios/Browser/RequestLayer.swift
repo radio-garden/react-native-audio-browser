@@ -114,7 +114,7 @@ enum RequestLayer {
   // MARK: - Media
 
   /// A layer of a media request that `RequestLayer.media` skipped.
-  enum MediaLayer { case request, media }
+  enum MediaLayer { case request, media, resolve }
 
   /// A media request, built in order: `requestLayer` over `base`; `mediaLayer`; then what
   /// `resolve` produces over that. A layer that throws anything but a
@@ -122,14 +122,15 @@ enum RequestLayer {
   nonisolated(nonsending) static func media<C: RequestFields>(
     over base: C,
     requestLayer: nonisolated(nonsending)(C) async throws -> C,
-    resolve: nonisolated(nonsending)() async -> C?,
+    resolve: nonisolated(nonsending)() async throws -> C?,
     mediaLayer: nonisolated(nonsending)(C) async throws -> C,
     onSkip: (MediaLayer, any Error) -> Void,
   ) async throws -> C {
     let request = try await skipping(.request, requestLayer, over: base, onSkip: onSkip)
     let merged = try await skipping(.media, mediaLayer, over: request, onSkip: onSkip)
-    let resolved = await resolve()
-    return resolved.map { merge(merged, $0) } ?? merged
+    return try await skipping(.resolve, { layered in
+      try await resolve().map { merge(layered, $0) } ?? layered
+    }, over: merged, onSkip: onSkip)
   }
 
   private nonisolated(nonsending) static func skipping<C>(

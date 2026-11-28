@@ -162,19 +162,13 @@ final class RequestPipeline {
       let merged = try await RequestLayer.media(
         over: .base(path: originalUrl),
         requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
-        resolve: {
-          do {
-            return try await self.resolveMediaTrackConfig(track)
-          } catch {
-            self.logger.error("Media resolve callback failed: \(error.localizedDescription)")
-            return nil
-          }
-        },
+        resolve: { try await self.resolveMediaTrackConfig(track) },
         mediaLayer: { try await self.applyLayer(self.config.media, to: $0, params: nil) },
         onSkip: { layer, error in
           switch layer {
           case .request: self.logger.error("Media request layer failed: \(error.localizedDescription)")
           case .media: self.logger.error("Media layer failed: \(error.localizedDescription)")
+          case .resolve: self.logger.error("Media resolve callback failed: \(error.localizedDescription)")
           }
         },
       )

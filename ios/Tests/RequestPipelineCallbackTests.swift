@@ -18,6 +18,8 @@ struct RequestPipelineCallbackTests {
     }
   }
 
+  // MARK: - Never settling
+
   @Test func aMediaTransformThatNeverSettlesFallsBackToTheRequestLayer() async throws {
     pipeline.config.media = MediaRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) })
 
@@ -56,5 +58,27 @@ struct RequestPipelineCallbackTests {
     }
 
     #expect(uri == nil)
+  }
+
+  // MARK: - Cancellation
+
+  @Test func aLoadCancelledDuringMediaResolveSkipsTheLayers() async throws {
+    let pipeline = RequestPipeline()
+    pipeline.config.request = TransformableRequestConfig(baseUrl: "https://api.example.com")
+    let resolving = Flag()
+    pipeline.config.media = MediaRequestConfig(resolve: { _ in
+      resolving.set()
+      return .resolved(withResult: .pending())
+    })
+    let load = Task { await pipeline.resolveMediaUrl("/stream/1", track: Track(src: "/stream/1", title: "One")).url }
+    try await withinTimeLimit {
+      while !resolving.isSet {
+        await Task.yield()
+      }
+    }
+
+    load.cancel()
+
+    #expect(try await withinTimeLimit { await load.value } == "/stream/1")
   }
 }
