@@ -1,3 +1,13 @@
+## [1.0.0-next.24](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.23...v1.0.0-next.24) (2026-11-28)
+
+### Documentation
+
+* canon layer resolvers that never answer, artwork, and transform order ([53609a8](https://github.com/radio-garden/react-native-audio-browser/commit/53609a87b07a1909813dd60faaed2692a6ae9b08))
+* link the canon from CONTRIBUTING.md by URL ([14ca804](https://github.com/radio-garden/react-native-audio-browser/commit/14ca8045d9b8e4b6dbe18030ba729be0d80d5671))
+* say how a change adds or updates a spec of the canon ([691186d](https://github.com/radio-garden/react-native-audio-browser/commit/691186df8fb82a39478b93b4f1c0fafc2f07bccc))
+* say media.resolve merges headers and query, and rename the resolver spec ([bd0e6d0](https://github.com/radio-garden/react-native-audio-browser/commit/bd0e6d074a601ee08cafa03549ff04ffb10caec5))
+* write the canon of requests, retry and a controller's requests ([33c9e63](https://github.com/radio-garden/react-native-audio-browser/commit/33c9e63c479fb19194c74bdd6b55054ddb6f6758)), closes [#463](https://github.com/radio-garden/react-native-audio-browser/issues/463) [#519](https://github.com/radio-garden/react-native-audio-browser/issues/519) [#519](https://github.com/radio-garden/react-native-audio-browser/issues/519)
+
 ## [1.0.0-next.23](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.22...v1.0.0-next.23) (2026-11-28)
 
 ### Bug Fixes
