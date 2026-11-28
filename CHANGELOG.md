@@ -1,3 +1,20 @@
+## [1.0.0-next.22](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.21...v1.0.0-next.22) (2026-11-28)
+
+### Bug Fixes
+
+* **android:** draw the view more tile as a plain grid item ([2dfb0b5](https://github.com/radio-garden/react-native-audio-browser/commit/2dfb0b55ed9ad12ce11e1094de1f5c5f3fd386e4))
+* **android:** draw the view more tile's icon at the car's size hint ([7b272b3](https://github.com/radio-garden/react-native-audio-browser/commit/7b272b35ec459391357e0a11b697015288468042))
+* **android:** drop a car's pick in the queue's list when the app replaced the queue ([c825ef9](https://github.com/radio-garden/react-native-audio-browser/commit/c825ef98719a3933c76484f5a04f921752e8939e))
+* **android:** keep the shuffle order on a controller's pick in the queue ([4615a00](https://github.com/radio-garden/react-native-audio-browser/commit/4615a005c949d01e7a106d23afcb91d8385a903c))
+* **android:** match a controller's queue to the player's by track, not only id ([6795665](https://github.com/radio-garden/react-native-audio-browser/commit/67956658ad60de4eb50cc9c05d96b71c4da40ef3))
+* **android:** pin the view more tile's artwork, and route through one ArtworkRoutes ([4b5fe02](https://github.com/radio-garden/react-native-audio-browser/commit/4b5fe02f5b8b84a6ed6877259748d5d91ce49a37))
+* **android:** skip to a controller's pick in the queue the player holds ([29bfc86](https://github.com/radio-garden/react-native-audio-browser/commit/29bfc862f854d4b67c74db8b13cdb98fc85aacab))
+* **android:** update a held queue's tracks in place on a controller's pick ([db6a390](https://github.com/radio-garden/react-native-audio-browser/commit/db6a3908ebe156e72c2e57234ef563ed1decc4aa))
+
+### Code Refactors
+
+* **android:** let Player.skipTo own a controller's pick in the queue ([1fcfe3a](https://github.com/radio-garden/react-native-audio-browser/commit/1fcfe3ad3f76b4edead18c2f95687b5cc10a676c))
+
 ## [1.0.0-next.21](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.20...v1.0.0-next.21) (2026-11-28)
 
 ### Features
