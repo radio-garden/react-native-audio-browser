@@ -1,5 +1,7 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 import os.log
 
 /// Builds and runs the browser's HTTP requests: the Request-Config Layers for browse, search,
@@ -7,14 +9,16 @@ import os.log
 @MainActor
 final class RequestPipeline {
   let logger = Logger(subsystem: "com.audiobrowser", category: "RequestPipeline")
-  private let httpClient = HttpClient()
+  private let httpClient: HttpClient
   private let layers = GenerationMemo<ResolvedLayers>()
 
   var config = BrowserConfig() {
     didSet { layers.invalidate() }
   }
 
-  nonisolated init() {}
+  nonisolated init(httpClient: HttpClient = HttpClient()) {
+    self.httpClient = httpClient
+  }
 
   /// Resolves the request and browse layers again on next use, as after a locale change.
   func invalidateLayers() {
@@ -205,13 +209,18 @@ final class RequestPipeline {
     let artworkUrl = track.artwork?.url
     if let artworkUrl, let local = LocalArtwork(artworkUrl) {
       guard local == .sfSymbol else { return nil }
-      let canvasSize: CGSize = if let w = imageContext?.width, let h = imageContext?.height {
-        CGSize(width: w, height: h)
-      } else {
-        SFSymbolRenderer.defaultCanvasSize
-      }
-      return SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
-        .map { ImageSource(uri: $0, method: nil, headers: nil, body: nil) }
+      #if canImport(NitroModules)
+        let canvasSize: CGSize = if let w = imageContext?.width, let h = imageContext?.height {
+          CGSize(width: w, height: h)
+        } else {
+          SFSymbolRenderer.defaultCanvasSize
+        }
+        return SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
+          .map { ImageSource(uri: $0, method: nil, headers: nil, body: nil) }
+      #else
+        // SwiftPM tests build without the renderer.
+        return nil
+      #endif
     }
 
     guard let artworkConfig = perRouteConfig ?? config.artwork else {
