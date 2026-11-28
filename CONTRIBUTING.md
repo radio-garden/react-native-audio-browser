@@ -88,6 +88,7 @@ corepack yarn types        # TypeScript
 corepack yarn ci:lint      # lint (oxlint)
 corepack yarn test         # unit tests (vitest)
 corepack yarn vocab-check  # GLOSSARY.md format
+corepack yarn canon:check  # CANON.md and its tests (see below)
 corepack yarn ios:test     # Swift tests (macOS)
 corepack yarn android:test # Kotlin unit tests (needs the Android SDK)
 ```
@@ -95,6 +96,20 @@ corepack yarn android:test # Kotlin unit tests (needs the Android SDK)
 Formatting is handled for you: `corepack yarn codegen` (through the `prepare` script it ends in) points `core.hooksPath` at `.githooks`, whose [`pre-commit`](https://github.com/radio-garden/react-native-audio-browser/blob/next/.githooks/pre-commit) formats your staged files with the repo's formatters and re-stages them.
 
 The hook never blocks a commit, and `git commit --no-verify` skips it. Run `yarn hooks:install` if you haven't run `codegen` or `build` since cloning, or cloned before the hook existed, and `yarn format` to format the repo by hand.
+
+## The canon
+
+[`CANON.md`](CANON.md) and the files in [`canon/`](canon/) state what the library does on every platform, as claims that tests cite. Each spec is proven on Android, iOS and web by tests that carry its id. A behaviour change starts there:
+
+1. Find the spec the change resembles, and refine it, or add a spec under the axiom it follows from. A fix starts from the spec the defect breaks, or from the one that is missing.
+2. On each platform, write the test and see it fail. Tag it with `@canon` and the spec's id, in a `/** */` comment above a vitest `it` or a Kotlin `@Test`, or a `///` comment above a Swift `@Test`. In Kotlin and Swift only annotations may sit between the comment and the test; the check fails on a tag it cannot attach to a test. A case in `spec/retry-cases.json` names its specs in its `"canon"` field.
+3. Write the code.
+4. If a platform cannot follow yet, add a `@bug …-on-<platform>` inside the spec. Pin it with a test of the spec that is expected to fail: `it.fails` on web, `knownBug { }` in Kotlin, `withKnownIssue { }` in Swift. When the fix lands, the pin fails, so remove the bug and make the test cite the spec.
+5. Run `corepack yarn canon:platforms`, which rewrites the mirror of the native tests in `canon/platforms/`, then `corepack yarn canon:check`.
+
+`canon:check` runs the platform check and then `canon check`. The platform check fails when a spec has no test on a platform it owes one, when the mirror is stale, when a tag sits on no test, or when a canon file passes 1000 lines. `canon check` holds the links between the canon and every test: an id that names no unit, a test that cites a parent, a bug no expected failure pins. A spec owes no test on a platform its `Platforms:` line leaves out, nor on one its `Untested on:` line names. `CANON.md` explains both lines.
+
+The bugs name no issue yet; some name the open pull request that fixes them. Once they name issues, add `"tracker": { "kind": "github", "repo": "radio-garden/react-native-audio-browser" }` to the `canon` field of `package.json`, and each bug's `Issue:` line is then checked against GitHub.
 
 ## Commits & releases
 
