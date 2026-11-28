@@ -49,6 +49,19 @@ struct RequestPipelineCallbackTests {
     #expect(error?.localizedDescription == "JS callback outran 50ms")
   }
 
+  @Test func aSearchTransformThatNeverSettlesFailsTheSearch() async throws {
+    let pipeline = pipeline
+    let search = TransformableRequestConfig(transform: { _, _ in .resolved(withResult: .pending()) }, path: "/search")
+
+    let error = await #expect(throws: BrowserError.self) {
+      try await withinTimeLimit { @MainActor in
+        _ = try await pipeline.fetchSearch(search, params: SearchParams(query: "jazz", reference: .unknown))
+      }
+    }
+
+    #expect(error?.localizedDescription == "JS callback outran 50ms")
+  }
+
   @Test func anArtworkTransformThatNeverSettlesLeavesNoArtwork() async throws {
     let pipeline = pipeline
     pipeline.config.artwork = ArtworkRequestConfig(transform: { _ in .resolved(withResult: .pending()) })

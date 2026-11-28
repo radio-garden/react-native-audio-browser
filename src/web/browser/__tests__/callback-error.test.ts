@@ -240,6 +240,32 @@ describe('a JS callback that fails', () => {
       })
     })
 
+    it('fails the navigation with callback-error once a search transform outruns 10 s', async () => {
+      vi.useFakeTimers()
+      const error = navigationErrorOf(
+        {
+          request: { baseUrl: 'https://api.example.com' },
+          routes: [
+            {
+              path: '__search__',
+              searchConfig: {
+                path: '/search',
+                transform: () => new Promise(() => {})
+              }
+            }
+          ]
+        },
+        '/__search?q=jazz'
+      )
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      await expect(error).resolves.toMatchObject({
+        code: 'callback-error',
+        message: 'JS callback outran 10s'
+      })
+    })
+
     const slowOnly = {
       transform: (request: { path?: string }) =>
         request.path === '/slow'
