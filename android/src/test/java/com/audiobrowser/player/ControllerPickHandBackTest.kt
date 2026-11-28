@@ -15,6 +15,7 @@ import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.buildService
 import com.audiobrowser.session
 import com.audiobrowser.settled
+import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.Track
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -58,6 +59,11 @@ class ControllerPickHandBackTest {
 
   private lateinit var list: Array<Track>
 
+  private lateinit var browserManager: BrowserManager
+
+  /** Enough items that a fresh shuffle order starts at the first only by a rare chance. */
+  private val many = Array(16) { station("m$it") }
+
   @Before
   fun queueFromTheList() {
     val page =
@@ -76,7 +82,12 @@ class ControllerPickHandBackTest {
             TestFixtures.section(children = arrayOf(station("d"), station("e"), station("f")))
           ),
       )
-    val browserManager =
+    val manyPage =
+      TestFixtures.resolvedTrack(
+        path = "/many",
+        sections = arrayOf(TestFixtures.section(children = many)),
+      )
+    browserManager =
       BrowserManager().apply {
         config =
           BrowserConfig(
@@ -84,6 +95,7 @@ class ControllerPickHandBackTest {
               arrayOf(
                 TestFixtures.staticRoute("/list", page),
                 TestFixtures.staticRoute("/other", other),
+                TestFixtures.staticRoute("/many", manyPage),
               )
           )
       }
@@ -102,6 +114,7 @@ class ControllerPickHandBackTest {
     player.notifyBrowserConfigurationReady()
     list = runBlocking { browserManager.navigate("/list") }.flattenedChildren!!.toTypedArray()
     runBlocking { browserManager.navigate("/other") }
+    runBlocking { browserManager.navigate("/many") }
     player.setQueue(list, sourcePath = "/list", prepare = false)
     shadowOf(Looper.getMainLooper()).idle()
   }
@@ -200,7 +213,7 @@ class ControllerPickHandBackTest {
   }
 
   @Test
-  fun `a hand-back sets nothing, whichever setMediaItem route Media3 takes`() {
+  fun `a hand-back sets nothing on any setMediaItem route, where a real item still sets`() {
     pickThen {}
     val handBack = AppliedRequest.result
     val item = handBack.mediaItems.single()
@@ -216,6 +229,11 @@ class ControllerPickHandBackTest {
 
     assertEquals(listOf("a", "b", "c"), queueIds())
     assertEquals(2, player.currentIndex)
+
+    session.setMediaItem(TrackFactory.toMedia3(station("x")))
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(listOf("x"), queueIds())
   }
 
   @Test
@@ -227,18 +245,42 @@ class ControllerPickHandBackTest {
       .onSetMediaItems(
         session,
         car,
-        mutableListOf(
-          MediaItem.Builder().setMediaId("e").build(),
-          MediaItem.Builder().setMediaId("f").build(),
-        ),
+        many.map { MediaItem.Builder().setMediaId(it.id!!).build() }.toMutableList(),
         C.INDEX_UNSET,
         C.TIME_UNSET,
       )
       .settled()
 
-    assertEquals(listOf("e", "f"), queueIds())
+    assertEquals(many.map { it.id }, queueIds())
     assertEquals(0, player.currentIndex)
     assertEquals(0, player.exoPlayer.currentTimeline.getFirstWindowIndex(true))
+  }
+
+  @Test
+  fun `a controller's copy of the held queue keeps the favorite state the queue has now`() {
+    val favorited = list.map { it.copy(favorited = it.id == "a") }.toTypedArray()
+    player.setQueue(favorited, sourcePath = "/list", prepare = false)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    val stale = list.map { TrackFactory.toMedia3(it.copy(favorited = false)) }
+    player.forwardingPlayer.setMediaItems(stale, 2, C.TIME_UNSET)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(listOf(true, false, false), player.tracks.map { it.favorited })
+    assertEquals(2, player.currentIndex)
+  }
+
+  @Test
+  fun `a car's queue takes the favorite state the favorite set holds when it is applied`() {
+    browserManager.setFavoriteEnabled(true)
+    val resolved = station("x").copy(favorited = false)
+    browserManager.setFavorites(listOf("x"))
+
+    PlayTarget.Queue(listOf(TrackFactory.toMedia3(resolved)), arrayOf(resolved), 0, 0, null)
+      .applyTo(player, browserManager)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(listOf(true), player.tracks.map { it.favorited })
   }
 
   @Test

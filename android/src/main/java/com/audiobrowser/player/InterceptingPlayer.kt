@@ -279,7 +279,12 @@ internal class InterceptingPlayer(
       return
     }
     val held = (0 until mediaItemCount).map { TrackFactory.fromMedia3(getMediaItemAt(it)) }
-    if (tracks != held) replaceTracks(tracks.requireNoNulls())
+    // The held copies follow every favorite restamp; a controller's copy can predate one.
+    val incoming =
+      tracks.requireNoNulls().mapIndexed { index, track ->
+        track.copy(favorited = held[index].favorited)
+      }
+    if (incoming != held) replaceTracks(incoming)
     skipTo(startIndex, startPositionMs)
   }
 

@@ -37,6 +37,28 @@ class BrowserManagerFavoritesTest {
     children?.associate { it.title to it.favorited }
 
   @Test
+  fun `a stamped copy of a track takes the favorite state the set holds now`() = runBlocking {
+    servePage("/home", track(title = "A", id = "stable-a", src = "https://s/a.mp3"))
+    browserManager.setFavoriteEnabled(true)
+    val copy = browserManager.resolve("/home").flattenedChildren!!.single()
+
+    browserManager.setFavorites(listOf("stable-a"))
+
+    assertEquals(false, copy.favorited)
+    assertEquals(true, browserManager.withCurrentFavorite(copy).favorited)
+  }
+
+  @Test
+  fun `a copy without a favorite state keeps none`() {
+    browserManager.setFavoriteEnabled(true)
+    browserManager.setFavorites(listOf("stable-a"))
+
+    val unstamped = track(title = "A", id = "stable-a", src = "https://s/a.mp3")
+
+    assertEquals(null, browserManager.withCurrentFavorite(unstamped).favorited)
+  }
+
+  @Test
   fun `hydrates by id when the track has one`() = runBlocking {
     servePage(
       "/home",

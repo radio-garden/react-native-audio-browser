@@ -236,6 +236,16 @@ class BrowserManager(
     return track.copy(favorited = isFavorite(track))
   }
 
+  /**
+   * [track] with the favorite state the favorite set holds for it now, where it carries one. Main
+   * thread only.
+   */
+  fun withCurrentFavorite(track: Track): Track {
+    if (!favoriteEnabled || track.favorited == null || track.identity == null) return track
+    val favorited = isFavorite(track)
+    return if (favorited == track.favorited) track else track.copy(favorited = favorited)
+  }
+
   private fun isFavorite(track: Track): Boolean =
     track.identity?.let { favoriteIds.contains(it) } == true
 
