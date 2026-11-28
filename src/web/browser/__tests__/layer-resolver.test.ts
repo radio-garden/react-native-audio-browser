@@ -1,5 +1,4 @@
-import type { MockInstance } from 'vitest'
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import type { TransformableRequestConfig } from '../../../types'
 import type { HttpClient } from '../../http/HttpClient'
 import { BrowserManager } from '../BrowserManager'
@@ -11,18 +10,18 @@ import { NavigationErrorManager } from '../NavigationErrorManager'
  * Resolver invocation happens BEFORE the request fires, so call-count
  * assertions hold without any live network.
  */
-function makeManager(): BrowserManager {
+function makeManager(errors = new NavigationErrorManager()): BrowserManager {
   const httpClient = {
     executeRequest: vi.fn().mockRejectedValue(new Error('no network in test'))
   } as unknown as HttpClient
-  return new BrowserManager(
-    httpClient,
-    new FavoriteManager(),
-    new NavigationErrorManager()
-  )
+  return new BrowserManager(httpClient, new FavoriteManager(), errors)
 }
 
 describe('BrowserManager layer resolver', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   /** @canon spec-a-resolver-is-reused-within-a-generation */
   it('invokes a resolver once per generation and reuses it across requests', async () => {
     let calls = 0
@@ -129,54 +128,132 @@ describe('BrowserManager layer resolver', () => {
     expect(calls).toBe(1)
   })
 
-  /** @canon bug-a-silent-layer-resolver-holds-its-request-on-web */
-  it.fails('lets a request go on 10 s after its resolver, silent, was called', async () => {
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  it('fails the request 10 s after a silent requestResolver was called', async () => {
     vi.useFakeTimers()
+    const manager = makeManager()
+    manager.configuration = {
+      path: '/',
+      requestResolver: () => new Promise<never>(() => {})
+    }
+    let settled = false
+    const pending = manager.resolvedRequestConfig()
+    const caught = pending.then(
+      () => {
+        settled = true
+        return undefined
+      },
+      (err: unknown) => {
+        settled = true
+        return err
+      }
+    )
+
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(settled).toBe(true)
+    expect(await caught).toMatchObject({
+      code: 'callback-error',
+      message: 'JS callback outran 10s'
+    })
+  })
+
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  it('fails the browse with callback-error 10 s after a silent browseResolver was called', async () => {
+    vi.useFakeTimers()
+    const errors = new NavigationErrorManager()
+    const manager = makeManager(errors)
+    manager.configuration = {
+      path: '/',
+      request: { baseUrl: 'https://api.example.com' },
+      browseResolver: () => new Promise<never>(() => {})
+    }
+    let settled = false
+    const nav = manager.navigatePath('/a').finally(() => {
+      settled = true
+    })
+
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+
+    expect(settled).toBe(true)
+    await nav
+    expect(errors.getNavigationError()).toMatchObject({
+      code: 'callback-error',
+      message: 'JS callback outran 10s'
+    })
+  })
+
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  it('falls back to the artwork layer 10 s after a silent requestResolver was called', async () => {
+    vi.useFakeTimers()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const manager = makeManager()
       manager.configuration = {
         path: '/',
-        requestResolver: () => new Promise<never>(() => {})
+        request: {
+          baseUrl: 'https://api.example.com',
+          headers: { 'X-Req': '1' }
+        },
+        requestResolver: () => new Promise<never>(() => {}),
+        artwork: {
+          baseUrl: 'https://img.example.com',
+          headers: { 'X-Art': '1' }
+        }
       }
       let settled = false
-      manager.resolvedRequestConfig().then(
-        () => (settled = true),
-        () => (settled = true)
-      )
+      const source = manager
+        .resolveArtworkSource({
+          title: 'One',
+          artwork: '/art/1.png'
+        })
+        .finally(() => {
+          settled = true
+        })
 
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
 
       expect(settled).toBe(true)
+      expect(await source).toMatchObject({
+        uri: 'https://img.example.com/art/1.png',
+        headers: { 'X-Art': '1' }
+      })
     } finally {
-      vi.useRealTimers()
+      errorSpy.mockRestore()
     }
   })
 
-  describe('a resolver that stays silent', () => {
-    let now: MockInstance<() => number>
-    beforeEach(() => {
-      now = vi.spyOn(performance, 'now').mockReturnValue(0)
-    })
-    afterEach(() => now.mockRestore())
-
-    /** @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one */
-    it('is called again by a request past the bound', async () => {
-      const answers = [
-        new Promise<never>(() => {}),
-        Promise.resolve({ baseUrl: 'https://late.example.com' })
-      ]
-      const manager = makeManager()
-      manager.configuration = {
-        path: '/',
-        requestResolver: () => answers.shift() ?? new Promise<never>(() => {})
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  it('does not keep a timed-out resolver, so the next request retries', async () => {
+    vi.useFakeTimers()
+    const manager = makeManager()
+    let calls = 0
+    manager.configuration = {
+      path: '/',
+      requestResolver: () => {
+        calls += 1
+        if (calls === 1) return new Promise<never>(() => {})
+        return Promise.resolve({ baseUrl: 'https://recovered.example.com' })
       }
-      void manager.resolvedRequestConfig()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      now.mockReturnValue(10_000)
-      expect(await manager.resolvedRequestConfig()).toEqual({
-        baseUrl: 'https://late.example.com'
-      })
+    }
+    const first = manager.resolvedRequestConfig().catch((err: unknown) => err)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(await first).toMatchObject({
+      code: 'callback-error',
+      message: 'JS callback outran 10s'
     })
+    expect(await manager.resolvedRequestConfig()).toEqual({
+      baseUrl: 'https://recovered.example.com'
+    })
+    expect(calls).toBe(2)
   })
 
   it('never hands a request the layer of a configuration it replaced', async () => {

@@ -14,13 +14,13 @@ import { BrowserPathHelper } from '../util/BrowserPathHelper'
 const CALLBACK_FALLBACK_TIMEOUT_MS = 10_000
 
 /**
- * What an async config callback (`transform`, `resolve`) settles with;
- * rejects once it outruns 10 s. Every async config callback goes through
- * this, as through native's `awaitAsyncConfig`.
+ * What an async config callback (`transform`, `resolve`, `requestResolver`,
+ * `browseResolver`) settles with; rejects once it outruns 10 s. Every async
+ * config callback goes through this, as through native's `awaitAsyncConfig`.
  */
-async function awaitAsyncConfig(
-  promise: Promise<RequestConfig>
-): Promise<RequestConfig> {
+export async function awaitAsyncConfig<T extends RequestConfig>(
+  promise: Promise<T>
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
