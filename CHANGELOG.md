@@ -1,3 +1,27 @@
+## [1.0.0-next.23](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.22...v1.0.0-next.23) (2026-11-28)
+
+### Bug Fixes
+
+* **android:** apply a car's play from another list on Main as well ([26a60a5](https://github.com/radio-garden/react-native-audio-browser/commit/26a60a54251473813656ea479bc16f13129c7e23))
+* **android:** keep the favorite state a restamp set when a car's queue is applied ([a5df371](https://github.com/radio-garden/react-native-audio-browser/commit/a5df3718000978a37544aa998e7eff4213a575dd))
+* **android:** keep the request layer when the browse resolver throws ([3dafb4c](https://github.com/radio-garden/react-native-audio-browser/commit/3dafb4c9a0d4646b5ea89bb835d127875fd5d725))
+* **android:** keep the retry loop's give-up out of the retry tests' waits ([7976267](https://github.com/radio-garden/react-native-audio-browser/commit/79762675a13ad1669f846bee95f73c74ee2cd92d))
+* **android:** load a controller's pick of a queue item on an idle engine ([1354cb9](https://github.com/radio-garden/react-native-audio-browser/commit/1354cb9e309f5c9a2bdf7ab488dbd51fe4a0d463))
+* **android:** load nothing on a controller's next or previous that stays put ([039a348](https://github.com/radio-garden/react-native-audio-browser/commit/039a34894d81f2fc251f0e45c16092945f7c83eb))
+* **android:** load where a controller's next or previous lands, as the app's does ([eeef5dc](https://github.com/radio-garden/react-native-audio-browser/commit/eeef5dcaf86390fcc11f72259c2df6d6e02f8b0d))
+* **android:** one rule for a next or previous that stays on its item ([e725327](https://github.com/radio-garden/react-native-audio-browser/commit/e725327592c466bcaf9acebc5cd214b56f6fa760))
+* **android:** reload a live item a pause left after a cancelled retry ([413b179](https://github.com/radio-garden/react-native-audio-browser/commit/413b179f33543445a91c10f5b78d3ad87539dd8a))
+* **android:** skip to a car's pick in the queue's list where its check runs ([b23b859](https://github.com/radio-garden/react-native-audio-browser/commit/b23b859c1f62606f03b61c6005143bcf295b9da9))
+* **android:** wait for the retry loop's held engine at real-time pace ([0c6ac5e](https://github.com/radio-garden/react-native-audio-browser/commit/0c6ac5ecec095e8f5cbb15a306a8c18c0ea0d925))
+* **ios:** keep the request layer when the browse resolver throws ([15750f5](https://github.com/radio-garden/react-native-audio-browser/commit/15750f5c0b5087695ffaf5363115cafcf595c03e))
+* resolve the request layer before the browse layer on a browse ([1d0f55e](https://github.com/radio-garden/react-native-audio-browser/commit/1d0f55ed3c4d498c023a61d1c7a217d2bd62dcaf))
+
+### Code Refactors
+
+* **android:** build a car's queue from its tracks alone ([13bbb6d](https://github.com/radio-garden/react-native-audio-browser/commit/13bbb6d94c61c64586deb99052cac3c109cdbe62))
+* **android:** resolve a controller's play request, then apply it by mode ([5380a02](https://github.com/radio-garden/react-native-audio-browser/commit/5380a0281adad3f17e8a6b605628ad7d7feec198))
+* **ios:** build RequestPipeline in the Swift test target ([20b9166](https://github.com/radio-garden/react-native-audio-browser/commit/20b91661b6a1bf7d3ca98d38c15af0d59f3cda8e))
+
 ## [1.0.0-next.22](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.21...v1.0.0-next.22) (2026-11-28)
 
 ### Bug Fixes
