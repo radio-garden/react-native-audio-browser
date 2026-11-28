@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import com.audiobrowser.AudioBrowser
@@ -113,11 +114,12 @@ class ControllerPickHandBackTest {
 
   /**
    * The car plays [mediaId], "c" from the queue's list unless given, [appChange] runs once the
-   * request's future has completed, and then Media3 applies the hand-back as
-   * `MediaUtils.setMediaItemsWithStartIndexAndPosition` does.
+   * request's future has completed, and then Media3 applies the hand-back as its legacy
+   * `playFromMediaId` does: `MediaUtils.setMediaItemsWithStartIndexAndPosition`, then a prepare of
+   * an idle player or a seek of an ended one, then play.
    */
   private fun pickThen(mediaId: String = "c", appChange: () -> Unit) {
-    val pick =
+    val handBack =
       player
         .getMediaSessionCallback()
         .onSetMediaItems(
@@ -127,14 +129,16 @@ class ControllerPickHandBackTest {
           C.INDEX_UNSET,
           C.TIME_UNSET,
         )
-    val handBack = pick.settled()
+        .settled()
     appChange()
     shadowOf(Looper.getMainLooper()).idle()
-    player.forwardingPlayer.setMediaItems(
-      handBack.mediaItems,
-      handBack.startIndex,
-      handBack.startPositionMs,
-    )
+    val session = player.forwardingPlayer
+    session.setMediaItems(handBack.mediaItems, handBack.startIndex, handBack.startPositionMs)
+    when (session.playbackState) {
+      MediaPlayer.STATE_IDLE -> session.prepare()
+      MediaPlayer.STATE_ENDED -> session.seekToDefaultPosition()
+    }
+    session.play()
     shadowOf(Looper.getMainLooper()).idle()
   }
 
@@ -193,6 +197,48 @@ class ControllerPickHandBackTest {
 
     assertEquals(listOf("d", "e", "f"), queueIds())
     assertEquals(1, player.currentIndex)
+  }
+
+  @Test
+  fun `a hand-back sets nothing, whichever setMediaItem route Media3 takes`() {
+    pickThen {}
+    val handBack = AppliedRequest.result
+    val item = handBack.mediaItems.single()
+    val session = player.forwardingPlayer
+
+    session.setMediaItem(item)
+    session.setMediaItem(item, 0L)
+    session.setMediaItem(item, true)
+    session.setMediaItems(handBack.mediaItems)
+    session.setMediaItems(handBack.mediaItems, true)
+    session.setMediaItems(handBack.mediaItems, 0, C.TIME_UNSET)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(listOf("a", "b", "c"), queueIds())
+    assertEquals(2, player.currentIndex)
+  }
+
+  @Test
+  fun `a car's queue that names no start index starts at its first item, which leads the shuffle`() {
+    player.shuffleMode = true
+
+    player
+      .getMediaSessionCallback()
+      .onSetMediaItems(
+        session,
+        car,
+        mutableListOf(
+          MediaItem.Builder().setMediaId("e").build(),
+          MediaItem.Builder().setMediaId("f").build(),
+        ),
+        C.INDEX_UNSET,
+        C.TIME_UNSET,
+      )
+      .settled()
+
+    assertEquals(listOf("e", "f"), queueIds())
+    assertEquals(0, player.currentIndex)
+    assertEquals(0, player.exoPlayer.currentTimeline.getFirstWindowIndex(true))
   }
 
   @Test

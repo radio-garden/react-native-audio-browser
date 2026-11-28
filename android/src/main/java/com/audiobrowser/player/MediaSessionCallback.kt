@@ -46,6 +46,7 @@ import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
 import com.margelo.nitro.audiobrowser.PlayerCapabilities
 import com.margelo.nitro.audiobrowser.RemoteButtonLayout
+import com.margelo.nitro.audiobrowser.SearchParams
 import com.margelo.nitro.audiobrowser.Section
 import com.margelo.nitro.audiobrowser.Track
 import java.util.concurrent.Future
@@ -933,106 +934,141 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
 
       val handler = audioBrowser.configuration.handleTrackLoad
 
-      // Media3 sets whatever this returns: the controller's position would undo the handler's seek.
-      // Reads hop to Main: ExoPlayer is main-thread confined and this runs on IO.
-      suspend fun currentPlayerState(): MediaSession.MediaItemsWithStartPosition =
-        withContext(Dispatchers.Main) {
-          val currentItems = player.tracks.map { TrackFactory.toMedia3(it) }
-          val currentIndex = player.currentIndex ?: 0
-          MediaSession.MediaItemsWithStartPosition(
-            currentItems,
-            currentIndex,
-            player.restorablePositionMs,
-          )
-        }
-
       fun checkNotSuperseded() {
         if (player.playGeneration != playGenerationAtRequest) {
           throw CancellationException("Play request superseded by a queue change")
         }
       }
 
-      val browserManager = audioBrowser.browserManager
-
-      // A single tapped item resolves to the contextual path of the list it was tapped in. A search
-      // pick is not a list tap: its queue comes from the search results.
-      val singleContextualPath =
-        mediaItems
-          .singleOrNull()
-          ?.takeIf { it.requestMetadata.searchQuery == null }
-          ?.let { browserManager.contextualPathFor(it.mediaId) }
-
       // Media3 applies what this returns only after a hop off Main and back, behind any change the
-      // app makes meanwhile. Without a handler, the request is applied on Main with its check, and
-      // Media3 gets AppliedRequest.result.
-      val trackId = singleContextualPath?.let { BrowserPathHelper.extractTrackId(it) }
-      if (singleContextualPath != null && trackId != null) {
-        val parentPath = BrowserPathHelper.stripTrackId(singleContextualPath)
-        // A tap within the queue's own source list skips rather than rebuilds.
-        val pick =
+      // app makes meanwhile, so without a handler the request is applied on Main with its check,
+      // and Media3 gets AppliedRequest.result.
+      val target =
+        resolvePlayTarget(
+          mediaItems,
+          startIndex,
+          startPositionMs,
+          voiceSearch,
+          audioBrowser,
+          applyPick = handler == null,
+          checkNotSuperseded = ::checkNotSuperseded,
+        )
+
+      if (handler == null) {
+        if (target is PlayTarget.Queue) {
           withContext(Dispatchers.Main) {
             checkNotSuperseded()
-            if (parentPath != player.queueSourcePath) return@withContext null
-            val queueTracks = player.tracks
-            val index =
-              queueTracks.indexOfTappedTrack(singleContextualPath, trackId, player.currentIndex)
-            if (index < 0) return@withContext null
-            if (handler == null) player.skipTo(index, startPositionMs)
-            queueTracks to index
-          }
-        if (pick != null) {
-          val (queueTracks, index) = pick
-          Timber.d("Queue already from $parentPath, skipping to index $index")
-          if (handler == null) return@future AppliedRequest.result
-          awaitTrackLoad(handler, queueTracks[index], queueTracks, index.toDouble(), startPosition)
-          return@future currentPlayerState()
-        }
-      }
-
-      var queueSource: String? = null
-      val result =
-        if (voiceSearch != null) {
-          // A failed future leaves current playback untouched.
-          val found = player.voiceSearch(voiceSearch)
-          MediaSession.MediaItemsWithStartPosition(
-            found.map { TrackFactory.toMedia3(it) },
-            0,
-            startPositionMs,
-          )
-        } else {
-          browserManager.resolveMediaItemsForPlayback(mediaItems, startIndex, startPositionMs) {
-            queueSource = it
+            player.forwardingPlayer.setMediaItems(
+              target.items,
+              target.index,
+              target.startPositionMs,
+            )
+            player.queueSourcePath = target.sourcePath
           }
         }
-
-      // An unset index starts the queue at its first item, for the handler and for the queue set
-      // here alike.
-      val firstIndex = result.startIndex.takeIf { it != C.INDEX_UNSET } ?: 0
-
-      if (handler != null) {
-        val tracks = result.mediaItems.map { TrackFactory.fromMedia3(it) }.toTypedArray()
-        // The app replaced what plays while this request was finding its tracks: the newer choice
-        // stands.
-        checkNotSuperseded()
-        awaitTrackLoad(
-          handler,
-          tracks.getOrElse(firstIndex) { tracks.first() },
-          tracks,
-          firstIndex.toDouble(),
-          startPosition,
-        )
-        // A consumer that handles the load owns the queue, and its source path.
-        return@future currentPlayerState()
+        return@future AppliedRequest.result
       }
 
+      checkNotSuperseded()
+      awaitTrackLoad(
+        handler,
+        target.tracks.getOrElse(target.index) { target.tracks.first() },
+        target.tracks,
+        target.index.toDouble(),
+        startPosition,
+      )
+      // A consumer that handles the load owns the queue, and its source path. Media3 sets whatever
+      // this returns: the controller's position would undo the handler's seek.
       withContext(Dispatchers.Main) {
-        checkNotSuperseded()
-        player.forwardingPlayer.setMediaItems(result.mediaItems, firstIndex, result.startPositionMs)
-        player.queueSourcePath =
-          singleContextualPath?.let { queueSource ?: BrowserPathHelper.stripTrackId(it) }
+        MediaSession.MediaItemsWithStartPosition(
+          player.tracks.map { TrackFactory.toMedia3(it) },
+          player.currentIndex ?: 0,
+          player.restorablePositionMs,
+        )
       }
-      AppliedRequest.result
     }
+
+  /** What a controller's play request plays. */
+  private sealed interface PlayTarget {
+    val tracks: Array<Track>
+    val index: Int
+
+    /** The item at [index] of the queue the player holds, [tracks]. */
+    class Pick(override val tracks: Array<Track>, override val index: Int) : PlayTarget
+
+    /** A queue of its own, from the list at [sourcePath] when it has one. */
+    class Queue(
+      val items: List<MediaItem>,
+      override val index: Int,
+      val startPositionMs: Long,
+      val sourcePath: String?,
+    ) : PlayTarget {
+      override val tracks
+        get() = items.map { TrackFactory.fromMedia3(it) }.toTypedArray()
+    }
+  }
+
+  /**
+   * A tap within the queue's own source list picks in the queue the player holds, skipping to the
+   * pick there with [applyPick]; anything else is a queue of its own, resolved from the browser or
+   * a voice search.
+   */
+  private suspend fun resolvePlayTarget(
+    mediaItems: List<MediaItem>,
+    startIndex: Int,
+    startPositionMs: Long,
+    voiceSearch: SearchParams?,
+    audioBrowser: AudioBrowser,
+    applyPick: Boolean,
+    checkNotSuperseded: () -> Unit,
+  ): PlayTarget {
+    val browserManager = audioBrowser.browserManager
+
+    // A single tapped item resolves to the contextual path of the list it was tapped in. A search
+    // pick is not a list tap: its queue comes from the search results.
+    val singleContextualPath =
+      mediaItems
+        .singleOrNull()
+        ?.takeIf { it.requestMetadata.searchQuery == null }
+        ?.let { browserManager.contextualPathFor(it.mediaId) }
+
+    val trackId = singleContextualPath?.let { BrowserPathHelper.extractTrackId(it) }
+    if (singleContextualPath != null && trackId != null) {
+      val parentPath = BrowserPathHelper.stripTrackId(singleContextualPath)
+      val pick =
+        withContext(Dispatchers.Main) {
+          checkNotSuperseded()
+          if (parentPath != player.queueSourcePath) return@withContext null
+          val tracks = player.tracks
+          val index = tracks.indexOfTappedTrack(singleContextualPath, trackId, player.currentIndex)
+          if (index < 0) return@withContext null
+          if (applyPick) player.skipTo(index, startPositionMs)
+          PlayTarget.Pick(tracks, index)
+        }
+      if (pick != null) {
+        Timber.d("Queue already from $parentPath, skipping to index ${pick.index}")
+        return pick
+      }
+    }
+
+    if (voiceSearch != null) {
+      // A failed future leaves current playback untouched.
+      val found = player.voiceSearch(voiceSearch)
+      return PlayTarget.Queue(found.map { TrackFactory.toMedia3(it) }, 0, startPositionMs, null)
+    }
+    var queueSource: String? = null
+    val result =
+      browserManager.resolveMediaItemsForPlayback(mediaItems, startIndex, startPositionMs) {
+        queueSource = it
+      }
+    return PlayTarget.Queue(
+      result.mediaItems,
+      // An unset start index starts the queue at its first item, for a handler too.
+      result.startIndex.takeIf { it != C.INDEX_UNSET } ?: 0,
+      result.startPositionMs,
+      singleContextualPath?.let { queueSource ?: BrowserPathHelper.stripTrackId(it) },
+    )
+  }
 
   /** Media3 drops a failed future without a word, to the controller or the log. */
   private fun reportFailure(

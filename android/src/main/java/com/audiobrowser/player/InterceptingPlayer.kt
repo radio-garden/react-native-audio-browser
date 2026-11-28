@@ -247,6 +247,14 @@ internal class InterceptingPlayer(
       super.seekTo(positionMs)
     }
 
+  override fun setMediaItem(mediaItem: MediaItem) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem)
+  }
+
+  override fun setMediaItems(mediaItems: List<MediaItem>) {
+    if (!AppliedRequest.isIn(mediaItems)) super.setMediaItems(mediaItems)
+  }
+
   override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
     if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem, startPositionMs)
   }
