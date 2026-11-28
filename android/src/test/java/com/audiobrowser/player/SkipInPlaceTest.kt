@@ -174,7 +174,7 @@ class SkipInPlaceTest {
   @Test
   fun `a controller's pick of a queue item after a failed load loads it`() {
     play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
-    idleUntil("the load to fail") { player.exoPlayer.playerError != null }
+    idleUntil("the load to fail", stepMs = 10) { player.exoPlayer.playerError != null }
     watchEngine()
 
     // What Media3 runs for a car's skipToQueueItem.
@@ -186,9 +186,38 @@ class SkipInPlaceTest {
   }
 
   @Test
+  fun `a controller's skip to the next item after a failed load loads it, the session not kept alive`() {
+    play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0), keepSessionAliveOnError = false)
+    idleUntil("the load to fail", stepMs = 10) { player.exoPlayer.playerError != null }
+    watchEngine()
+
+    // What Media3 runs for a car's skipToNext.
+    player.forwardingPlayer.seekToNext()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, player.exoPlayer.currentMediaItemIndex)
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+  }
+
+  @Test
+  fun `a controller's skip to the next item after a stop loads it paused`() {
+    playUntilReady(folder.silentWavUri(Duration.ofMinutes(1)))
+    player.stop()
+    shadowOf(Looper.getMainLooper()).idle()
+    engineEvents.clear()
+
+    player.forwardingPlayer.seekToNext()
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, player.exoPlayer.currentMediaItemIndex)
+    assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
+    assertFalse(player.exoPlayer.playWhenReady)
+  }
+
+  @Test
   fun `a controller's seek into a queue item after a failed load loads it`() {
     play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
-    idleUntil("the load to fail") { player.exoPlayer.playerError != null }
+    idleUntil("the load to fail", stepMs = 10) { player.exoPlayer.playerError != null }
     watchEngine()
 
     player.forwardingPlayer.seekTo(1, 0)
@@ -215,7 +244,8 @@ class SkipInPlaceTest {
   fun `a controller's pick of the playing live item leaves it playing`() {
     playUntilReady(folder.liveHlsUri(segments = 6))
 
-    // What Media3 runs with the items onSetMediaItems returns for a pick in the queue's own list.
+    // What Media3 runs for a controller's queue the player already holds, as from playback
+    // resumption.
     val items = player.tracks.map { TrackFactory.toMedia3(it) }
     player.forwardingPlayer.setMediaItems(items, 0, C.TIME_UNSET)
     player.forwardingPlayer.prepare()
@@ -427,9 +457,15 @@ class SkipInPlaceTest {
     src: String,
     retryPolicy: RetryPolicy = RetryPolicy.Default,
     ids: List<String?> = listOf(null, null),
+    keepSessionAliveOnError: Boolean = true,
   ) {
     goOnline(context)
-    player.setup(PlayerSetupOptions(retryPolicy = retryPolicy))
+    player.setup(
+      PlayerSetupOptions(
+        retryPolicy = retryPolicy,
+        keepSessionAliveOnError = keepSessionAliveOnError,
+      )
+    )
     player.exoPlayer.trackSelectionParameters =
       player.exoPlayer.trackSelectionParameters
         .buildUpon()
@@ -444,12 +480,12 @@ class SkipInPlaceTest {
     player.play()
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
+  private fun idleUntil(what: String, stepMs: Long = 100, condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + 5_000
     while (!condition()) {
       if (System.currentTimeMillis() > deadline)
         fail("timed out waiting for $what: ${player.playbackState}")
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+      ShadowSystemClock.advanceBy(Duration.ofMillis(stepMs))
       Thread.sleep(10)
       shadowOf(Looper.getMainLooper()).idle()
     }

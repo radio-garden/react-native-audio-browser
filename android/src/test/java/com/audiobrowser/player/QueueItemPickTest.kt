@@ -79,7 +79,7 @@ class QueueItemPickTest {
   }
 
   @Test
-  fun `a pick of the only item of an empty queue does nothing`() {
+  fun `a pick in an empty queue does nothing`() {
     player.clear()
     idle()
 

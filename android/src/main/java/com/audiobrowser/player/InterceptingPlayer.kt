@@ -94,6 +94,8 @@ internal class InterceptingPlayer(
   private val leadShuffleOrder: (startIndex: Int, count: Int) -> Unit,
   /** The app's own skip, past the intercepted seeks. */
   private val skipTo: (index: Int, positionMs: Long) -> Unit,
+  /** The app's own next and previous around a move: loads where it lands on an idle engine. */
+  private val loadAfter: (move: () -> Unit) -> Unit,
   /** Replaces each track of the queue with the one at its index, in place. */
   private val replaceTracks: (tracks: List<Track>) -> Unit,
   private val playPlayer: () -> Unit,
@@ -166,29 +168,9 @@ internal class InterceptingPlayer(
       playbackState,
     )
 
-  // After a terminal error, a cancelled retry or a rebuild in ENDED the engine is idle, and the
-  // default skips only move the index. An ended queue that stayed put stays ended, as on an ended
-  // engine.
-  private fun loadIdleEngine(fromIndex: Int) {
-    if (super.getPlaybackState() != MediaPlayer.STATE_IDLE) return
-    val view = playbackState
-    if (
-      view == MediaPlayer.STATE_READY ||
-        view == MediaPlayer.STATE_ENDED && currentMediaItemIndex != fromIndex
-    ) {
-      prepare()
-    }
-  }
-
-  private inline fun intercept(
-    handler: (Callbacks) -> Boolean,
-    recover: Boolean = false,
-    fallback: () -> Unit,
-  ) {
+  private inline fun intercept(handler: (Callbacks) -> Boolean, fallback: () -> Unit) {
     if (callbacksProvider()?.let(handler) == true) return
-    val index = currentMediaItemIndex
     fallback()
-    if (recover) loadIdleEngine(index)
   }
 
   override fun play() = intercept({ it.handleRemotePlay() }) { playPlayer() }
@@ -202,16 +184,16 @@ internal class InterceptingPlayer(
   override fun stop() = intercept({ it.handleRemoteStop() }) { stopPlayer() }
 
   override fun seekToNext() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNext() }
+    intercept({ it.handleRemoteNext() }) { loadAfter { super.seekToNext() } }
 
   override fun seekToNextMediaItem() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNextMediaItem() }
+    intercept({ it.handleRemoteNext() }) { loadAfter { super.seekToNextMediaItem() } }
 
   override fun seekToPrevious() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPrevious() }
+    intercept({ it.handleRemotePrevious() }) { loadAfter { super.seekToPrevious() } }
 
   override fun seekToPreviousMediaItem() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPreviousMediaItem() }
+    intercept({ it.handleRemotePrevious() }) { loadAfter { super.seekToPreviousMediaItem() } }
 
   override fun seekForward() =
     intercept({
@@ -237,25 +219,26 @@ internal class InterceptingPlayer(
     mediaItemIndex != currentMediaItemIndex &&
       !optionsProvider().capabilities.isEnabled(Capability.SKIP_TO_QUEUE_ITEM)
 
-  // A pick of a queue item is the app's skip, which loads it on an engine an error or a stop left
-  // idle. A controller can still show a longer queue than the player holds: the engine ignores an
-  // index past its end, where the app's skip throws.
-  private fun holdsIndex(mediaItemIndex: Int) = mediaItemIndex in 0 until mediaItemCount
+  /**
+   * A controller's pick of the queue item at [mediaItemIndex] is the app's skip, which loads it on
+   * an engine an error or a stop left idle, and leaves the playing live item at its edge playing.
+   * An index past the queue's end, which a controller still showing a longer queue can send, goes
+   * to the engine as [seek], which ignores it where the app's skip throws.
+   */
+  private inline fun pick(mediaItemIndex: Int, positionMs: Long, seek: () -> Unit) {
+    if (mediaItemIndex in 0 until mediaItemCount) skipTo(mediaItemIndex, positionMs) else seek()
+  }
 
   override fun seekToDefaultPosition(mediaItemIndex: Int) {
     if (refusesQueueItem(mediaItemIndex)) return
-    if (holdsIndex(mediaItemIndex)) skipTo(mediaItemIndex, C.TIME_UNSET)
-    else super.seekToDefaultPosition(mediaItemIndex)
+    pick(mediaItemIndex, C.TIME_UNSET) { super.seekToDefaultPosition(mediaItemIndex) }
   }
 
   override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
     if (refusesQueueItem(mediaItemIndex)) return
     intercept({ it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0)) }) {
-      if (mediaItemIndex != currentMediaItemIndex && holdsIndex(mediaItemIndex)) {
-        skipTo(mediaItemIndex, positionMs)
-      } else {
-        super.seekTo(mediaItemIndex, positionMs)
-      }
+      if (mediaItemIndex == currentMediaItemIndex) super.seekTo(mediaItemIndex, positionMs)
+      else pick(mediaItemIndex, positionMs) { super.seekTo(mediaItemIndex, positionMs) }
     }
   }
 
