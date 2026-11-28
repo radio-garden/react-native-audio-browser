@@ -19,6 +19,8 @@ function navigationErrorOf(
 }
 
 describe('a JS callback that fails', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('fails the navigation with callback-error when a browse callback rejects', async () => {
     const error = await navigationErrorOf(
       {
@@ -212,7 +214,6 @@ describe('a JS callback that fails', () => {
     expect(
       manager.content?.sections?.[0]?.children[0]?.artworkSource?.uri
     ).toBe('https://img.example.com/a.png')
-    vi.restoreAllMocks()
   })
 
   describe('that never settles', () => {
@@ -279,6 +280,23 @@ describe('a JS callback that fails', () => {
         request: { baseUrl: 'https://api.example.com' },
         browse: slowOnly,
         routes: [pageB]
+      })
+
+      expect(error).toBeUndefined()
+    })
+
+    it('leaves the page the user moved to when the left route’s browse callback errors late', async () => {
+      const error = await errorAfterLeaving({
+        routes: [
+          {
+            path: '/slow',
+            browseCallback: () =>
+              new Promise((resolve) =>
+                setTimeout(() => resolve({ error: 'too late' }), 5_000)
+              )
+          },
+          pageB
+        ]
       })
 
       expect(error).toBeUndefined()
