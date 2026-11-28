@@ -52,6 +52,7 @@ class SessionPlayTest {
     player.exoPlayer.release()
   }
 
+  /** @canon spec-an-apps-handler-replaces-the-default-action */
   @Test
   fun `an app's play handler takes a session play once and nothing plays`() {
     load(folder.silentWavUri(Duration.ofMillis(500)))

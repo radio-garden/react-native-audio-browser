@@ -101,6 +101,7 @@ class NavigateTrackTest {
     assertTrue(player.playWhenReady)
   }
 
+  /** @canon spec-a-tapped-track-gone-from-the-page-plays-alone */
   @Test
   fun `a track whose contextual path does not expand plays alone`() {
     // The page no longer lists the track, so the expansion returns nothing.

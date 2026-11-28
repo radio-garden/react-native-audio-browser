@@ -1,5 +1,6 @@
 package com.audiobrowser.browser
 
+import com.audiobrowser.knownBug
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.TransformableRequestConfig
@@ -124,6 +125,46 @@ class BrowserManagerLayerResolutionTest {
 
     assertEquals(BrowserManager.DEFAULT_VIEW_MORE_TITLE, browserManager.viewMoreTitle())
   }
+
+  /** @canon bug-a-silent-layer-resolver-holds-its-request-on-android */
+  @Test
+  fun `a request whose resolver never answers goes on after the timeout`() =
+    runTest(timeout = 5.seconds) {
+      browserManager.config =
+        BrowserConfig(
+          requestResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise }
+        )
+      val request = backgroundScope.async { runCatching { browserManager.resolvedRequestConfig() } }
+
+      advanceTimeBy(FALLBACK_TIMEOUT + 1.seconds)
+      runCurrent()
+
+      knownBug { assertTrue(request.isCompleted) }
+    }
+
+  /** @canon bug-requests-during-a-run-each-start-one-on-android */
+  @Test
+  fun `requests that arrive while a resolver runs share its run`() =
+    runTest(timeout = 5.seconds) {
+      val answer = JsPromise<TransformableRequestConfig>()
+      var calls = 0
+      browserManager.config =
+        BrowserConfig(
+          requestResolver = {
+            calls += 1
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { resolve(answer.promise) }
+              .promise
+          }
+        )
+      backgroundScope.async { browserManager.resolvedRequestConfig() }
+      backgroundScope.async { browserManager.resolvedRequestConfig() }
+      runCurrent()
+      answer.resolve(staticConfig("/a"))
+      runCurrent()
+
+      knownBug { assertEquals(1, calls) }
+    }
 
   /** A viewMoreTitle callback answering from the next of [promises], counting its calls. */
   private class TitleCallback(vararg promises: JsPromise<String>) {

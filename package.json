@@ -83,9 +83,12 @@
     "stream-server": "node scripts/stream-server/index.ts",
     "test": "vitest run",
     "types": "tsc --noEmit",
-    "vocab-check": "node scripts/vocab-check.ts"
+    "vocab-check": "node scripts/vocab-check.ts",
+    "canon:platforms": "node scripts/canon-platforms.ts",
+    "canon:check": "node scripts/canon-platforms.ts --check && canon check"
   },
   "devDependencies": {
+    "@bigmistqke/canon": "0.6.0",
     "@react-native-community/cli": "15.0.0-alpha.2",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/git": "^10.0.1",
@@ -124,6 +127,40 @@
     }
   },
   "packageManager": "yarn@4.18.0",
+  "canon": {
+    "documents": [
+      "CANON.md",
+      "canon/requests.md",
+      "canon/retry.md",
+      "canon/controllers.md"
+    ],
+    "suites": "canon/platforms",
+    "sources": [
+      "src",
+      "canon",
+      "scripts"
+    ],
+    "references": [
+      "GLOSSARY.md",
+      "CONTRIBUTING.md"
+    ],
+    "runners": [
+      "vitest",
+      {
+        "calls": [
+          "android",
+          "ios"
+        ],
+        "fails": [
+          "fails"
+        ],
+        "from": [
+          "./runners"
+        ]
+      }
+    ],
+    "command": "yarn canon"
+  },
   "react-native-builder-bob": {
     "source": "src",
     "output": "lib",

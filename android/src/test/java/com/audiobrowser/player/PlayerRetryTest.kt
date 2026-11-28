@@ -445,6 +445,7 @@ class PlayerRetryTest {
     verify(callbacks).onPlaybackChanged(Playback(PlaybackState.NONE, null))
   }
 
+  /** @canon spec-a-player-that-gave-up-stays-in-error-when-the-network-returns */
   @Test
   fun `a player that gave up stays stopped when the network returns`() {
     connectivity.setNetworkCapabilities(wifi, capabilities(internet = false))
@@ -765,6 +766,7 @@ class PlayerRetryTest {
     assertEquals("Song", player.nowPlaying.timedMetadata?.title)
   }
 
+  /** @canon spec-an-error-that-cannot-be-retried-is-final-at-once */
   @Test
   fun `with retry off, a stuck engine ends in the stalled error`() {
     play(folder.silentWavUri(Duration.ofMinutes(1)))

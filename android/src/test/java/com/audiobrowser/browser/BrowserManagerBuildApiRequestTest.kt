@@ -55,6 +55,7 @@ class BrowserManagerBuildApiRequestTest {
     assertTrue(request.url, request.url.startsWith("https://api.example.com/search?"))
   }
 
+  /** @canon spec-a-layers-static-path-keeps-the-base-path */
   @Test
   fun `a layer's static path does not override the base path`() = runTest {
     bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))
@@ -68,6 +69,7 @@ class BrowserManagerBuildApiRequestTest {
     assertTrue(request.url, request.url.startsWith("https://api.example.com/stations"))
   }
 
+  /** @canon spec-headers-and-query-merge-key-by-key */
   @Test
   fun `headers merge across layers with later layers winning`() = runTest {
     bm.config =
@@ -105,6 +107,7 @@ class BrowserManagerBuildApiRequestTest {
     }
   }
 
+  /** @canon spec-a-throwing-browse-transform-fails-the-browse-with-callback-error */
   @Test
   fun `a route transform that throws fails with callback-error`() = runTest {
     bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))

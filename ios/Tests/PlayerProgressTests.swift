@@ -46,6 +46,8 @@ struct PlayerProgressTests {
 
   /// A reload of the same track leaves its previous item in the engine, which still says how long
   /// the track is.
+  ///
+  /// @canon spec-a-recovery-of-on-demand-audio-resumes-where-it-failed
   @Test func aReloadOfTheTrackKeepsItsDurationAndReportsWhereItResumes() throws {
     let (player, _, _) = try makePlayingFirstOfThree()
 

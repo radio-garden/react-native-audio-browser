@@ -116,6 +116,7 @@ class BrowserManagerCallbackErrorTest {
     assertEquals("search is down", error.message)
   }
 
+  /** @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error */
   @Test
   fun `a request resolver that rejects fails with callback-error`() {
     val js =
@@ -134,6 +135,7 @@ class BrowserManagerCallbackErrorTest {
     assertEquals("signed out", error.message)
   }
 
+  /** @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error */
   @Test
   fun `a browse resolver that throws fails with callback-error`() {
     browserManager.config =

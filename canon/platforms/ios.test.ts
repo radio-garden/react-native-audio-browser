@@ -1,0 +1,375 @@
+// Written by scripts/canon-platforms.ts from the tagged Swift tests; edits are overwritten.
+import { ios } from './runners'
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-requests-during-a-run-share-it
+ */
+ios('GenerationMemoTests › concurrentCallersShareOneComputation', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-resolver-is-reused-within-a-generation
+ */
+ios('GenerationMemoTests › keepsTheValueWithinAGeneration', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-new-generation-runs-the-resolver-again
+ */
+ios('GenerationMemoTests › invalidateComputesAgain', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-failed-resolve-is-not-kept
+ */
+ios('GenerationMemoTests › aFailureIsNotKept', () => {})
+
+/**
+ * ios/Tests/GenerationMemoTests.swift
+ *
+ * @canon spec-a-run-silent-for-10-s-gives-way-to-a-fresh-one
+ */
+ios('GenerationMemoTests › aCallerPastTheBoundStartsAnotherRunWhoseValueReleasesEveryCaller', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-pick-moves-to-the-item
+ */
+ios('NowPlayingButtonRulesTests › queueItemPick_skipsOnTheQueueTheRowWasBuiltFor', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-pick-is-refused-while-its-capability-is-off
+ */
+ios('NowPlayingButtonRulesTests › queueItemPick_refusedWithTheCapabilityOffOrNoPlayer', () => {})
+
+/**
+ * ios/Tests/PlayerProgressTests.swift
+ *
+ * @canon spec-a-recovery-of-on-demand-audio-resumes-where-it-failed
+ */
+ios('PlayerProgressTests › aReloadOfTheTrackKeepsItsDurationAndReportsWhereItResumes', () => {})
+
+/**
+ * ios/Tests/PlayerTests.swift
+ *
+ * @canon spec-a-reconnect-shows-an-advisory-error-and-no-final-one
+ */
+ios('RetryingErrorTests › retryingError_attachesToCurrentState', () => {})
+
+/**
+ * ios/Tests/PlayerTests.swift
+ *
+ * @canon spec-a-recovery-asks-for-a-fresh-url
+ */
+ios('PlayWhenReadyTests › true_fromError_triggersReload', () => {})
+
+/**
+ * ios/Tests/QueueManagerTests.swift
+ *
+ * @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
+ */
+ios('NextTests › sequential_atEnd_repeatOff_returnsNoChange', () => {})
+
+/**
+ * ios/Tests/QueueManagerTests.swift
+ *
+ * @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
+ */
+ios('NextTests › sequential_atEnd_repeatQueue_wrapsToZero', () => {})
+
+/**
+ * ios/Tests/QueueManagerTests.swift
+ *
+ * @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
+ */
+ios('PreviousTests › atBeginning_repeatOff_returnsNoChange', () => {})
+
+/**
+ * ios/Tests/QueueManagerTests.swift
+ *
+ * @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
+ */
+ios('PreviousTests › atBeginning_repeatQueue_wrapsToLast', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
+ */
+ios('RequestLayerTests › mergeLetsTheOverrideWinFieldByField', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-headers-and-query-merge-key-by-key
+ */
+ios('RequestLayerTests › mergeCombinesHeadersAndQueryByKey', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-an-overrides-field-wins-and-a-missing-one-keeps-the-base
+ */
+ios('RequestLayerTests › anEmptyOverrideChangesNothing', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-layers-static-path-keeps-the-base-path
+ */
+ios('RequestLayerTests › applyStaticKeepsTheBasePath', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-transform-replaces-its-layers-static-fields
+ */
+ios('RequestLayerTests › transformsWinCompletelyInOrder', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-cancelled-transform-stays-a-cancellation
+ */
+ios('RequestLayerTests › aCancelledTransformStaysACancellation', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-resolvesync-wins-over-resolve
+ */
+ios('RequestLayerTests › mergeResolvedLetsSyncWin', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
+ */
+ios('RequestLayerTests › theMediaLayerAppliesOverTheRequestLayerAndTheResolvedConfigOverBoth', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve
+ */
+ios('RequestLayerTests › aThrowingRequestLayerStillAppliesTheMediaLayerAndTheResolvedConfigToTheBase', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-cancelled-transform-stays-a-cancellation
+ */
+ios('RequestLayerTests › aCancelledRequestLayerStaysACancellationAndRunsNoLaterLayer', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-throwing-media-transform-keeps-the-request-layer
+ */
+ios('RequestLayerTests › aThrowingMediaLayerFallsBackToTheRequestLayerAndStillAppliesTheResolvedConfig', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-a-cancelled-transform-stays-a-cancellation
+ */
+ios('RequestLayerTests › aCancelledMediaLayerStaysACancellationAndRunsNoResolve', () => {})
+
+/**
+ * ios/Tests/RequestLayerTests.swift
+ *
+ * @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
+ */
+ios('RequestLayerTests › artworkStaticFieldsMergeOverTheBasePathIncluded', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-load-that-never-played-gives-up-12-s-after-its-first-failure
+ */
+ios('RetryCaseTests › runs › a dead address that never played gives up 12 s after its first failure', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-load-that-played-gives-up-120-s-after-its-audio-stops
+ * @canon spec-the-wait-after-silent-connections-grows-to-5-s
+ */
+ios('RetryCaseTests › runs › a stream that played and whose server is gone gives up after 120 s of silence, the backoff capped at 5 s', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-connection-that-delivered-audio-reconnects-with-no-backoff
+ */
+ios('RetryCaseTests › runs › a stream that closes every 10 s reconnects at once and keeps playing past 120 s', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-stall-gives-up-at-its-deadline-without-another-failure
+ */
+ios('RetryCaseTests › runs › a stall that no connection end follows still gives up 120 s into its silence', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-silence-ends-only-after-5-s-of-unbroken-audio
+ */
+ios('RetryCaseTests › runs › 4.9 s of audio leaves a silence\'s deadline where it was, and 5 s ends the silence', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-the-wait-after-silent-connections-grows-to-5-s
+ */
+ios('RetryCaseTests › runs › the backoff grows with each connection that delivers nothing and starts over after one that delivers audio', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-counts-toward-the-silence
+ */
+ios('RetryCaseTests › runs › offline during the silence of a played stream: the time counts, and the connect goes out when the network returns', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-does-not-spend-the-first-connect-budget
+ */
+ios('RetryCaseTests › runs › offline before a load ever played: the first-connect clock restarts at the next online failure, and the silence still counts', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-dropped-play-intent-clears-the-deadline
+ */
+ios('RetryCaseTests › runs › a play intent that goes down clears the deadline, and one that comes up starts a new silence', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-new-load-starts-the-budgets-over
+ */
+ios('RetryCaseTests › runs › a new load starts over: the short budget again, and the first backoff', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ */
+ios('RetryCaseTests › runs › maxRetries 2 gives up on the third connection in a row that delivers nothing', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ * @canon spec-connects-start-at-least-1-s-apart
+ */
+ios('RetryCaseTests › runs › maxRetries counts in a row: a connection that delivers audio starts the count over, one that ends offline leaves it', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-new-load-starts-the-budgets-over
+ */
+ios('RetryCaseTests › runs › a restart after giving up is a new load: the waits and the deadline start over', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-the-network-returning-drops-the-wait
+ */
+ios('RetryCaseTests › runs › back online, the next connect goes out at once: what remains of the backoff is dropped', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-silence-ends-only-after-5-s-of-unbroken-audio
+ */
+ios('RetryCaseTests › runs › a stream that closes every 5 s, audible 4.2 s of each, gives up 120 s after its load: no run reaches 5 s', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ */
+ios('RetryCaseTests › runs › maxRetries 0 on a stream that played: a drop reconnects once, and that connection delivering nothing gives up', () => {})
+
+/**
+ * ios/Tests/RetryCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-does-not-spend-the-first-connect-budget
+ */
+ios('RetryCaseTests › runs › before a load ever played, a blip offline drops the 12 s deadline until the next online failure', () => {})
+
+/**
+ * ios/Tests/RetryLoopTests.swift
+ *
+ * @canon spec-an-error-that-cannot-be-retried-is-final-at-once
+ */
+ios('RetryLoopHandleErrorTests › aNonRetryableErrorSurfacesAtOnce', () => {})
+
+/**
+ * ios/Tests/RetryLoopTests.swift
+ *
+ * @canon spec-an-error-that-cannot-be-retried-is-final-at-once
+ */
+ios('RetryLoopHandleErrorTests › aDisabledPolicySurfacesAtOnce', () => {})
+
+/**
+ * ios/Tests/SectionScopeTests.swift
+ *
+ * @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
+ */
+ios('SectionScopeTests › flatIndexPinsTheTappedSection', () => {})
+
+/**
+ * ios/Tests/SectionScopeTests.swift
+ *
+ * @canon spec-a-stale-position-starts-at-the-first-copy
+ */
+ios('SectionScopeTests › staleIndexFallsBackToTheFirstIdentityMatch', () => {})
+
+/**
+ * ios/Tests/SectionScopeTests.swift
+ *
+ * @canon spec-a-tap-queues-the-playable-tracks-of-its-section
+ */
+ios('SectionScopeTests › queuesThePlayableTracksOfTheTappedSection', () => {})
+
+/**
+ * ios/Tests/SectionScopeTests.swift
+ *
+ * @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
+ */
+ios('SectionScopeTests › thePinnedCopyIsTheSelectedOne', () => {})
+
+/**
+ * ios/Tests/TrackSelectorTests.swift
+ *
+ * @canon spec-a-stamped-tap-with-no-exact-match-queues-its-section-again
+ */
+ios('ContextualPathQueueReuseTests › indexStampedPathNotInQueue_reExpandsInsteadOfIdentitySkip', () => {})
+
+/**
+ * ios/Tests/TrackSelectorTests.swift
+ *
+ * @canon spec-a-stamped-tap-on-the-playing-track-moves-to-it
+ */
+ios('ContextualPathQueueReuseTests › indexStampedPathOfThePlayingTrack_skipsToItAfterThePageMovedIt', () => {})
+
+/**
+ * ios/Tests/TrackSelectorTests.swift
+ *
+ * @canon spec-a-tapped-track-gone-from-the-page-plays-alone
+ */
+ios('ContextualPathExpansionTests › expansionReturnsNil_fallsBackToLoadTrack', () => {})

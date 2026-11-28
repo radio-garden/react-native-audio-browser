@@ -61,6 +61,7 @@ async function playingFromRecent(playing: number): Promise<TestBrowser> {
 }
 
 describe('a tap on the queue’s own page', () => {
+  /** @canon spec-a-stamped-tap-on-the-playing-track-moves-to-it */
   it('skips to the playing track after the page moved it', async () => {
     const browser = await playingFromRecent(1)
 
@@ -71,6 +72,7 @@ describe('a tap on the queue’s own page', () => {
     expect(browser.queued).toHaveLength(1)
   })
 
+  /** @canon spec-a-stamped-tap-with-no-exact-match-queues-its-section-again */
   it('re-expands for a track that is not playing when the page moved it', async () => {
     const browser = await playingFromRecent(0)
 

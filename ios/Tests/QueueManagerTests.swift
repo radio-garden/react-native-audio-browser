@@ -153,6 +153,7 @@ struct NextTests {
     #expect(q.currentTrack?.id == "b")
   }
 
+  /// @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
   @Test func sequential_atEnd_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"), initialIndex: 1)
@@ -161,6 +162,7 @@ struct NextTests {
     #expect(q.currentIndex == 1)
   }
 
+  /// @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
   @Test func sequential_atEnd_repeatQueue_wrapsToZero() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"), initialIndex: 1)
@@ -297,6 +299,7 @@ struct NextTests {
 @Suite("previous()")
 @MainActor
 struct PreviousTests {
+  /// @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
   @Test func atBeginning_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"))
@@ -304,6 +307,7 @@ struct PreviousTests {
     #expect(q.previous() == .noChange)
   }
 
+  /// @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
   @Test func atBeginning_repeatQueue_wrapsToLast() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))

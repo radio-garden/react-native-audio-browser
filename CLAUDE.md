@@ -1,5 +1,7 @@
 # Claude Development Notes
 
+What the library does on every platform lives in the canon: [`CANON.md`](CANON.md) and `canon/*.md`. Read the specs that cover an area before changing it, and change a behaviour in the canon first, then the tests on each platform, then the code. [CONTRIBUTING.md](CONTRIBUTING.md#the-canon) has the steps, and `yarn canon:check` holds the canon to the tests.
+
 Domain vocabulary lives in [`GLOSSARY.md`](GLOSSARY.md) — the glossary for terms used across the codebase. Follow it when naming things, and run `yarn vocab-check` after editing it. Architectural decisions, when recorded, live as ADRs in [`docs/adr/`](docs/adr/).
 
 ## Building
@@ -32,6 +34,7 @@ yarn ci:format                     # oxfmt --check
 yarn ios:test                      # Swift tests
 yarn android:test                  # Kotlin unit tests
 yarn vocab-check                   # glossary format
+yarn canon:check                   # the canon against the tests
 ```
 
 `yarn ios:test` passes `--disable-sandbox`: SwiftPM shells out to `sandbox-exec` to compile the manifest, which fails with `sandbox_apply: Operation not permitted` when the calling shell is already sandboxed. CI runners are unsandboxed, so the workflow calls plain `swift test`.

@@ -158,6 +158,7 @@ class ControllerPickHandBackTest {
 
   private fun queueIds() = player.tracks.map { it.id }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `a new queue from the app after a car's pick completes stands`() {
     pickThen { player.setQueue(arrayOf(station("x"), station("y")), startIndex = 1) }
@@ -166,6 +167,7 @@ class ControllerPickHandBackTest {
     assertEquals(1, player.currentIndex)
   }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `a skip by the app after a car's pick completes stands`() {
     pickThen { player.skipTo(1) }
@@ -173,6 +175,7 @@ class ControllerPickHandBackTest {
     assertEquals(1, player.currentIndex)
   }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `an add by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.add(station("d")) }
@@ -181,6 +184,7 @@ class ControllerPickHandBackTest {
     assertEquals(2, player.currentIndex)
   }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `a remove by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.remove(listOf(0)) }
@@ -189,6 +193,7 @@ class ControllerPickHandBackTest {
     assertEquals(1, player.currentIndex)
   }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `a move by the app after a car's pick completes stands, and stays at the pick`() {
     pickThen { player.move(2, 0) }
@@ -197,6 +202,7 @@ class ControllerPickHandBackTest {
     assertEquals(0, player.currentIndex)
   }
 
+  /** @canon spec-the-apps-queue-change-after-a-pick-stands */
   @Test
   fun `a new queue from the app after a car's play from another list completes stands`() {
     pickThen("e") { player.setQueue(arrayOf(station("x"), station("y")), startIndex = 1) }

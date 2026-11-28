@@ -81,6 +81,7 @@ class RetryMaskingTest {
     }
   }
 
+  /** @canon spec-a-reconnect-shows-an-advisory-error-and-no-final-one */
   @Test
   fun `the loop reconnects, and its idle engine and error reach no surface`() {
     play("http://127.0.0.1:${server.localPort}/live.mp3", endlessRetry)

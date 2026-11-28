@@ -172,6 +172,7 @@ class SkipInPlaceTest {
     assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
   }
 
+  /** @canon spec-a-pick-in-error-loads-the-picked-item */
   @Test
   fun `a controller's pick of a queue item after a failed load loads it`() {
     play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
@@ -186,6 +187,7 @@ class SkipInPlaceTest {
     assertTrue("state ${MediaPlayer.STATE_BUFFERING}" in engineEvents)
   }
 
+  /** @canon spec-a-controllers-next-after-a-failed-load-loads-the-next-item */
   @Test
   fun `a controller's skip to the next item after a failed load loads it, the session not kept alive`() {
     play(refusedUrl(), RetryPolicy.Limited(maxRetries = 0), keepSessionAliveOnError = false)

@@ -50,6 +50,9 @@ jobs:
       - name: Glossary
         run: yarn vocab-check
 
+      - name: Canon
+        run: yarn canon:check
+
       - name: Generated bridge matches codegen
         run: |
           yarn codegen

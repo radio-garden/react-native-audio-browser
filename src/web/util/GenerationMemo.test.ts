@@ -48,6 +48,7 @@ describe('GenerationMemo', () => {
     expect(await memo.value(async () => 2)).toBe(2)
   })
 
+  /** @canon spec-a-failed-resolve-is-not-kept */
   it('does not keep a failure', async () => {
     const { memo } = memoAt()
     await expect(

@@ -79,6 +79,32 @@ describe('a JS callback that fails', () => {
     })
   })
 
+  /** @canon bug-a-throwing-browse-transform-sends-the-request-anyway-on-web */
+  it.fails('fails the navigation with callback-error when a route transform throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const error = await navigationErrorOf(
+      {
+        routes: [
+          {
+            path: '/a',
+            browseConfig: {
+              transform: () => {
+                throw new Error('token expired')
+              }
+            }
+          }
+        ]
+      },
+      '/a'
+    )
+
+    expect(error).toMatchObject({
+      code: 'callback-error',
+      message: 'token expired'
+    })
+  })
+
+  /** @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error */
   it('fails the navigation with callback-error when a request resolver rejects', async () => {
     const error = await navigationErrorOf(
       {

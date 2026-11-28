@@ -44,6 +44,7 @@ describe('search result artwork', () => {
     expect(hit?.artworkSource?.headers).toEqual({ Authorization: 'Bearer t' })
   })
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   it('resolves search results when the browse layer fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const httpClient = {

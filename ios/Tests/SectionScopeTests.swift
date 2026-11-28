@@ -27,6 +27,7 @@ struct SectionScopeTests {
     #expect(scoped?.tappedOffset == nil)
   }
 
+  /// @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
   @Test func flatIndexPinsTheTappedSection() {
     // Flat index 3 is the second section's offset 1.
     let scoped = SectionScope.scoped(in: sections, containing: "dup", tappedIndex: 3)
@@ -40,6 +41,7 @@ struct SectionScopeTests {
     #expect(scoped?.tappedOffset == 2)
   }
 
+  /// @canon spec-a-stale-position-starts-at-the-first-copy
   @Test func staleIndexFallsBackToTheFirstIdentityMatch() {
     // Flat index 1 holds "x", not "dup".
     let scoped = SectionScope.scoped(in: sections, containing: "dup", tappedIndex: 1)
@@ -186,6 +188,7 @@ struct SectionScopeTests {
     (try? SectionScope.queue(in: sections, path: path, singleTrack: singleTrack))?.map { ($0.tracks.map(\.src), $0.selectedIndex) }
   }
 
+  /// @canon spec-a-tap-queues-the-playable-tracks-of-its-section
   @Test func queuesThePlayableTracksOfTheTappedSection() {
     let page = [
       section("First", [track("a"), Track(id: "off", src: "off", disabled: true), Track(path: "/browse"), track("b")]),
@@ -204,6 +207,7 @@ struct SectionScopeTests {
     #expect(result?.1 == 0)
   }
 
+  /// @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
   @Test func thePinnedCopyIsTheSelectedOne() {
     let page = [section(nil, [track("a"), track("b"), track("a")])]
     #expect(queue(page, "/p?__trackId=a&__index=2")?.1 == 2)

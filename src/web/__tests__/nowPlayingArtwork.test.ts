@@ -172,6 +172,7 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBeUndefined()
   })
 
+  /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
   it('resolves the artwork when the browse layer fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
@@ -182,6 +183,23 @@ describe('now-playing artwork on the OS media controls', () => {
     }
 
     h.browser.load(relative)
+    await h.flush()
+
+    expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
+  })
+
+  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-web */
+  it.fails('resolves an absolute artwork when the request resolver fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.browser.configuration = {
+      requestResolver: () => Promise.reject(new Error('signed out')),
+      artwork: {}
+    }
+
+    h.browser.load({
+      ...relative,
+      artwork: 'https://img.example.com/art/7.jpg'
+    })
     await h.flush()
 
     expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')

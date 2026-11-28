@@ -124,6 +124,7 @@ private func makeRetrying() -> (
 /// never transition it and never reach playerDidError.
 @Suite("Player - retrying errors")
 struct RetryingErrorTests {
+  /// @canon spec-a-reconnect-shows-an-advisory-error-and-no-final-one
   @Test @MainActor
   func retryingError_attachesToCurrentState() async {
     let (c, _, cb, _) = makeRetrying()
@@ -600,6 +601,7 @@ struct ObserverGuardTests {
 
 @Suite("Player - playWhenReady")
 struct PlayWhenReadyTests {
+  /// @canon spec-a-recovery-asks-for-a-fresh-url
   @Test @MainActor
   func true_fromError_triggersReload() throws {
     let (c, eh, _, _) = makeCoordinator()

@@ -51,6 +51,7 @@ beforeEach(async () => {
 })
 
 describe('retry re-resolves', () => {
+  /** @canon spec-a-recovery-asks-for-a-fresh-url */
   it('hands the player a freshly resolved url, not the one that failed', async () => {
     h.browser.configuration = freshlySigning()
 
@@ -71,6 +72,7 @@ describe('retry re-resolves', () => {
     ])
   })
 
+  /** @canon spec-a-recovery-asks-for-a-fresh-url */
   it('play() from the error state re-resolves the same way', async () => {
     h.browser.configuration = freshlySigning()
 
@@ -87,6 +89,7 @@ describe('retry re-resolves', () => {
     expect(h.browser.getPlayWhenReady()).toBe(true)
   })
 
+  /** @canon spec-retry-does-not-set-the-play-intent */
   it('retry() does not set the play intent', async () => {
     h.failLoad()
     h.browser.load({ id: 'a', title: 'A', src: 'https://x.example.com/a.mp3' })
@@ -120,6 +123,7 @@ describe('retry re-resolves', () => {
 })
 
 describe('retry resumes position', () => {
+  /** @canon spec-a-recovery-of-on-demand-audio-resumes-where-it-failed */
   it('resumes from where playback failed', async () => {
     const track: Track = {
       id: 'a',
@@ -143,6 +147,7 @@ describe('retry resumes position', () => {
     expect(h.currentTime).toBe(42)
   })
 
+  /** @canon spec-a-recovery-of-a-live-stream-starts-at-the-live-edge */
   it('does not resume a live stream — a fresh connection is the live edge', async () => {
     const live: Track = {
       id: 'live',
