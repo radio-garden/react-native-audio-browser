@@ -217,16 +217,29 @@ class BrowserUrlResolutionTest {
       assertEquals("key", source?.headers?.get("x-auth"))
     }
 
-  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-android */
   @Test
-  fun `resolveArtworkUrl applies the artwork layer when the requestResolver throws`() = runTest {
+  fun `a throwing requestResolver leaves the artwork config's headers to unattributed artwork`() =
+    runTest {
+      bm.config =
+        BrowserConfig(
+          requestResolver = { throw IllegalStateException("resolver failed") },
+          artwork = artworkConfig(headers = mapOf("x-token" to "abc")),
+        )
+      val source = bm.unattributedArtworkSource("https://img.example.com/a.png")
+      assertEquals("abc", source?.headers?.get("x-token"))
+    }
+
+  @Test
+  fun `resolveArtworkUrl keeps the artwork config when the requestResolver throws`() = runTest {
     bm.config =
       BrowserConfig(
         requestResolver = { throw IllegalStateException("resolver failed") },
-        artwork = artworkConfig(headers = mapOf("x-token" to "abc")),
+        artwork =
+          artworkConfig(baseUrl = "https://img.example.com", headers = mapOf("x-token" to "abc")),
       )
-    val artwork = bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))
-    knownBug { assertNotNull(artwork) }
+    val source = bm.resolveArtworkUrl(track(artwork = "/a.png"))
+    assertEquals("https://img.example.com/a.png", source?.uri)
+    assertEquals("abc", source?.headers?.get("x-token"))
   }
 
   @Test

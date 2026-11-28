@@ -246,6 +246,7 @@ object TestFixtures {
     headers: Map<String, String>? = null,
     imageQueryParams: ImageQueryParams? = null,
     resolveSync: ((Track) -> Promise<RequestConfig>)? = null,
+    baseUrl: String? = null,
   ) =
     ArtworkRequestConfig(
       resolve = null,
@@ -255,7 +256,7 @@ object TestFixtures {
       imageQueryParams = imageQueryParams,
       method = null,
       path = path,
-      baseUrl = null,
+      baseUrl = baseUrl,
       headers = headers,
       query = query,
       body = null,
