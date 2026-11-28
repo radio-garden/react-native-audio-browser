@@ -26,6 +26,7 @@ import com.audiobrowser.player.Player
 import com.audiobrowser.util.ArtworkContentProvider
 import com.audiobrowser.util.ArtworkProviderDeps
 import com.audiobrowser.util.BatteryWarningStore
+import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.CoilArtworkLoader
 import com.audiobrowser.util.CoilArtworkLoaderHolder
 import com.audiobrowser.util.CoilBitmapLoader
@@ -65,6 +66,8 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
    * service, so a task removal keeps the player.
    */
   private var moduleBound = false
+
+  private var stopFollowingCar: (() -> Unit)? = null
 
   private var headlessBound = false
   private val headlessConnection: ServiceConnection =
@@ -145,6 +148,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
 
     setListener(this)
     player.setMediaSession(mediaSession)
+
+    CarConnectionState.start(this)
+    player.carConnected = CarConnectionState.connected
+    stopFollowingCar = CarConnectionState.listen { player.carConnected = it }
 
     Intent(applicationContext, HeadlessTaskService::class.java).also { headlessIntent ->
       Timber.d("Binding to HeadlessTaskService for JS execution")
@@ -293,6 +300,8 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       CoilArtworkLoaderHolder.clearIf(it)
     }
     artworkProviderDeps = null
+    stopFollowingCar?.invoke()
+    stopFollowingCar = null
     if (::mediaSession.isInitialized) mediaSession.release()
     player.destroy()
     scope.cancel()

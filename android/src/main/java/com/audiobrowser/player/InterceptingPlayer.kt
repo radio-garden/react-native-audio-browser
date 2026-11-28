@@ -20,10 +20,11 @@ import com.margelo.nitro.audiobrowser.Track
  * What the platform session reads of an idle engine. Android Auto takes STATE_IDLE for "nothing
  * playing": it closes the now-playing screen and its next/previous buttons with it. An engine never
  * prepared since its items were set (a paused restore) reads idle whatever the state, so Media3
- * posts no notification and starts no foreground service for it. Otherwise an ended queue reads
- * ended, as on an ended engine (a rebuild carries an ended engine idle), and with `keepAlive` a
- * terminal error (the engine's, or ERROR once a rebuild dropped it) and a pause that cancelled a
- * retry (PAUSED) read as paused and ready.
+ * posts no notification and starts no foreground service for it. While a car is connected it reads
+ * ready unless stopped, so the car's card offers the restored track, and nothing loads until a
+ * play. Otherwise an ended queue reads ended, as on an ended engine (a rebuild carries an ended
+ * engine idle), and with `keepAlive` a terminal error (the engine's, or ERROR once a rebuild
+ * dropped it) and a pause that cancelled a retry (PAUSED) read as paused and ready.
  */
 internal object SessionView {
   private val PARKED_STATES = setOf(PlaybackState.PAUSED, PlaybackState.ERROR)
@@ -35,10 +36,12 @@ internal object SessionView {
     engineFailed: Boolean,
     keepAlive: Boolean,
     unprepared: Boolean,
+    carConnected: Boolean,
   ): Int =
     when {
       engineState != MediaPlayer.STATE_IDLE -> engineState
-      unprepared -> engineState
+      unprepared ->
+        if (carConnected && state != PlaybackState.STOPPED) MediaPlayer.STATE_READY else engineState
       state == PlaybackState.ENDED -> MediaPlayer.STATE_ENDED
       !keepAlive -> engineState
       state in PARKED_STATES -> MediaPlayer.STATE_READY
@@ -90,6 +93,7 @@ internal class InterceptingPlayer(
   private val masksPlaying: () -> Boolean,
   /** Whether the engine has not been prepared since a paused restore set its items. */
   private val unprepared: () -> Boolean,
+  private val carConnected: () -> Boolean,
   /** Leads the engine's shuffle order with a start index, given the queue's size. */
   private val leadShuffleOrder: (startIndex: Int, count: Int) -> Unit,
   /** The app's own skip, past the intercepted seeks. */
@@ -124,21 +128,27 @@ internal class InterceptingPlayer(
 
   /**
    * Call when the player's state changes from [old]: on an idle engine the view can move with no
-   * engine event.
+   * engine event. The player's own listeners hear it without the car, which they never see.
    */
   fun onStateChanged(old: PlaybackState) {
-    val view = playbackState
-    val was =
-      SessionView.playbackState(
-        engineView(super.getPlaybackState()),
-        old,
-        engineFailed,
-        keepSessionAliveOnError,
-        unprepared(),
-      )
-    if (view != was) engineListeners.toList().forEach { it.onPlaybackStateChanged(view) }
+    val view = view(carConnected = false)
+    if (view != view(state = old, carConnected = false))
+      engineListeners.toList().forEach { it.onPlaybackStateChanged(view) }
     refreshViews()
   }
+
+  private fun view(
+    state: PlaybackState = playerState(),
+    carConnected: Boolean = carConnected(),
+  ): Int =
+    SessionView.playbackState(
+      engineView(super.getPlaybackState()),
+      state,
+      engineFailed,
+      keepSessionAliveOnError,
+      unprepared(),
+      carConnected,
+    )
 
   // Media3 maps a player error to the legacy STATE_ERROR, which Android Auto and the notification
   // show as a disruptive error. Hidden whatever keepSessionAliveOnError says.
@@ -147,19 +157,16 @@ internal class InterceptingPlayer(
   private val engineFailed: Boolean
     get() = super.getPlayerError() != null
 
-  /** Tells the session's listeners where the view moved with no event of the engine's. */
+  /**
+   * Tells the session's listeners where the view moved with no event of the engine's. Call when
+   * [unprepared] or [carConnected] changes; the engine didn't move, so the player's own listeners
+   * aren't told.
+   */
   fun refreshViews() = views.values.toList().forEach { it.refresh() }
 
   override fun isPlaying(): Boolean = super.isPlaying() && !masksPlaying()
 
-  override fun getPlaybackState(): Int =
-    SessionView.playbackState(
-      engineView(super.getPlaybackState()),
-      playerState(),
-      engineFailed,
-      keepSessionAliveOnError,
-      unprepared(),
-    )
+  override fun getPlaybackState(): Int = view()
 
   override fun getPlayWhenReady(): Boolean =
     SessionView.playWhenReady(

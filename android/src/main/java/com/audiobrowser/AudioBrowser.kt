@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.annotation.Keep
-import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -37,6 +36,7 @@ import com.audiobrowser.player.RegistrationTimeouts
 import com.audiobrowser.util.BatteryOptimizationHelper
 import com.audiobrowser.util.BatteryWarningStore
 import com.audiobrowser.util.BrowserPathHelper
+import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.OutputMonitor
 import com.audiobrowser.util.OutputSwitcher
 import com.audiobrowser.util.SystemVolumeMonitor
@@ -830,14 +830,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   // MARK: Car connection (Android Auto / Android Automotive)
 
-  override fun isCarConnected(): Boolean = carConnected
+  override fun isCarConnected(): Boolean = CarConnectionState.connected
 
   override var onCarConnectedChanged: (Boolean) -> Unit = {}
     set(value) {
       field = value
       carConnectionTarget.set(value)
       // The car may have connected before this runtime subscribed (mirrors iOS).
-      value(carConnected)
+      value(CarConnectionState.connected)
     }
 
   // ============================================================================
@@ -1521,14 +1521,15 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     }
 
   companion object {
-    // Process-wide, from androidx.car.app CarConnection, observed once per process: instances are
-    // re-created on each JS reload, and a per-instance observeForever would leak each one. The
-    // latest instance's callback is the single target (mirrors iOS).
-    @Volatile private var carConnected = false
-    // Compare-and-set, not @Volatile: a disposing instance clears the slot only if it still owns
-    // it, and a replacement may be claiming it at the same moment.
+    // The latest instance's callback is the single target of [CarConnectionState] (mirrors iOS):
+    // instances are re-created on each JS reload. Compare-and-set, not @Volatile: a disposing
+    // instance clears the slot only if it still owns it, and a replacement may be claiming it at
+    // the same moment.
     private val carConnectionTarget = AtomicReference<((Boolean) -> Unit)?>(null)
-    private var carConnectionObserverStarted = false
+
+    init {
+      CarConnectionState.listen { carConnectionTarget.get()?.invoke(it) }
+    }
 
     // The instance the current JS runtime uses: Nitro keeps no registry for teardown to find it in.
     private val current = AtomicReference<AudioBrowser?>(null)
@@ -1543,17 +1544,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     }
 
     private fun startCarConnectionObserver(context: Context, handler: Handler) {
-      // LiveData observation is main-thread only, which also keeps the start guard on one thread.
-      handler.post {
-        if (carConnectionObserverStarted) return@post
-        carConnectionObserverStarted = true
-        CarConnection(context.applicationContext).type.observeForever { type ->
-          val connected = type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
-          if (connected == carConnected) return@observeForever
-          carConnected = connected
-          carConnectionTarget.get()?.invoke(connected)
-        }
-      }
+      handler.post { CarConnectionState.start(context) }
     }
   }
 }
