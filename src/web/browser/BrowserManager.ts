@@ -72,8 +72,15 @@ export class BrowserManager {
   /**
    * Handles navigation errors by extracting error details and setting the navigation error.
    * Extracts code, message, and statusCode from typed errors, or falls back to generic network error.
+   * Does nothing once a navigation newer than `navigationId` has started, so a
+   * late failure never lands on the page the user moved to.
    */
-  private handleNavigationError(error: unknown, path: string): void {
+  private handleNavigationError(
+    error: unknown,
+    path: string,
+    navigationId = this.currentNavigationId
+  ): void {
+    if (navigationId !== this.currentNavigationId) return
     if (
       error &&
       typeof error === 'object' &&
@@ -485,6 +492,7 @@ export class BrowserManager {
     routeParams: Record<string, string>,
     errorContext: string
   ): Promise<ResolvedTrack | undefined> {
+    const navigationId = this.currentNavigationId
     // Handle callback-based route
     if (route.browseCallback) {
       const browseCallback = route.browseCallback
@@ -493,11 +501,13 @@ export class BrowserManager {
       )
       if ('error' in result) {
         console.error(`${errorContext} browse error:`, result.error)
-        this.navigationErrorManager.setNavigationError(
-          'callback-error',
-          result.error,
-          path
-        )
+        if (navigationId === this.currentNavigationId) {
+          this.navigationErrorManager.setNavigationError(
+            'callback-error',
+            result.error,
+            path
+          )
+        }
         return undefined
       }
       return normalizePage(result)
@@ -523,7 +533,7 @@ export class BrowserManager {
         )
       } catch (error: unknown) {
         console.error(`Failed to resolve ${errorContext}:`, error)
-        this.handleNavigationError(error, path)
+        this.handleNavigationError(error, path, navigationId)
         return undefined
       }
     }
@@ -648,6 +658,7 @@ export class BrowserManager {
   private async resolveContent(
     path: string
   ): Promise<ResolvedTrack | undefined> {
+    const navigationId = this.currentNavigationId
     const routes = this._configuration.routes
 
     if (routes && routes.length > 0) {
@@ -720,7 +731,7 @@ export class BrowserManager {
         )
       } catch (error: unknown) {
         console.error('Failed to resolve default browse content:', error)
-        this.handleNavigationError(error, path)
+        this.handleNavigationError(error, path, navigationId)
         return undefined
       }
     }

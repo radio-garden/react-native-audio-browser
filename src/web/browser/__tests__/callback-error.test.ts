@@ -178,7 +178,10 @@ describe('a JS callback that fails', () => {
   })
 
   describe('that never settles', () => {
-    afterEach(() => vi.useRealTimers())
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    })
 
     it('fails the navigation with callback-error once a browse transform outruns 10 s', async () => {
       vi.useFakeTimers()
@@ -196,6 +199,60 @@ describe('a JS callback that fails', () => {
         code: 'callback-error',
         message: 'JS callback outran 10s'
       })
+    })
+
+    const slowOnly = {
+      transform: (request: { path?: string }) =>
+        request.path === '/slow'
+          ? new Promise<never>(() => {})
+          : Promise.resolve(request)
+    }
+    const pageB = {
+      path: '/b',
+      browseStatic: { path: '/b', title: 'B', children: [] }
+    }
+
+    async function errorAfterLeaving(
+      configuration: NativeBrowserConfiguration
+    ) {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const errors = new NavigationErrorManager()
+      const manager = new BrowserManager(
+        {
+          executeRequest: vi.fn().mockRejectedValue(new Error('unused'))
+        } as unknown as HttpClient,
+        new FavoriteManager(),
+        errors
+      )
+      manager.configuration = configuration
+      const leaving = manager.navigatePath('/slow')
+      await vi.advanceTimersByTimeAsync(1)
+      await manager.navigatePath('/b')
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      await leaving
+
+      return errors.getNavigationError()
+    }
+
+    it('leaves the page the user moved to when the left page’s browse transform outruns 10 s', async () => {
+      const error = await errorAfterLeaving({
+        request: { baseUrl: 'https://api.example.com' },
+        browse: slowOnly,
+        routes: [pageB]
+      })
+
+      expect(error).toBeUndefined()
+    })
+
+    it('leaves the page the user moved to when the left route’s transform outruns 10 s', async () => {
+      const error = await errorAfterLeaving({
+        request: { baseUrl: 'https://api.example.com' },
+        routes: [{ path: '/slow', browseConfig: slowOnly }, pageB]
+      })
+
+      expect(error).toBeUndefined()
     })
   })
 })
