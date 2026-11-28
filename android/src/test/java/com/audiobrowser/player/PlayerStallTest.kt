@@ -6,6 +6,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.util.StuckPlayerException
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.liveHlsUri
 import com.audiobrowser.loopbackServerSocket
@@ -165,7 +166,7 @@ class PlayerStallTest {
 
   @Test
   fun `a reconnect after an error is a fresh connect, not a stall`() {
-    val src = playUntilPlaying(retryPolicy = RetryPolicy.Infinite())
+    val src = playUntilPlaying(retryPolicy = endlessRetry)
     // The reconnect fails to load, so it never plays again.
     File(URI(src)).delete()
 

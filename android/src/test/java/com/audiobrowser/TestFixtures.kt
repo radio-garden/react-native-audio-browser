@@ -1,5 +1,6 @@
 package com.audiobrowser
 
+import com.audiobrowser.model.RetryPolicy
 import com.audiobrowser.util.JsPromise
 import com.audiobrowser.util.artworkOf
 import com.margelo.nitro.audiobrowser.ArtworkRendering
@@ -23,12 +24,20 @@ import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.audiobrowser.TrackStyle
 import com.margelo.nitro.audiobrowser.TransformableRequestConfig
 import com.margelo.nitro.core.Promise
+import java.time.Duration
 
 /**
- * Builders for Nitro structs, whose generated constructors take every field, so a new field breaks
- * only this file instead of every test.
+ * Shared test values, and builders for Nitro structs, whose generated constructors take every
+ * field, so a new field breaks only this file instead of every test.
  */
 object TestFixtures {
+
+  /**
+   * Retries with give-up budgets no test reaches. Waits that advance the clock while ExoPlayer's
+   * real threads lag behind it would otherwise pass the default budgets and end a slow machine's
+   * Load.
+   */
+  val endlessRetry = Duration.ofHours(1).toMillis().let { RetryPolicy.Infinite(it, it) }
 
   fun track(
     title: String = "T",

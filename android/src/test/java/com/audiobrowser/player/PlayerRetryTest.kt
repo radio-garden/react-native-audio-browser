@@ -14,6 +14,7 @@ import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
 import com.audiobrowser.liveHlsUri
 import com.audiobrowser.loopbackServerSocket
@@ -245,7 +246,7 @@ class PlayerRetryTest {
 
   /** Pauses with a retry pending and runs past every backoff it would have taken. */
   private fun pauseDuringRetry(vararg next: String, pause: () -> Unit) {
-    play(refusedUrl(), *next, retryPolicy = RetryPolicy.Infinite())
+    play(refusedUrl(), *next, retryPolicy = endlessRetry)
     awaitRetry("a pending retry")
 
     pause()
@@ -402,7 +403,7 @@ class PlayerRetryTest {
       }
       server.close()
     }
-    play("http://127.0.0.1:${server.localPort}/stream.wav", retryPolicy = RetryPolicy.Infinite())
+    play("http://127.0.0.1:${server.localPort}/stream.wav", retryPolicy = endlessRetry)
     // A source with no track enabled stops loading, and the load must still run when it fails.
     player.exoPlayer.trackSelectionParameters =
       player.exoPlayer.trackSelectionParameters
@@ -467,11 +468,7 @@ class PlayerRetryTest {
   @Test
   fun `the wake mode's lock is held while the loop keeps the idle engine, and let go on pause`() {
     goOnline(context)
-    play(
-      refusedUrl(),
-      retryPolicy = RetryPolicy.Infinite(),
-      wakeMode = AndroidPlayerWakeMode.NETWORK,
-    )
+    play(refusedUrl(), retryPolicy = endlessRetry, wakeMode = AndroidPlayerWakeMode.NETWORK)
     idleUntil("the loop holding the idle engine") {
       ShadowSystemClock.advanceBy(Duration.ofMillis(100))
       player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
@@ -488,7 +485,7 @@ class PlayerRetryTest {
   fun `a track change on a stopped engine starts no Load until it is prepared`() {
     goOnline(context)
     val wav = folder.silentWavUri(Duration.ofMinutes(1))
-    play(wav, wav, retryPolicy = RetryPolicy.Infinite())
+    play(wav, wav, retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
     player.exoPlayer.stop()
 
@@ -545,7 +542,7 @@ class PlayerRetryTest {
         }
       }
     }
-    play("http://127.0.0.1:${server.localPort}/live", retryPolicy = RetryPolicy.Infinite())
+    play("http://127.0.0.1:${server.localPort}/live", retryPolicy = endlessRetry)
     idleUntil("the loop holding the engine") {
       ShadowSystemClock.advanceBy(Duration.ofMillis(100))
       player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
@@ -581,7 +578,7 @@ class PlayerRetryTest {
       }
     }
     val base = "http://127.0.0.1:${server.localPort}"
-    play("$base/one", "$base/two", retryPolicy = RetryPolicy.Infinite())
+    play("$base/one", "$base/two", retryPolicy = endlessRetry)
     idleUntil("the loop holding the engine") {
       ShadowSystemClock.advanceBy(Duration.ofMillis(100))
       player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
@@ -599,7 +596,7 @@ class PlayerRetryTest {
   @Test
   fun `an engine error that arrives after a stop is not terminal`() {
     goOnline(context)
-    play(refusedUrl(), retryPolicy = RetryPolicy.Infinite())
+    play(refusedUrl(), retryPolicy = endlessRetry)
     awaitRetry("a pending retry")
     player.stop()
     shadowOf(Looper.getMainLooper()).idle()
@@ -613,11 +610,7 @@ class PlayerRetryTest {
   @Test
   fun `an engine error that arrives after a live pause is not terminal`() {
     goOnline(context)
-    play(
-      folder.silentWavUri(Duration.ofMinutes(1)),
-      retryPolicy = RetryPolicy.Infinite(),
-      live = true,
-    )
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry, live = true)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
     player.pause()
     shadowOf(Looper.getMainLooper()).idle()
@@ -648,7 +641,7 @@ class PlayerRetryTest {
         }
       }
     }
-    play("http://127.0.0.1:${server.localPort}/live", retryPolicy = RetryPolicy.Infinite())
+    play("http://127.0.0.1:${server.localPort}/live", retryPolicy = endlessRetry)
     awaitRetry("a pending retry")
     idleUntil("a reconnect in flight") {
       ShadowSystemClock.advanceBy(Duration.ofMillis(100))
@@ -680,7 +673,7 @@ class PlayerRetryTest {
   @Test
   fun `a failure report that arrives after a reconnect is not the new connection's`() {
     goOnline(context)
-    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = RetryPolicy.Infinite())
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
 
     // Posted from the playback thread before the go-live reconnect, run after it.
@@ -695,7 +688,7 @@ class PlayerRetryTest {
   @Test
   fun `a seek over a held connection failure is a new connection for the loop`() {
     goOnline(context)
-    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = RetryPolicy.Infinite())
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
     player.onLoadFailure(IOException("dropped"), inPlace = false)
     shadowOf(Looper.getMainLooper()).idle()
@@ -711,7 +704,7 @@ class PlayerRetryTest {
   @Test
   fun `a failure report that arrives after a seek is not the new connection's`() {
     goOnline(context)
-    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = RetryPolicy.Infinite())
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
 
     // Posted from the playback thread before the seek, run after it.
@@ -727,7 +720,7 @@ class PlayerRetryTest {
   fun `a failure report that arrives after a new queue is not its track's`() {
     goOnline(context)
     val wav = folder.silentWavUri(Duration.ofMinutes(1))
-    play(wav, retryPolicy = RetryPolicy.Infinite())
+    play(wav, retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
 
     // Posted from the playback thread before the new queue, run after it.
@@ -742,7 +735,7 @@ class PlayerRetryTest {
   @Test
   fun `with retry, a stuck engine reconnects and never ends in an error`() {
     goOnline(context)
-    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = RetryPolicy.Infinite())
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
 
     // As media3 leaves a stuck engine: idle, with the error.
@@ -758,7 +751,7 @@ class PlayerRetryTest {
   @Test
   fun `a title after a reconnect inside the retry loop shows`() {
     goOnline(context)
-    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = RetryPolicy.Infinite())
+    play(folder.silentWavUri(Duration.ofMinutes(1)), retryPolicy = endlessRetry)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
     player.exoPlayer.stop()
     player.playerListener.onPlayerError(stuck())
