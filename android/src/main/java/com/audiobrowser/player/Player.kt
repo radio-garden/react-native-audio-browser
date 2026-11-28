@@ -759,6 +759,7 @@ internal constructor(
         unprepared = { restoredUnprepared },
         leadShuffleOrder = ::leadShuffleOrder,
         skipTo = ::skipTo,
+        moveAndLoad = ::moveAndLoad,
         replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
@@ -844,19 +845,26 @@ internal constructor(
     if (removesCurrent && playWhenReady) prepare()
   }
 
-  fun next() = loadAfter { sessionPlayer.seekToNextMediaItem() }
+  fun next() = moveAndLoad { sessionPlayer.seekToNextMediaItem() }
 
-  fun previous() = loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  fun previous() = moveAndLoad { sessionPlayer.seekToPreviousMediaItem() }
 
   /**
-   * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
-   * rebuild carries an ended engine idle, and it stays ended as an ended engine does.
+   * Runs [move], a next or a previous, the app's or a controller's, then loads the item it lands
+   * on: another one, or the same one when an error, a pause that cancelled a retry or a stall left
+   * it idle. A stopped player, an ended queue, a paused restore and a paused live stream, which
+   * reconnects only to play, stay as they are when the move stays on their item.
    */
-  private inline fun loadAfter(move: () -> Unit) {
-    playGeneration++
+  internal fun moveAndLoad(move: () -> Unit) {
     val index = sessionPlayer.currentMediaItemIndex
+    val reload =
+      sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
+        !restoredUnprepared &&
+        !(liveConnectionDropped && liveStreamParked) &&
+        (playbackState == PlaybackState.ERROR || playbackState == PlaybackState.PAUSED)
     move()
-    if (playbackState == PlaybackState.ENDED && sessionPlayer.currentMediaItemIndex == index) return
+    if (sessionPlayer.currentMediaItemIndex == index && !reload) return
+    playGeneration++
     sessionPlayer.prepare()
   }
 
@@ -1528,7 +1536,14 @@ internal constructor(
     if (playbackState !in LIVE_CONNECTION_STATES) return
     if (exoPlayer.playbackState == ExoPlayer.STATE_IDLE) return
     stopRetrying()
+    liveConnectionDropped = true
   }
+
+  /**
+   * Set when a pause drops a live stream's connection, not when it cancels a retry; the engine's
+   * first move out of idle and a move to another item clear it.
+   */
+  internal var liveConnectionDropped = false
 
   /** A live window that seeks at least [PAUSABLE_LIVE_WINDOW_MS] behind its live edge. */
   private val liveItemPausable: Boolean

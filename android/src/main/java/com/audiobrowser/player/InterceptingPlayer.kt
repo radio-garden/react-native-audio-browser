@@ -1,10 +1,12 @@
 package com.audiobrowser.player
 
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.Timeline
+import androidx.media3.session.MediaSession
 import com.audiobrowser.Callbacks
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.util.TrackFactory
@@ -92,6 +94,8 @@ internal class InterceptingPlayer(
   private val leadShuffleOrder: (startIndex: Int, count: Int) -> Unit,
   /** The app's own skip, past the intercepted seeks. */
   private val skipTo: (index: Int, positionMs: Long) -> Unit,
+  /** The app's own next and previous around a move: loads the item it lands on, as they do. */
+  private val moveAndLoad: (move: () -> Unit) -> Unit,
   /** Replaces each track of the queue with the one at its index, in place. */
   private val replaceTracks: (tracks: List<Track>) -> Unit,
   private val playPlayer: () -> Unit,
@@ -164,29 +168,9 @@ internal class InterceptingPlayer(
       playbackState,
     )
 
-  // After a terminal error, a cancelled retry or a rebuild in ENDED the engine is idle, and the
-  // default skips only move the index. An ended queue that stayed put stays ended, as on an ended
-  // engine.
-  private fun loadIdleEngine(fromIndex: Int) {
-    if (super.getPlaybackState() != MediaPlayer.STATE_IDLE) return
-    val view = playbackState
-    if (
-      view == MediaPlayer.STATE_READY ||
-        view == MediaPlayer.STATE_ENDED && currentMediaItemIndex != fromIndex
-    ) {
-      prepare()
-    }
-  }
-
-  private inline fun intercept(
-    handler: (Callbacks) -> Boolean,
-    recover: Boolean = false,
-    fallback: () -> Unit,
-  ) {
+  private inline fun intercept(handler: (Callbacks) -> Boolean, fallback: () -> Unit) {
     if (callbacksProvider()?.let(handler) == true) return
-    val index = currentMediaItemIndex
     fallback()
-    if (recover) loadIdleEngine(index)
   }
 
   override fun play() = intercept({ it.handleRemotePlay() }) { playPlayer() }
@@ -200,16 +184,16 @@ internal class InterceptingPlayer(
   override fun stop() = intercept({ it.handleRemoteStop() }) { stopPlayer() }
 
   override fun seekToNext() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNext() }
+    intercept({ it.handleRemoteNext() }) { moveAndLoad { super.seekToNext() } }
 
   override fun seekToNextMediaItem() =
-    intercept({ it.handleRemoteNext() }, recover = true) { super.seekToNextMediaItem() }
+    intercept({ it.handleRemoteNext() }) { moveAndLoad { super.seekToNextMediaItem() } }
 
   override fun seekToPrevious() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPrevious() }
+    intercept({ it.handleRemotePrevious() }) { moveAndLoad { super.seekToPrevious() } }
 
   override fun seekToPreviousMediaItem() =
-    intercept({ it.handleRemotePrevious() }, recover = true) { super.seekToPreviousMediaItem() }
+    intercept({ it.handleRemotePrevious() }) { moveAndLoad { super.seekToPreviousMediaItem() } }
 
   override fun seekForward() =
     intercept({
@@ -235,15 +219,26 @@ internal class InterceptingPlayer(
     mediaItemIndex != currentMediaItemIndex &&
       !optionsProvider().capabilities.isEnabled(Capability.SKIP_TO_QUEUE_ITEM)
 
+  /**
+   * A controller's pick of the queue item at [mediaItemIndex] is the app's skip, which loads it on
+   * an engine an error or a stop left idle, and leaves the playing live item at its edge playing.
+   * An index past the queue's end, which a controller still showing a longer queue can send, goes
+   * to the engine as [seek], which ignores it where the app's skip throws.
+   */
+  private inline fun pick(mediaItemIndex: Int, positionMs: Long, seek: () -> Unit) {
+    if (mediaItemIndex in 0 until mediaItemCount) skipTo(mediaItemIndex, positionMs) else seek()
+  }
+
   override fun seekToDefaultPosition(mediaItemIndex: Int) {
     if (refusesQueueItem(mediaItemIndex)) return
-    super.seekToDefaultPosition(mediaItemIndex)
+    pick(mediaItemIndex, C.TIME_UNSET) { super.seekToDefaultPosition(mediaItemIndex) }
   }
 
   override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
     if (refusesQueueItem(mediaItemIndex)) return
     intercept({ it.handleRemoteSeek(RemoteSeekEvent(position = positionMs.toDouble() / 1000.0)) }) {
-      super.seekTo(mediaItemIndex, positionMs)
+      if (mediaItemIndex == currentMediaItemIndex) super.seekTo(mediaItemIndex, positionMs)
+      else pick(mediaItemIndex, positionMs) { super.seekTo(mediaItemIndex, positionMs) }
     }
   }
 
@@ -252,10 +247,31 @@ internal class InterceptingPlayer(
       super.seekTo(positionMs)
     }
 
-  // Media3 sets here the queue of a track picked on an external surface and of playback
-  // resumption. A pick in the queue the player holds is a skip, and new metadata on its tracks
-  // replaces theirs in place.
+  override fun setMediaItem(mediaItem: MediaItem) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem)
+  }
+
+  override fun setMediaItems(mediaItems: List<MediaItem>) {
+    if (!AppliedRequest.isIn(mediaItems)) super.setMediaItems(mediaItems)
+  }
+
+  override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem, startPositionMs)
+  }
+
+  override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
+    if (!AppliedRequest.isIn(listOf(mediaItem))) super.setMediaItem(mediaItem, resetPosition)
+  }
+
+  override fun setMediaItems(mediaItems: List<MediaItem>, resetPosition: Boolean) {
+    if (!AppliedRequest.isIn(mediaItems)) super.setMediaItems(mediaItems, resetPosition)
+  }
+
+  // Sets the queue of a controller's play from a list, of playback resumption and of a load a
+  // handler took. A queue the player holds is a skip, and new metadata on its tracks replaces
+  // theirs in place.
   override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+    if (AppliedRequest.isIn(mediaItems)) return
     val tracks = mediaItems.map { it.localConfiguration?.tag as? Track }
     if (!holds(tracks)) {
       super.setMediaItems(mediaItems, startIndex, startPositionMs)
@@ -263,7 +279,12 @@ internal class InterceptingPlayer(
       return
     }
     val held = (0 until mediaItemCount).map { TrackFactory.fromMedia3(getMediaItemAt(it)) }
-    if (tracks != held) replaceTracks(tracks.requireNoNulls())
+    // The held copies follow every favorite restamp; a controller's copy can predate one.
+    val incoming =
+      tracks.requireNoNulls().mapIndexed { index, track ->
+        track.copy(favorited = held[index].favorited)
+      }
+    if (incoming != held) replaceTracks(incoming)
     skipTo(startIndex, startPositionMs)
   }
 
@@ -274,6 +295,18 @@ internal class InterceptingPlayer(
         val held = getMediaItemAt(index).localConfiguration?.tag as? Track
         track != null && held != null && track.loading() == held.loading()
       }
+}
+
+/**
+ * What a session callback hands Media3 for a request it has already applied to the player. Media3
+ * still sets its items, and [InterceptingPlayer] sets nothing for them.
+ */
+internal object AppliedRequest {
+  private val item = MediaItem.Builder().setMediaId("applied").build()
+
+  val result = MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET)
+
+  fun isIn(mediaItems: List<MediaItem>): Boolean = mediaItems.singleOrNull() === item
 }
 
 /**

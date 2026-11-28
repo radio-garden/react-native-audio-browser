@@ -65,6 +65,34 @@ class PlayerRestoreTest {
   private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
   @Test
+  fun `a controller's previous or next that stays on a paused restore's item loads nothing`() =
+    assertPausedRestoreStays {
+      player.forwardingPlayer.seekToPrevious()
+      player.forwardingPlayer.seekToNext()
+    }
+
+  @Test
+  fun `the app's previous or next that stays on a paused restore's item loads nothing`() =
+    assertPausedRestoreStays {
+      player.previous()
+      player.next()
+    }
+
+  private fun assertPausedRestoreStays(moves: () -> Unit) {
+    val track = station("a").copy(live = false)
+    player.restore(session(track, listOf(track), 0), expanded = null)
+    idle()
+    val generation = player.playGeneration
+
+    moves()
+    idle()
+
+    assertEquals(MediaPlayer.STATE_IDLE, engineState)
+    assertTrue(player.restoredUnprepared)
+    assertEquals(generation, player.playGeneration)
+  }
+
+  @Test
   fun `restores the stored queue at its station`() {
     val queue = listOf(station("a"), station("b"), station("c"))
 

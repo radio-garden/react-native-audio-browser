@@ -14,6 +14,7 @@ import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.buildService
 import com.audiobrowser.session
+import com.audiobrowser.settled
 import com.google.common.util.concurrent.ListenableFuture
 import com.margelo.nitro.audiobrowser.NativeRouteEntry
 import com.margelo.nitro.audiobrowser.Track
@@ -121,7 +122,10 @@ class SessionUncachedIdTest {
         C.TIME_UNSET,
       )
 
-  private fun playFromMediaId(mediaId: String) = requestPlay(mediaId).get(5, TimeUnit.SECONDS)
+  private fun playFromMediaId(mediaId: String) = requestPlay(mediaId).settled()
+
+  /** The item the player is at, which a car's play sets. */
+  private fun playing(): MediaItem = player.sessionPlayer.currentMediaItem!!
 
   private fun getItem(mediaId: String): LibraryResult<MediaItem> =
     player
@@ -157,7 +161,8 @@ class SessionUncachedIdTest {
   fun `an id never browsed plays the track the consumer finds for it`() {
     browserWith { id -> station(id) }
 
-    val item = playFromMediaId("U1eRRwaa").mediaItems.single()
+    playFromMediaId("U1eRRwaa")
+    val item = playing()
 
     assertEquals(listOf("U1eRRwaa"), asked)
     assertEquals("Station", item.mediaMetadata.title.toString())
@@ -168,7 +173,9 @@ class SessionUncachedIdTest {
   fun `a found track plays under the id the controller sent`() {
     browserWith { TestFixtures.track(title = "Station", id = "other", src = "https://s/a.mp3") }
 
-    assertEquals("U1eRRwaa", playFromMediaId("U1eRRwaa").mediaItems.single().mediaId)
+    playFromMediaId("U1eRRwaa")
+
+    assertEquals("U1eRRwaa", playing().mediaId)
   }
 
   @Test
@@ -252,10 +259,9 @@ class SessionUncachedIdTest {
     assertFalse(request.isDone)
     player.notifyBrowserConfigurationReady()
 
-    assertEquals(
-      "Station",
-      request.get(5, TimeUnit.SECONDS).mediaItems.single().mediaMetadata.title.toString(),
-    )
+    request.settled()
+
+    assertEquals("Station", playing().mediaMetadata.title.toString())
   }
 
   @Test
@@ -269,7 +275,8 @@ class SessionUncachedIdTest {
     answer.complete(station("U1eRRwaa"))
 
     assertEquals(LibraryResult.RESULT_SUCCESS, lookup.get(5, TimeUnit.SECONDS).resultCode)
-    assertEquals("U1eRRwaa", play.get(5, TimeUnit.SECONDS).mediaItems.single().mediaId)
+    play.settled()
+    assertEquals("U1eRRwaa", playing().mediaId)
     assertEquals(listOf("U1eRRwaa"), asked)
   }
 
@@ -327,7 +334,8 @@ class SessionUncachedIdTest {
           C.TIME_UNSET,
         )
 
-    assertEquals("B", newer.get(5, TimeUnit.SECONDS).mediaItems.single().mediaId)
+    newer.settled()
+    assertEquals("B", playing().mediaId)
     answer.complete(station("U1eRRwaa"))
     assertThrows(CancellationException::class.java) { earlier.get(5, TimeUnit.SECONDS) }
     assertEquals(emptyList<Int>(), errorsSentToTheCar(waitMs = 200))
@@ -344,7 +352,7 @@ class SessionUncachedIdTest {
     shadowOf(Looper.getMainLooper()).idle()
     answer.complete(station("U1eRRwaa"))
 
-    assertThrows(CancellationException::class.java) { carPlay.get(5, TimeUnit.SECONDS) }
+    assertThrows(CancellationException::class.java) { carPlay.settled() }
     assertEquals(emptyList<Int>(), errorsSentToTheCar(waitMs = 200))
   }
 
@@ -359,7 +367,7 @@ class SessionUncachedIdTest {
     shadowOf(Looper.getMainLooper()).idle()
     answer.complete(station("U1eRRwaa"))
 
-    assertThrows(CancellationException::class.java) { carPlay.get(5, TimeUnit.SECONDS) }
+    assertThrows(CancellationException::class.java) { carPlay.settled() }
   }
 
   @Test
@@ -415,7 +423,9 @@ class SessionUncachedIdTest {
     shadowOf(Looper.getMainLooper()).idle()
     answer.complete(station("U1eRRwaa"))
 
-    assertEquals("U1eRRwaa", carPlay.get(5, TimeUnit.SECONDS).mediaItems.single().mediaId)
+    carPlay.settled()
+
+    assertEquals("U1eRRwaa", playing().mediaId)
   }
 
   private fun waitUntil(condition: () -> Boolean) {

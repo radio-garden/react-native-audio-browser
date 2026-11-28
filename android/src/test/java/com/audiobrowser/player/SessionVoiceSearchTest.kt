@@ -17,6 +17,7 @@ import com.audiobrowser.buildService
 import com.audiobrowser.goOnline
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.session
+import com.audiobrowser.settled
 import com.audiobrowser.util.JsPromise
 import com.google.common.util.concurrent.ListenableFuture
 import com.margelo.nitro.audiobrowser.FailedRequestKind
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -159,7 +161,7 @@ class SessionVoiceSearchTest {
   }
 
   private fun playFromSearch(query: String, extras: Bundle? = null) =
-    requestFromSearch(query, extras).get(5, TimeUnit.SECONDS)
+    requestFromSearch(query, extras).settled()
 
   /** Runs what a failed request posts to main, which a report does from the failing thread. */
   private fun idleAfterReports() {
@@ -195,11 +197,21 @@ class SessionVoiceSearchTest {
       TestFixtures.track(title = "b", src = "https://s/b.mp3"),
     )
 
-    val result = playFromSearch("jazz")
+    playFromSearch("jazz")
 
-    assertEquals(listOf("a", "b"), result.mediaItems.map { it.mediaMetadata.title.toString() })
-    assertEquals(0, result.startIndex)
+    assertEquals(listOf("a", "b"), player.tracks.map { it.title })
+    assertEquals(0, player.currentIndex)
     assertEquals(listOf("jazz"), searches.map { it.query })
+  }
+
+  @Test
+  fun `a search's queue comes from no list, whatever list the queue came from before`() {
+    browserWhoseSearchAnswers(TestFixtures.track(title = "a", src = "https://s/a.mp3"))
+    player.setQueue(arrayOf(TestFixtures.track(title = "b")), sourcePath = "/list")
+
+    playFromSearch("jazz")
+
+    assertNull(player.queueSourcePath)
   }
 
   @Test
