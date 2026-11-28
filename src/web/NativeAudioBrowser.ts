@@ -43,12 +43,7 @@ import type {
   AudioBrowser as AudioBrowserSpec,
   Output
 } from '../specs/audio-browser.nitro'
-import type {
-  ResolvedTrack,
-  Track,
-  TrackLoadEvent,
-  TransformableRequestConfig
-} from '../types'
+import type { ResolvedTrack, Track, TrackLoadEvent } from '../types'
 import type { NativeBrowserConfiguration } from '../types/browser-native'
 import { getTrackIdentity } from '../utils/getTrackIdentity'
 import {
@@ -675,21 +670,8 @@ export class NativeAudioBrowser
     src: string,
     track: Track
   ): Promise<ResolvedMediaRequest> {
-    // The *resolved* request layer, not `configuration.request`: a
-    // resolver-only config would otherwise reach media with no baseUrl and no
-    // headers. Browse, search and browse artwork all read it this way too.
-    //
-    // Caught, because unlike those three this one cannot fail the load: a
-    // resolver hiccup — a token refresh timing out — would otherwise take down
-    // a track whose `src` is already absolute and public and needed no layer at
-    // all. Android degrades the same way, resolving the media config without
-    // the request layer.
-    let request: TransformableRequestConfig | undefined
-    try {
-      request = await this.browserManager.resolvedRequestConfig()
-    } catch (e) {
-      console.error('Failed to resolve the request layer for media', e)
-    }
+    const request =
+      await this.browserManager.resolvedRequestConfigOrNone('media')
     const { media } = this.browserManager.configuration
     return RequestConfigBuilder.resolveMediaRequest(src, request, media, track)
   }

@@ -177,6 +177,44 @@ describe('a JS callback that fails', () => {
     })
   })
 
+  it('keeps a static page and its artwork config when the request resolver rejects', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errors = new NavigationErrorManager()
+    const manager = new BrowserManager(
+      { executeRequest: vi.fn() } as unknown as HttpClient,
+      new FavoriteManager(),
+      errors
+    )
+    manager.configuration = {
+      requestResolver: () => Promise.reject(new Error('signed out')),
+      artwork: { baseUrl: 'https://img.example.com' },
+      routes: [
+        {
+          path: '/b',
+          browseStatic: {
+            path: '/b',
+            title: 'B',
+            children: [
+              {
+                title: 'T',
+                src: 'https://cdn.example.com/a.mp3',
+                artwork: '/a.png'
+              }
+            ]
+          }
+        }
+      ]
+    }
+
+    await manager.navigatePath('/b')
+
+    expect(errors.getNavigationError()).toBeUndefined()
+    expect(
+      manager.content?.sections?.[0]?.children[0]?.artworkSource?.uri
+    ).toBe('https://img.example.com/a.png')
+    vi.restoreAllMocks()
+  })
+
   describe('that never settles', () => {
     afterEach(() => {
       vi.useRealTimers()

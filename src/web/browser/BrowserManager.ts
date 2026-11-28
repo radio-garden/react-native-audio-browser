@@ -562,8 +562,24 @@ export class BrowserManager {
   }
 
   /**
+   * {@link resolvedRequestConfig} for media and artwork, where a failing
+   * resolver costs only its own layer: `undefined` once it rejects. Mirrors
+   * Android's `resolvedRequestConfigOrNull`.
+   */
+  async resolvedRequestConfigOrNone(
+    what: string
+  ): Promise<TransformableRequestConfig | undefined> {
+    try {
+      return await this.resolvedRequestConfig()
+    } catch (e) {
+      console.error(`Failed to resolve the request layer for ${what}`, e)
+      return undefined
+    }
+  }
+
+  /**
    * `track`'s artwork through the resolved request layer and `artworkConfig`,
-   * else the `artwork` config. Rejects when the request layer's resolver does.
+   * else the `artwork` config.
    */
   async resolveArtworkSource(
     track: Track,
@@ -573,7 +589,7 @@ export class BrowserManager {
   ): Promise<ImageSource | undefined> {
     return RequestConfigBuilder.resolveArtworkSourceAsync(
       track,
-      await this.resolvedRequestConfig(),
+      await this.resolvedRequestConfigOrNone('artwork'),
       artworkConfig,
       imageContext
     )
