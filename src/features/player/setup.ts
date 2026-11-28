@@ -644,8 +644,13 @@ export type SetupPlayerOptions = Pick<
    * Restores the last session at setup, paused, when the queue is empty: the persisted track
    * current in the queue a tap on its contextual path queues now, else in the queue it was
    * persisted with. A track gone from that page goes in at the top of its section. Nothing is
-   * loaded until a play: no stream opens, the audio session stays inactive (iOS), and no
-   * notification or foreground service starts (Android). When there is a session to restore,
+   * loaded until a play: no stream opens, no notification or foreground service starts (Android),
+   * and the audio session stays inactive (iOS) unless a car connects. Until a play or a stop, a
+   * connected car's now-playing card offers the restored track, still unloaded: Android shows the
+   * session a paused, ready player; iOS activates the session, when no other app plays audio, for
+   * a fraction of a second of silence, once per restore unless the activation is cut short. On
+   * iOS a car is its audio output or the CarPlay scene; `isCarConnected()` stays the scene alone.
+   * When there is a session to restore,
    * setup starts paused: it overrides `playWhenReady` and a `setPlayWhenReady(true)` called
    * before setup. A play or pause sent after setup is the one the restored queue keeps, so a
    * remote play on a cold start resumes it. A queue set since setup, or a
