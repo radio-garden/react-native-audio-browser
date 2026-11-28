@@ -118,6 +118,41 @@ Untested on: web
     expect(findings([doc], none())).toContain('spec-leaf has no test on web')
   })
 
+  it('holds each bug to its own pin, two on one platform and one under a parent', () => {
+    const doc = canon(`#### @spec parent
+
+> P.
+
+##### @bug drifts-on-web
+
+> D.
+
+##### @spec leaf
+
+> L.
+
+###### @bug stalls-on-web
+
+> S.
+
+###### @bug loops-on-web
+
+> O.
+`)
+    const cites = { ...all('spec-leaf'), web: new Set(['bug-stalls-on-web']) }
+    expect(findings([doc], cites)).toEqual([
+      'bug-drifts-on-web has no expected failure on web to pin it',
+      'bug-loops-on-web has no expected failure on web to pin it'
+    ])
+  })
+
+  it('reads no line inside a code fence', () => {
+    const doc = canon('#### @spec leaf\n\n> L.\n\n```\nUntested on: web\n```\n')
+    expect(findings([doc], { ...all('spec-leaf'), web: new Set() })).toEqual([
+      'spec-leaf has no test on web'
+    ])
+  })
+
   it('refuses an exception, which the platform check does not support yet', () => {
     const doc = canon(
       '#### @spec leaf\n\n> L.\n\n##### @exception no-focus-on-web\n\n> E.\n'

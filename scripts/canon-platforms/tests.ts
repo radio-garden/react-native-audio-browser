@@ -23,6 +23,8 @@ export interface TableCase {
   canon?: string | string[]
 }
 
+type Language = 'kotlin' | 'swift' | 'ts'
+
 const CITE = /@canon\s+([\w-]+)/g
 const TABLE = /@canon-cases\s+(\S+)/
 const TAG = /@canon(?:-cases)?\b/g
@@ -30,36 +32,66 @@ const TAG = /@canon(?:-cases)?\b/g
 /** An attribute's arguments, nested up to three parentheses deep. */
 const ARGS = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`
 
-/** `@Test` among other annotations named by `name`, then the declaration `declaration` matches. */
-const around = (name: string, declaration: string) =>
-  String.raw`((?:@${name}(?:${ARGS})?\s*)*?@Test\b(?:${ARGS})?\s*(?:@${name}(?:${ARGS})?\s*)*)${declaration}`
-
 const citesIn = (doc: string) => [...doc.matchAll(CITE)].map((m) => m[1]!)
 const tagsIn = (text: string) => [...text.matchAll(TAG)].length
 
-const KOTLIN_TEST = new RegExp(
-  String.raw`\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*${around('[\\w.]+', String.raw`(?:(?:internal|private|public|suspend)\s+)*fun\s+(\x60[^\x60]+\x60|\w+)`)}`,
-  'g'
-)
-const KOTLIN_TYPE = /^([ \t]*)(?:[\w ]+ )?(?:class|object)\s+(\w+)/gm
-const KOTLIN_SUITE = new RegExp(
-  String.raw`((?:@[\w.]+(?:${ARGS})?\s*)+)(?:[\w ]+ )?(?:class|object)\s+(\w+)`,
-  'g'
-)
+/** Attributes named by `name` on lines of their own, then on the declaration's own line. */
+const attributes = (name: string) =>
+  String.raw`(?<attrs>(?:[ \t]*@${name}(?:${ARGS})?[ \t]*\n)*)^[ \t]*(?<inline>(?:@${name}(?:${ARGS})?[ \t]+)*)`
 
-const SWIFT_TEST = new RegExp(
-  String.raw`((?:^[ \t]*\/\/\/.*\n)+)\s*${around('\\w+', String.raw`(?:(?:private|fileprivate|internal|public|static|nonisolated|mutating)\s+)*func\s+(\w+)`)}`,
-  'gm'
-)
-const SWIFT_TYPE =
-  /^([ \t]*)(?:[\w ]+ )?(?:struct|class|enum|extension)\s+(\w+)/gm
-const SWIFT_SUITE = new RegExp(
-  String.raw`((?:@\w+(?:${ARGS})?\s*)+)(?:[\w ]+ )?(?:struct|class|enum|extension)\s+(\w+)`,
+/**
+ * A doc comment `doc` with any attributes above it, then `@Test` among other
+ * attributes, then the declaration `declaration` matches, naming the test.
+ */
+const testPattern = (name: string, doc: string, declaration: string) =>
+  new RegExp(
+    String.raw`(?<before>(?:[ \t]*@${name}(?:${ARGS})?\s*)*)${doc}\s*(?<attrs>(?:@${name}(?:${ARGS})?\s*)*?@Test\b(?:${ARGS})?\s*(?:@${name}(?:${ARGS})?\s*)*)${declaration}`,
+    'gm'
+  )
+
+interface Grammar {
+  language: Language
+  test: RegExp
+  /** A type declaration: its attributes, then its name. */
+  type: RegExp
+  fails: RegExp
+  skip: RegExp
+}
+
+const KOTLIN: Grammar = {
+  language: 'kotlin',
+  test: testPattern(
+    '[\\w.]+',
+    String.raw`\/\*\*(?<doc>(?:(?!\*\/)[\s\S])*)\*\/`,
+    String.raw`(?:(?:internal|private|public|suspend)\s+)*fun\s+(?<name>\x60[^\x60]+\x60|\w+)`
+  ),
+  type: new RegExp(
+    String.raw`${attributes('[\\w.]+')}(?:\w+[ \t]+)*(?:class|object)[ \t]+(?<name>\w+)`,
+    'gm'
+  ),
+  fails: /\bknownBug\s*\{/,
+  skip: /@Ignore\b/
+}
+
+const SWIFT: Grammar = {
+  language: 'swift',
+  test: testPattern(
+    '\\w+',
+    String.raw`(?<doc>(?:^[ \t]*\/\/\/.*\n)+)`,
+    String.raw`(?:(?:private|fileprivate|internal|public|static|nonisolated|mutating)\s+)*func\s+(?<name>\w+)`
+  ),
+  type: new RegExp(
+    String.raw`${attributes('\\w+')}(?:\w+[ \t]+)*(?:struct|class|enum|extension|actor)[ \t]+(?!func\b|var\b|let\b)(?<name>\w+)`,
+    'gm'
+  ),
+  fails: /\bwithKnownIssue\b(?!\s*\([^)]*\bisIntermittent:\s*true)/,
+  skip: /\.(?:disabled|enabled)\b/
+}
+
+const WEB_SKIPPED_SUITE = new RegExp(
+  String.raw`\b(?:xdescribe|describe(?:\.\w+)*\.(?:skip|skipIf|runIf|todo))(?:${ARGS})?\(\s*(['"\x60])(?:\\.|(?!\1)[^\\])*\1`,
   'g'
 )
-
-const WEB_SKIPPED_SUITE =
-  /\b(?:xdescribe|describe(?:\.\w+)*\.(?:skip|skipIf|runIf|todo))\b/g
 
 const WEB_TEST = new RegExp(
   String.raw`\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*(x?(?:it|test))((?:\.\w+)*)(?:${ARGS})?\(\s*(['"\x60])((?:\\.|(?!\4)[^\\])*)\4`,
@@ -76,33 +108,21 @@ export function kotlinTests(
   file: string,
   readTable: (path: string) => TableCase[]
 ): TestFile {
-  return nativeTests(source, file, readTable, {
-    test: KOTLIN_TEST,
-    types: KOTLIN_TYPE,
-    suites: KOTLIN_SUITE,
-    fails: /\bknownBug\s*\{/,
-    skip: /@Ignore\b/
-  })
+  return nativeTests(source, file, readTable, KOTLIN)
 }
 
 /**
  * The tests of one Swift file whose `///` doc comment carries `@canon` or
- * `@canon-cases`. A test whose body calls `withKnownIssue` is an expected
- * failure, and one whose `@Test` or `@Suite` takes `.disabled` or `.enabled`
- * is skipped.
+ * `@canon-cases`. A test whose body calls `withKnownIssue`, other than as
+ * intermittent, is an expected failure, and one whose `@Test` or a `@Suite`
+ * around it takes `.disabled` or `.enabled` is skipped.
  */
 export function swiftTests(
   source: string,
   file: string,
   readTable: (path: string) => TableCase[]
 ): TestFile {
-  return nativeTests(source, file, readTable, {
-    test: SWIFT_TEST,
-    types: SWIFT_TYPE,
-    suites: SWIFT_SUITE,
-    fails: /\bwithKnownIssue\b/,
-    skip: /\.(?:disabled|enabled)\b/
-  })
+  return nativeTests(source, file, readTable, SWIFT)
 }
 
 /**
@@ -113,7 +133,7 @@ export function swiftTests(
 export function webTests(source: string, file: string): TestFile {
   const matches = [...source.matchAll(WEB_TEST)]
   const off = [...source.matchAll(WEB_SKIPPED_SUITE)].flatMap((m) => {
-    const body = bodyAfter(source, m.index + m[0].length)
+    const body = bodyAfter(source, m.index + m[0].length, 'ts')
     return body ? [body] : []
   })
   const tests: Test[] = []
@@ -136,13 +156,11 @@ export function webTests(source: string, file: string): TestFile {
   return { tests, skipped, stray: tagsIn(source) - claimed }
 }
 
-interface Grammar {
-  test: RegExp
-  types: RegExp
-  /** A type's attributes, then its name. */
-  suites: RegExp
-  fails: RegExp
-  skip: RegExp
+interface Type {
+  name: string
+  start: number
+  end: number
+  skipped: boolean
 }
 
 function nativeTests(
@@ -151,27 +169,32 @@ function nativeTests(
   readTable: (path: string) => TableCase[],
   grammar: Grammar
 ): TestFile {
+  const types: Type[] = [...source.matchAll(grammar.type)].flatMap((m) => {
+    const body = bodyAfter(source, m.index + m[0].length, grammar.language)
+    const { attrs = '', inline = '', name = '' } = m.groups!
+    return body
+      ? [{ name, ...body, skipped: grammar.skip.test(attrs + inline) }]
+      : []
+  })
   const matches = [...source.matchAll(grammar.test)]
-  const off = new Set(
-    [...source.matchAll(grammar.suites)]
-      .filter((m) => grammar.skip.test(m[1]!))
-      .map((m) => m[2]!)
-  )
   const tests: Test[] = []
   const skipped: string[] = []
   for (const match of matches) {
-    const [, doc = '', attributes = '', declared = ''] = match
-    const name = declared.replace(/^`|`$/g, '')
-    const at = match.index + match[0].lastIndexOf(declared)
-    const owner = ownerAt(source, at, grammar.types, file)
-    const title = `${owner} › ${name}`
+    const { before = '', doc = '', attrs = '', name = '' } = match.groups!
+    const at = match.index + match[0].length
+    const around = types.filter((t) => t.start < at && at < t.end)
+    const owner = around.reduce<Type | undefined>(
+      (inner, t) => (!inner || t.start > inner.start ? t : inner),
+      undefined
+    )
+    const title = `${owner?.name ?? file} › ${name.replace(/^`|`$/g, '')}`
     const table = TABLE.exec(doc)?.[1]
     if (citesIn(doc).length === 0 && !table) continue
-    if (grammar.skip.test(attributes) || off.has(owner)) {
+    if (grammar.skip.test(before + attrs) || around.some((t) => t.skipped)) {
       skipped.push(title)
       continue
     }
-    const body = bodyAfter(source, match.index + match[0].length)
+    const body = bodyAfter(source, at, grammar.language)
     const fails = grammar.fails.test(body?.code ?? '')
     if (citesIn(doc).length)
       tests.push({ title, at: file, cites: citesIn(doc), fails })
@@ -185,24 +208,8 @@ function nativeTests(
       })
     }
   }
-  const claimed = matches.reduce((n, m) => n + tagsIn(m[1]!), 0)
+  const claimed = matches.reduce((n, m) => n + tagsIn(m.groups!.doc!), 0)
   return { tests, skipped, stray: tagsIn(source) - claimed }
-}
-
-/** The type that holds the declaration at `offset`: the nearest one above it, indented less. */
-function ownerAt(
-  source: string,
-  offset: number,
-  types: RegExp,
-  file: string
-): string {
-  const lineStart = source.lastIndexOf('\n', offset) + 1
-  const indent = /^[ \t]*/.exec(source.slice(lineStart))![0].length
-  let owner = file
-  for (const m of source.slice(0, lineStart).matchAll(types)) {
-    if (m[1]!.length < indent) owner = m[2]!
-  }
-  return owner
 }
 
 interface Body {
@@ -214,29 +221,29 @@ interface Body {
 
 /**
  * The body of the declaration that starts at `from`: from its first `{` to the
- * brace that closes it, past strings and comments. None when another
+ * brace that closes it, past literals and comments. None when another
  * declaration starts before that `{`, as after an expression body.
  */
-function bodyAfter(source: string, from: number): Body | undefined {
+function bodyAfter(
+  source: string,
+  from: number,
+  language: Language
+): Body | undefined {
   const open = source.indexOf('{', from)
   if (
     open === -1 ||
-    /\/\*\*|\/\/\/|@\w|\bfunc?\b/.test(source.slice(from, open))
+    /\/\*\*|\/\/\/|@\w|\b(?:func?|class|object|struct|enum|extension|actor)\b/.test(
+      source.slice(from, open)
+    )
   )
     return undefined
   let depth = 0
   let code = ''
   for (let i = open; i < source.length; i++) {
-    const c = source[i]!
-    if (c === '"' || c === "'") {
-      const triple = source.startsWith(c.repeat(3), i)
-      const quote = triple ? c.repeat(3) : c
-      const start = i
-      i += quote.length
-      while (i < source.length && !source.startsWith(quote, i))
-        i += source[i] === '\\' ? 2 : 1
-      i += quote.length - 1
-      code += source.slice(start, i + 1)
+    const end = literalEnd(source, i, language)
+    if (end !== -1) {
+      code += source.slice(i, end + 1)
+      i = end
       continue
     }
     if (source.startsWith('//', i)) {
@@ -250,12 +257,88 @@ function bodyAfter(source: string, from: number): Body | undefined {
       if (i === 0) break
       continue
     }
+    const c = source[i]!
     code += c
     if (c === '{') depth++
     else if (c === '}' && --depth === 0)
       return { start: open, end: i + 1, code }
   }
   return { start: open, end: source.length, code }
+}
+
+/**
+ * Where the literal that starts at `i` ends, its last character: a string,
+ * raw or with templates, a character, or a Kotlin backtick name. -1 when
+ * none starts there.
+ */
+function literalEnd(source: string, i: number, language: Language): number {
+  const c = source[i]
+  if (c === '`' && language === 'kotlin') return source.indexOf('`', i + 1)
+  if (c === "'") return quotedEnd(source, i, "'", language, false)
+  const hashes =
+    language === 'swift'
+      ? (/^#*(?=")/.exec(source.slice(i, i + 8))?.[0].length ?? 0)
+      : 0
+  if (source[i + hashes] !== '"' && !(c === '`' && language === 'ts')) return -1
+  const quote = source.startsWith('"""', i + hashes)
+    ? '"""'
+    : source[i + hashes]!
+  const raw = hashes > 0 || (language === 'kotlin' && quote === '"""')
+  return quotedEnd(
+    source,
+    i + hashes,
+    quote + '#'.repeat(hashes),
+    language,
+    raw
+  )
+}
+
+/** The last character of the string whose opening quote is at `start`, and which `close` ends. */
+function quotedEnd(
+  source: string,
+  start: number,
+  close: string,
+  language: Language,
+  raw: boolean
+): number {
+  const hashes = close.length - close.replace(/#+$/, '').length
+  const escape = '\\' + '#'.repeat(hashes)
+  let k = start + close.length - hashes
+  while (k < source.length) {
+    if (source.startsWith(close, k)) return k + close.length - 1
+    if (language === 'swift' && source.startsWith(escape + '(', k))
+      k = nestedEnd(source, k + escape.length + 1, '(', ')', language)
+    else if (
+      language !== 'swift' &&
+      close !== "'" &&
+      source.startsWith('${', k)
+    )
+      k = nestedEnd(source, k + 2, '{', '}', language)
+    else if (!raw && source[k] === '\\') k += 2
+    else k++
+  }
+  return source.length - 1
+}
+
+/** Just past the `close` that ends the code of a template, which starts at `k`. */
+function nestedEnd(
+  source: string,
+  k: number,
+  open: string,
+  close: string,
+  language: Language
+): number {
+  let depth = 1
+  while (k < source.length) {
+    const end = literalEnd(source, k, language)
+    if (end !== -1) k = end + 1
+    else if (source[k] === open) {
+      depth++
+      k++
+    } else if (source[k] === close && --depth === 0) return k + 1
+    else k++
+  }
+  return k
 }
 
 const quote = (text: string) =>

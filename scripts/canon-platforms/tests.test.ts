@@ -301,6 +301,118 @@ describe('on', () => {
   })
 })
 
+describe('suites by nesting', () => {
+  it('refuses the tags of a test in a type nested in a disabled suite, under the inner type', () => {
+    const source = `@Suite(.disabled())
+struct Outer {
+  struct Inner {
+    /// @canon spec-a
+    @Test func deep() {}
+  }
+}
+
+struct Inner {
+  /// @canon spec-b
+  @Test func runs() {}
+}`
+    const file = swiftTests(source, 'T.swift', noTable)
+    expect(file.tests.map((t) => t.title)).toEqual(['Inner › runs'])
+    expect(file.skipped).toEqual(['Inner › deep'])
+  })
+
+  it('names the type a test sits in after a nested type closes', () => {
+    const source = `class Outer {
+  class Helper {
+    fun help() {}
+  }
+
+  /** @canon spec-a */
+  @Test
+  fun after() {}
+}`
+    expect(kotlinTests(source, 'T.kt', noTable).tests[0]?.title).toBe(
+      'Outer › after'
+    )
+  })
+
+  it('refuses a tag on a Kotlin test with @Ignore above its KDoc', () => {
+    const source = `class T {
+  @Ignore
+  /** @canon spec-a */
+  @Test
+  fun off() {}
+}`
+    const file = kotlinTests(source, 'T.kt', noTable)
+    expect(file.tests).toEqual([])
+    expect(file.skipped).toEqual(['T › off'])
+  })
+})
+
+describe('expected failures', () => {
+  it('takes no intermittent known issue as a pin', () => {
+    const source = `struct T {
+  /// @canon bug-x-on-ios
+  @Test func flaky() async { withKnownIssue(isIntermittent: true) { #expect(false) } }
+}`
+    expect(swiftTests(source, 'T.swift', noTable).tests[0]?.fails).toBe(false)
+  })
+
+  it.each([
+    ['a Swift raw string', 'let s = #"say "}" now"#'],
+    ['a "{" inside Swift interpolation', 'let s = "\\(flag ? "{" : "")"']
+  ])('reads the body to its end, past %s', (_, line) => {
+    const test = (after: string) => `struct T {
+  /// @canon bug-x-on-ios
+  @Test func pinned() {
+    ${line}
+    ${after}
+  }
+
+  func helper() { withKnownIssue { #expect(false) } }
+}`
+    const fails = (after: string) =>
+      swiftTests(test(after), 'T.swift', noTable).tests[0]?.fails
+    expect([
+      fails('withKnownIssue { #expect(false) }'),
+      fails('#expect(true)')
+    ]).toEqual([true, false])
+  })
+
+  it.each([
+    ['a Kotlin raw string ending in a backslash', 'val s = """a\\"""'],
+    ['a backtick name with an apostrophe', "val f = ::`it's here`"],
+    ['a "{" inside a string template', 'val s = "${if (flag) "{" else ""}"']
+  ])('reads the body to its end, past %s', (_, line) => {
+    const test = (after: string) => `class T {
+  /** @canon bug-x-on-android */
+  @Test
+  fun pinned() {
+    ${line}
+    ${after}
+  }
+
+  private fun helper() { knownBug { check(false) } }
+}`
+    const fails = (after: string) =>
+      kotlinTests(test(after), 'T.kt', noTable).tests[0]?.fails
+    expect([fails('knownBug { check(false) }'), fails('check(true)')]).toEqual([
+      true,
+      false
+    ])
+  })
+
+  it.each([['{x}'], ['@home']])(
+    "reads a skipped describe whose title holds '%s'",
+    (c) => {
+      const source = `describe.skip('off ${c} here', () => {
+  /** @canon spec-a */
+  it('inside', () => {})
+})`
+      expect(webTests(source, 'a.test.ts').skipped).toEqual(['inside'])
+    }
+  )
+})
+
 describe('mirror', () => {
   it('imports no runner when there is no test to call it', () => {
     expect(mirror('android', [])).toBe(

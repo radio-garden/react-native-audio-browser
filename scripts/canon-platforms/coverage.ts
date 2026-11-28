@@ -6,8 +6,8 @@ export type Citations = Record<Platform, Set<string>>
 /**
  * Where a leaf spec stands on one platform:
  * - `tested`: a test there cites the spec;
- * - `pinned`: the spec holds a bug named for the platform, and a test there cites the bug;
- * - `unpinned`: the spec holds such a bug, and no test there cites it;
+ * - `pinned`: the spec holds bugs named for the platform, and a test there cites each;
+ * - `unpinned`: the spec holds such bugs, and a test there cites none or only some;
  * - `not-owed`: a `Platforms:` line, on the spec or above it, leaves the platform out;
  * - `untested`: its `Untested on:` line names the platform, and no test there cites it;
  * - `stale`: its `Untested on:` line names the platform, and a test there cites it;
@@ -28,49 +28,22 @@ const listLine = (own: string, label: string) =>
     .split(/[,\s]+/)
     .filter(Boolean)
 
-const MESSAGES: Partial<
-  Record<Standing, (spec: string, platform: Platform, bug?: string) => string>
-> = {
-  owed: (spec, platform) => `${spec} has no test on ${platform}`,
-  unpinned: (_, platform, bug) =>
-    `${bug} has no expected failure on ${platform} to pin it`,
-  stale: (spec, platform) =>
-    `${spec} has a test on ${platform}, which its "Untested on:" line names`
-}
-
 /** Each leaf spec of the documents, and where it stands on each platform. */
 export function coverage(
   documents: string[],
   citations: Citations
 ): Map<string, Record<Platform, Standing>> {
-  return new Map(
-    [...judge(documents, citations).leaves].map(([id, leaf]) => [
-      id,
-      leaf.standing
-    ])
-  )
+  return judge(documents, citations).leaves
 }
 
 /**
- * What the platform check reports: each platform a leaf is owed a test or a
- * pin on, each stale `Untested on:` line, each name on a line that is no
- * platform, and each exception, which the check does not support yet.
+ * What the platform check reports: each platform a leaf is owed a test on,
+ * each bug with no expected failure on its platform, each stale
+ * `Untested on:` line, each name that is no platform, and each exception,
+ * which the check does not support yet.
  */
 export function findings(documents: string[], citations: Citations): string[] {
-  const { leaves, problems } = judge(documents, citations)
-  const out = [...problems]
-  for (const [id, leaf] of leaves) {
-    for (const platform of PLATFORMS) {
-      const message = MESSAGES[leaf.standing[platform]]
-      if (message) out.push(message(id, platform, leaf.bugs[platform]))
-    }
-  }
-  return out
-}
-
-interface Leaf {
-  standing: Record<Platform, Standing>
-  bugs: Partial<Record<Platform, string>>
+  return judge(documents, citations).findings
 }
 
 function judge(documents: string[], citations: Citations) {
@@ -81,41 +54,53 @@ function judge(documents: string[], citations: Citations) {
     if (u.parent)
       children.set(u.parent, [...(children.get(u.parent) ?? []), u.id])
   }
-  const problems: string[] = []
+  const kids = (id: string, kind: string) =>
+    (children.get(id) ?? []).filter((c) => byId.get(c)?.kind === kind)
+  const platformOf = (bug: string) =>
+    PLATFORMS.find((p) => bug.endsWith(`-on-${p}`))
   const owed = (id: string): string[] => {
     const own = byId.get(id)
     const line = own && listLine(own.own, 'Platforms')
     if (line) return line
     return own?.parent ? owed(own.parent) : [...PLATFORMS]
   }
-  const leaves = new Map<string, Leaf>()
+  const findings: string[] = []
+  const leaves = new Map<string, Record<Platform, Standing>>()
   for (const unit of units) {
     if (unit.kind === 'exception') {
-      problems.push(
+      findings.push(
         `${unit.id} is an exception, which scripts/canon-platforms.ts does not support yet`
       )
       continue
     }
-    const nested = children.get(unit.id) ?? []
-    if (unit.kind !== 'spec' || nested.some((c) => c.startsWith('spec-')))
+    if (unit.kind === 'bug') {
+      const platform = platformOf(unit.id)
+      if (!platform)
+        findings.push(
+          `${unit.id} names no platform: end its stem in -on-<platform>`
+        )
+      else if (!citations[platform].has(unit.id))
+        findings.push(
+          `${unit.id} has no expected failure on ${platform} to pin it`
+        )
       continue
+    }
+    if (unit.kind !== 'spec' || kids(unit.id, 'spec').length > 0) continue
     const platforms = owed(unit.id)
     const untested = listLine(unit.own, 'Untested on') ?? []
     for (const name of [...platforms, ...untested]) {
       if (!PLATFORMS.includes(name as Platform))
-        problems.push(`${unit.id} names "${name}", which is no platform`)
+        findings.push(`${unit.id} names "${name}", which is no platform`)
     }
-    const leaf: Leaf = { standing: {} as Record<Platform, Standing>, bugs: {} }
+    const bugs = kids(unit.id, 'bug')
+    const standing = {} as Record<Platform, Standing>
     for (const platform of PLATFORMS) {
       const cited = citations[platform]
-      const bug = nested.find(
-        (n) => n.startsWith('bug-') && n.endsWith(`-on-${platform}`)
-      )
-      if (bug) leaf.bugs[platform] = bug
-      leaf.standing[platform] = !platforms.includes(platform)
+      const broken = bugs.filter((b) => platformOf(b) === platform)
+      standing[platform] = !platforms.includes(platform)
         ? 'not-owed'
-        : bug
-          ? cited.has(bug)
+        : broken.length > 0
+          ? broken.every((b) => cited.has(b))
             ? 'pinned'
             : 'unpinned'
           : untested.includes(platform)
@@ -125,8 +110,14 @@ function judge(documents: string[], citations: Citations) {
             : cited.has(unit.id)
               ? 'tested'
               : 'owed'
+      if (standing[platform] === 'owed')
+        findings.push(`${unit.id} has no test on ${platform}`)
+      if (standing[platform] === 'stale')
+        findings.push(
+          `${unit.id} has a test on ${platform}, which its "Untested on:" line names`
+        )
     }
-    leaves.set(unit.id, leaf)
+    leaves.set(unit.id, standing)
   }
-  return { leaves, problems }
+  return { leaves, findings }
 }
