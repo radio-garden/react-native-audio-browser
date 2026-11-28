@@ -1,10 +1,15 @@
 package com.audiobrowser.browser
 
+import com.audiobrowser.TestFixtures.mediaConfig
+import com.audiobrowser.TestFixtures.track
 import com.audiobrowser.knownBug
+import com.audiobrowser.navigationErrorFor
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
+import com.margelo.nitro.audiobrowser.NavigationErrorType
 import com.margelo.nitro.audiobrowser.TransformableRequestConfig
 import com.margelo.nitro.core.Promise
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -126,9 +131,9 @@ class BrowserManagerLayerResolutionTest {
     assertEquals(BrowserManager.DEFAULT_VIEW_MORE_TITLE, browserManager.viewMoreTitle())
   }
 
-  /** @canon bug-a-silent-layer-resolver-holds-its-request-on-android */
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
   @Test
-  fun `a request whose resolver never answers goes on after the timeout`() =
+  fun `a requestResolver that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
     runTest(timeout = 5.seconds) {
       browserManager.config =
         BrowserConfig(
@@ -136,10 +141,89 @@ class BrowserManagerLayerResolutionTest {
         )
       val request = backgroundScope.async { runCatching { browserManager.resolvedRequestConfig() } }
 
-      advanceTimeBy(FALLBACK_TIMEOUT + 1.seconds)
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
+      runCurrent()
+      assertFalse(request.isCompleted)
+      advanceTimeBy(1.milliseconds)
+      runCurrent()
+      assertTrue(request.isCompleted)
+
+      val error = navigationErrorFor(request.await().exceptionOrNull() as CallbackException)
+      assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+      assertEquals("JS callback outran 10s", error.message)
+    }
+
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  @Test
+  fun `a browseResolver that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      browserManager.config =
+        BrowserConfig(browseResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise })
+      val request = backgroundScope.async { runCatching { browserManager.resolvedBrowseConfig() } }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
+      runCurrent()
+      assertFalse(request.isCompleted)
+      advanceTimeBy(1.milliseconds)
+      runCurrent()
+      assertTrue(request.isCompleted)
+
+      val error = navigationErrorFor(request.await().exceptionOrNull() as CallbackException)
+      assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+      assertEquals("JS callback outran 10s", error.message)
+    }
+
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  @Test
+  fun `resolveMediaUrl falls back to the media layer when requestResolver never answers`() =
+    runTest(timeout = 5.seconds) {
+      browserManager.config =
+        BrowserConfig(
+          request = staticConfig("/ignored").copy(baseUrl = "https://api.example.com"),
+          requestResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise },
+          media = mediaConfig(headers = mapOf("X-Media" to "1")),
+        )
+      val resolved =
+        backgroundScope.async {
+          browserManager.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
+      runCurrent()
+      assertFalse(resolved.isCompleted)
+      advanceTimeBy(1.milliseconds)
       runCurrent()
 
-      knownBug { assertTrue(request.isCompleted) }
+      assertTrue(resolved.isCompleted)
+      assertNull(resolved.await()?.baseUrl)
+      assertEquals("/stream/1", resolved.await()?.path)
+      assertEquals("1", resolved.await()?.headers?.get("X-Media"))
+    }
+
+  /** @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s */
+  @Test
+  fun `a timed-out layer resolver is not kept, so the next request retries`() =
+    runTest(timeout = 5.seconds) {
+      var calls = 0
+      browserManager.config =
+        BrowserConfig(
+          requestResolver = {
+            calls += 1
+            if (calls == 1) {
+              JsPromise<Promise<TransformableRequestConfig>>().promise
+            } else {
+              nested(staticConfig("/recovered"))
+            }
+          }
+        )
+      val first = backgroundScope.async { runCatching { browserManager.resolvedRequestConfig() } }
+
+      advanceTimeBy(FALLBACK_TIMEOUT)
+      runCurrent()
+      assertTrue(first.await().exceptionOrNull() is CallbackException)
+
+      assertEquals("/recovered", browserManager.resolvedRequestConfig()?.path)
+      assertEquals(2, calls)
     }
 
   /** @canon bug-requests-during-a-run-each-start-one-on-android */

@@ -18,6 +18,7 @@ import com.audiobrowser.util.artworkOf
 import com.audiobrowser.util.awaitCancellable
 import com.audiobrowser.util.awaitJsPromise
 import com.audiobrowser.util.awaitNested
+import com.audiobrowser.util.awaitNestedOrTimeout
 import com.audiobrowser.util.awaitOrTimeout
 import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.BrowserSourceCallbackParam
@@ -1203,7 +1204,8 @@ class BrowserManager(
       val resolve = resolver()
       // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
       val resolved =
-        if (resolve == null) staticConfig() else fromCallback { resolve.invoke().awaitNested() }
+        if (resolve == null) staticConfig()
+        else fromCallback { resolve.invoke().awaitNestedOrTimeout() }
       if (current == layerGeneration) cached = current to resolved
       return resolved
     }
