@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import type {
   RequestConfig,
   Track,
@@ -485,5 +485,62 @@ describe('RequestConfigBuilder.resolveArtworkSource', () => {
     )
 
     expect(out?.uri).toBe(data)
+  })
+})
+
+describe('RequestConfigBuilder — an async config callback that never settles', () => {
+  const src = '/stream/1'
+  const track: Track = { src, title: 'One' }
+  const requestLayer: TransformableRequestConfig = {
+    baseUrl: 'https://api.example.com'
+  }
+  const never = () => new Promise<RequestConfig>(() => {})
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('falls back to the request layer when the media transform outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveMediaRequest(src, requestLayer, {
+      transform: never
+    })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toMatchObject({
+      path: 'https://api.example.com/stream/1'
+    })
+  })
+
+  it('falls back to the layered config when media.resolve outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveMediaRequest(
+      src,
+      requestLayer,
+      { resolve: never },
+      track
+    )
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toMatchObject({
+      path: 'https://api.example.com/stream/1'
+    })
+  })
+
+  it('leaves no artwork when the artwork transform outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveArtworkSourceAsync(
+      { ...track, artwork: 'https://img.example.com/1.png' },
+      requestLayer,
+      { transform: never }
+    )
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toBeUndefined()
   })
 })

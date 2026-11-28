@@ -11,6 +11,30 @@ import type {
 import { artworkUrl as resolveArtworkUrl } from '../../utils/artwork'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
 
+const CALLBACK_FALLBACK_TIMEOUT_MS = 10_000
+
+async function settleOrTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `JS callback outran ${CALLBACK_FALLBACK_TIMEOUT_MS / 1000}s`
+              )
+            ),
+          CALLBACK_FALLBACK_TIMEOUT_MS
+        )
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Appends query parameters to a URL, handling existing query strings. A
  * `data:` URL comes back unchanged: what follows its comma is the payload.
@@ -193,7 +217,9 @@ export const RequestConfigBuilder = {
     if (layer.transform || layer.transformSync) {
       try {
         let cfg = base
-        if (layer.transform) cfg = await layer.transform(cfg, params)
+        if (layer.transform) {
+          cfg = await settleOrTimeout(layer.transform(cfg, params))
+        }
         if (layer.transformSync) cfg = layer.transformSync(cfg, params)
         return cfg
       } catch (e) {
@@ -364,7 +390,9 @@ export const RequestConfigBuilder = {
     track: Track
   ): Promise<RequestConfig | undefined> {
     let resolved: RequestConfig | undefined
-    if (config.resolve) resolved = await config.resolve(track)
+    if (config.resolve) {
+      resolved = await settleOrTimeout(config.resolve(track))
+    }
     if (config.resolveSync) {
       const sync = config.resolveSync(track)
       resolved = resolved ? this.mergeConfig(resolved, sync) : sync
@@ -465,10 +493,12 @@ export const RequestConfigBuilder = {
 
       // Step 4: Apply transform — async first, then sync (pipeline)
       if (artworkConfig.transform) {
-        mergedConfig = await artworkConfig.transform({
-          request: mergedConfig,
-          context: imageContext
-        })
+        mergedConfig = await settleOrTimeout(
+          artworkConfig.transform({
+            request: mergedConfig,
+            context: imageContext
+          })
+        )
       }
       if (artworkConfig.transformSync) {
         mergedConfig = artworkConfig.transformSync({
