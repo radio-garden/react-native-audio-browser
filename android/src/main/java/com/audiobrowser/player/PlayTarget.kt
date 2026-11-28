@@ -17,11 +17,8 @@ internal sealed interface PlayTarget {
   /** The item at [index] of the queue the player holds, [tracks]. */
   class Pick(override val tracks: Array<Track>, override val index: Int) : PlayTarget
 
-  /**
-   * A queue of its own, [items] carrying [tracks], from the list at [sourcePath] when it has one.
-   */
+  /** A queue of its own, from the list at [sourcePath] when it has one. */
   class Queue(
-    val items: List<MediaItem>,
     override val tracks: Array<Track>,
     override val index: Int,
     val startPositionMs: Long,
@@ -30,11 +27,11 @@ internal sealed interface PlayTarget {
 }
 
 /**
- * The item of the queue the player holds that a tap at [contextualPath] names, when the tap is
- * within the queue's own source list; null otherwise. Main thread only.
+ * The item of the queue the player holds that a tap at [contextualPath] names, [trackId] being the
+ * track id the path ends in, when the tap is within the queue's own source list; null otherwise.
+ * Main thread only.
  */
-internal fun Player.findPick(contextualPath: String): PlayTarget.Pick? {
-  val trackId = BrowserPathHelper.extractTrackId(contextualPath) ?: return null
+internal fun Player.findPick(contextualPath: String, trackId: String): PlayTarget.Pick? {
   if (BrowserPathHelper.stripTrackId(contextualPath) != queueSourcePath) return null
   val tracks = tracks
   val index = tracks.indexOfTappedTrack(contextualPath, trackId, currentIndex)
@@ -55,8 +52,7 @@ internal suspend fun Player.resolveQueue(
 ): PlayTarget.Queue {
   if (voiceSearch != null) {
     // A failed future leaves current playback untouched.
-    val found = voiceSearch(voiceSearch)
-    return PlayTarget.Queue(TrackFactory.toMedia3(found), found, 0, startPositionMs, null)
+    return PlayTarget.Queue(voiceSearch(voiceSearch), 0, startPositionMs, null)
   }
   var queueSource: String? = null
   val result =
@@ -64,7 +60,6 @@ internal suspend fun Player.resolveQueue(
       queueSource = it
     }
   return PlayTarget.Queue(
-    result.mediaItems,
     result.mediaItems.map { TrackFactory.fromMedia3(it) }.toTypedArray(),
     // An unset start index starts the queue at its first item, for a handler too.
     result.startIndex.takeIf { it != C.INDEX_UNSET } ?: 0,
@@ -78,11 +73,7 @@ internal suspend fun Player.resolveQueue(
  * restamp while the queue resolved missed these copies. Main thread only.
  */
 internal fun PlayTarget.Queue.applyTo(player: Player, browserManager: BrowserManager) {
-  val current =
-    items.mapIndexed { i, item ->
-      val track = browserManager.withCurrentFavorite(tracks[i])
-      if (track === tracks[i]) item else TrackFactory.toMedia3(track)
-    }
-  player.forwardingPlayer.setMediaItems(current, index, startPositionMs)
+  val current = tracks.map { browserManager.withCurrentFavorite(it) }.toTypedArray()
+  player.forwardingPlayer.setMediaItems(TrackFactory.toMedia3(current), index, startPositionMs)
   player.queueSourcePath = sourcePath
 }

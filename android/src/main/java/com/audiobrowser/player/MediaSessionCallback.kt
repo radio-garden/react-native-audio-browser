@@ -950,18 +950,17 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       // Media3 applies what this returns only after a hop off Main and back, behind any change the
       // app makes meanwhile, so without a handler the request is applied on Main with its check,
       // and Media3 gets AppliedRequest.result. A pick skips in the block that finds it.
+      val trackId = contextualPath?.let { BrowserPathHelper.extractTrackId(it) }
       val pick =
-        contextualPath
-          ?.takeIf { BrowserPathHelper.extractTrackId(it) != null }
-          ?.let { path ->
-            withContext(Dispatchers.Main) {
-              checkNotSuperseded()
-              player.findPick(path)?.also {
-                Timber.d(
-                  "Queue already from ${player.queueSourcePath}, skipping to index ${it.index}"
-                )
-                if (handler == null) player.skipTo(it.index, startPositionMs)
-              }
+        if (contextualPath == null || trackId == null) null
+        else
+          withContext(Dispatchers.Main) {
+            checkNotSuperseded()
+            player.findPick(contextualPath, trackId)?.also {
+              Timber.d(
+                "Queue already from ${player.queueSourcePath}, skipping to index ${it.index}"
+              )
+              if (handler == null) player.skipTo(it.index, startPositionMs)
             }
           }
       val target =

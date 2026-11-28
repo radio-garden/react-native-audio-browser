@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player as MediaPlayer
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import com.audiobrowser.AudioBrowser
@@ -239,6 +240,16 @@ class ControllerPickHandBackTest {
   @Test
   fun `a car's queue that names no start index starts at its first item, which leads the shuffle`() {
     player.shuffleMode = true
+    // The engine's own order, which a new queue clears then inserts into, seeded so that it would
+    // not start at the first item.
+    val seed =
+      (0L..1_000L).first {
+        DefaultShuffleOrder(list.size, it)
+          .cloneAndClear()
+          .cloneAndInsert(0, many.size)
+          .firstIndex != 0
+      }
+    player.exoPlayer.setShuffleOrder(DefaultShuffleOrder(list.size, seed))
 
     player
       .getMediaSessionCallback()
@@ -276,8 +287,7 @@ class ControllerPickHandBackTest {
     val resolved = station("x").copy(favorited = false)
     browserManager.setFavorites(listOf("x"))
 
-    PlayTarget.Queue(listOf(TrackFactory.toMedia3(resolved)), arrayOf(resolved), 0, 0, null)
-      .applyTo(player, browserManager)
+    PlayTarget.Queue(arrayOf(resolved), 0, 0, null).applyTo(player, browserManager)
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(listOf(true), player.tracks.map { it.favorited })
