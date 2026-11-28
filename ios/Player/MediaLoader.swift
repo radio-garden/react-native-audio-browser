@@ -9,6 +9,12 @@ struct MediaResolvedUrl {
 }
 
 @MainActor
+protocol MediaResolving: AnyObject {
+  func resolveMediaUrl(_ src: String, track: Track?) async -> MediaResolvedUrl
+  func resolveNowPlayingArtwork(track: Track, imageContext: ImageContext?) async -> ImageSource?
+}
+
+@MainActor
 final class MediaLoader {
   private let logger = Logger(subsystem: "com.audiobrowser", category: "MediaLoader")
 

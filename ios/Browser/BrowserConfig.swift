@@ -1,5 +1,7 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 
 /// Copied out of `NativeBrowserConfiguration` once per `configureBrowser`: the generated getters
 /// convert from C++ on every read, and routes are read on every resolve. Matches Kotlin's
@@ -45,21 +47,23 @@ struct BrowserConfig {
 
   init() {}
 
-  init(from config: NativeBrowserConfiguration) {
-    request = config.request
-    browse = config.browse
-    requestResolver = config.requestResolver
-    browseResolver = config.browseResolver
-    media = config.media
-    artwork = config.artwork
-    nowPlayingArtwork = config.nowPlayingArtwork
-    routes = config.routes
-    singleTrack = config.singleTrack ?? false
-    handleTrackLoad = config.handleTrackLoad
-    carPlayLoadingTitle = config.carPlayLoadingTitle
-    resolveAlbumPath = config.resolveAlbumPath
-    formatNavigationError = config.formatNavigationError
-  }
+  #if canImport(NitroModules)
+    init(from config: NativeBrowserConfiguration) {
+      request = config.request
+      browse = config.browse
+      requestResolver = config.requestResolver
+      browseResolver = config.browseResolver
+      media = config.media
+      artwork = config.artwork
+      nowPlayingArtwork = config.nowPlayingArtwork
+      routes = config.routes
+      singleTrack = config.singleTrack ?? false
+      handleTrackLoad = config.handleTrackLoad
+      carPlayLoadingTitle = config.carPlayLoadingTitle
+      resolveAlbumPath = config.resolveAlbumPath
+      formatNavigationError = config.formatNavigationError
+    }
+  #endif
 
   /// A copy with every JS function dropped, nested ones included, keeping the static fields.
   /// Safe to hold after its JS runtime is gone, where invoking a callback aborts the process

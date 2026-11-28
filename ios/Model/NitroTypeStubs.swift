@@ -654,4 +654,83 @@
     }
   }
 
+  struct RequestConfig: Equatable {
+    var method: HttpMethod?
+    var path: String?
+    var baseUrl: String?
+    var headers: [String: String]?
+    var query: [String: String]?
+    var body: String?
+    var contentType: String?
+    var userAgent: String?
+  }
+
+  // Sendable as the generated C++-backed struct is, for GenerationMemo.
+  struct TransformableRequestConfig: @unchecked Sendable {
+    var transform: ((_ request: RequestConfig, _ routeParams: [String: String]?) -> Promise<Promise<RequestConfig>>)?
+    var transformSync: ((_ request: RequestConfig, _ routeParams: [String: String]?) -> Promise<RequestConfig>)?
+    var method: HttpMethod?
+    var path: String?
+    var baseUrl: String?
+    var headers: [String: String]?
+    var query: [String: String]?
+    var body: String?
+    var contentType: String?
+    var userAgent: String?
+  }
+
+  struct MediaRequestConfig {
+    var resolve: ((_ track: Track) -> Promise<Promise<RequestConfig>>)?
+    var resolveSync: ((_ track: Track) -> Promise<RequestConfig>)?
+    var transform: ((_ request: RequestConfig, _ routeParams: [String: String]?) -> Promise<Promise<RequestConfig>>)?
+    var transformSync: ((_ request: RequestConfig, _ routeParams: [String: String]?) -> Promise<RequestConfig>)?
+    var method: HttpMethod?
+    var path: String?
+    var baseUrl: String?
+    var headers: [String: String]?
+    var query: [String: String]?
+    var body: String?
+    var contentType: String?
+    var userAgent: String?
+  }
+
+  struct MediaTransformParams {
+    var request: RequestConfig
+    var context: ImageContext?
+  }
+
+  struct ArtworkRequestConfig {
+    var resolve: ((_ track: Track) -> Promise<Promise<RequestConfig>>)?
+    var resolveSync: ((_ track: Track) -> Promise<RequestConfig>)?
+    var transform: ((_ params: MediaTransformParams) -> Promise<Promise<RequestConfig>>)?
+    var transformSync: ((_ params: MediaTransformParams) -> Promise<RequestConfig>)?
+    var imageQueryParams: ImageQueryParams?
+    var method: HttpMethod?
+    var path: String?
+    var baseUrl: String?
+    var headers: [String: String]?
+    var query: [String: String]?
+    var body: String?
+    var contentType: String?
+    var userAgent: String?
+  }
+
+  struct NativeRouteEntry {
+    var path: String
+    var browseCallback: ((_ param: BrowserSourceCallbackParam) -> Promise<Variant_ResolvedTrack_BrowseError_Promise_BrowseResult_>)?
+    var browseConfig: TransformableRequestConfig?
+    var browseStatic: ResolvedTrack?
+    var searchCallback: ((_ params: SearchParams) -> Promise<Promise<[Track]>>)?
+    var searchConfig: TransformableRequestConfig?
+    var media: MediaRequestConfig?
+    var artwork: ArtworkRequestConfig?
+  }
+
+  struct FormatNavigationErrorParams {
+    var error: NavigationError
+    var defaultFormatted: FormattedNavigationError
+    var path: String
+    var kind: NavigationErrorKind
+  }
+
 #endif

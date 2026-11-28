@@ -374,9 +374,3 @@ final class AVPlayerEngine: PlayerEngine {
     avPlayer.replaceCurrentItem(with: item)
   }
 }
-
-@MainActor
-protocol MediaResolving: AnyObject {
-  func resolveMediaUrl(_ src: String, track: Track?) async -> MediaResolvedUrl
-  func resolveNowPlayingArtwork(track: Track, imageContext: ImageContext?) async -> ImageSource?
-}

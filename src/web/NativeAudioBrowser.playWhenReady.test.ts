@@ -501,6 +501,21 @@ describe('NativeAudioBrowser media load vs a failing request resolver', () => {
     expect(errors).not.toContain('load-error')
     expect(browser.getActiveTrack()?.src).toBe(track.src)
   })
+
+  it("leaves a working request resolver's baseUrl to a relative src when the browse resolver rejects", async () => {
+    const browser = new TestBrowser()
+    browser.configuration = {
+      requestResolver: async () => ({ baseUrl: 'https://api.example.com' }),
+      browseResolver: () => Promise.reject(new Error('token refresh failed'))
+    }
+
+    const request = await browser['resolveMediaRequest']('/stream/1', {
+      ...track,
+      src: '/stream/1'
+    })
+
+    expect(request.path).toBe('https://api.example.com/stream/1')
+  })
 })
 
 /**

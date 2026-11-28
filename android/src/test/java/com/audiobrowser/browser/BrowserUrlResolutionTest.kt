@@ -148,16 +148,39 @@ class BrowserUrlResolutionTest {
   }
 
   @Test
-  fun `a throwing browseResolver also resolves the media URL without the request layer`() =
+  fun `a throwing browseResolver leaves the request layer to a relative media src`() = runTest {
+    bm.config =
+      BrowserConfig(
+        requestResolver = { nested(transformableConfig(baseUrl = "https://api.example.com")) },
+        browseResolver = { throw IllegalStateException("browse resolver failed") },
+      )
+    val resolved = bm.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
+    assertEquals("https://api.example.com", resolved?.baseUrl)
+    assertEquals("/stream/1", resolved?.path)
+  }
+
+  @Test
+  fun `a throwing browseResolver leaves the request layer to artwork`() = runTest {
+    bm.config =
+      BrowserConfig(
+        requestResolver = { nested(transformableConfig(baseUrl = "https://api.example.com")) },
+        browseResolver = { throw IllegalStateException("browse resolver failed") },
+        artwork = artworkConfig(query = mapOf("sig" to "xyz")),
+      )
+    val source = bm.resolveArtworkUrl(track(artwork = "/art/1.png"))
+    assertEquals("https://api.example.com/art/1.png?sig=xyz", source?.uri)
+  }
+
+  @Test
+  fun `a throwing browseResolver leaves the request layer's headers to unattributed artwork`() =
     runTest {
       bm.config =
         BrowserConfig(
-          request = transformableConfig(baseUrl = "https://api.example.com"),
+          requestResolver = { nested(transformableConfig(headers = mapOf("x-auth" to "key"))) },
           browseResolver = { throw IllegalStateException("browse resolver failed") },
         )
-      val resolved = bm.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
-      assertNull(resolved?.baseUrl)
-      assertEquals("/stream/1", resolved?.path)
+      val source = bm.unattributedArtworkSource("https://img.example.com/a.png")
+      assertEquals("key", source?.headers?.get("x-auth"))
     }
 
   @Test

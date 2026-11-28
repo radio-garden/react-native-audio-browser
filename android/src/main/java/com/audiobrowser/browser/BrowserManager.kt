@@ -151,29 +151,16 @@ class BrowserManager(
       onArtworkRegistriesCleared?.invoke()
     }
 
-  // Request/browse resolver layers, resolved once per generation and merged per request. The
+  // Request/browse resolver layers, each resolved once per generation and merged per request. The
   // generation moves on a new config or clearContentCache (invalidateAllContent).
-  private var layerGeneration = 0
-  private var resolvedLayerGeneration = -1
-  private var resolvedRequestLayer: TransformableRequestConfig? = null
-  private var resolvedBrowseLayer: TransformableRequestConfig? = null
+  @Volatile private var layerGeneration = 0
+  private val requestLayer = ResolvedLayer({ config.request }, { config.requestResolver })
+  private val browseLayer = ResolvedLayer({ config.browse }, { config.browseResolver })
 
   // Cached on the same generation, but resolved lazily: only a browse that appends a "view more"
   // row asks for it.
   private var resolvedViewMoreTitleGeneration = -1
   private var resolvedViewMoreTitle = DEFAULT_VIEW_MORE_TITLE
-
-  internal val layerGenerationForTest: Int
-    get() = layerGeneration
-
-  internal val resolvedLayerGenerationForTest: Int
-    get() = resolvedLayerGeneration
-
-  internal val resolvedRequestLayerForTest: TransformableRequestConfig?
-    get() = resolvedRequestLayer
-
-  internal val resolvedBrowseLayerForTest: TransformableRequestConfig?
-    get() = resolvedBrowseLayer
 
   /**
    * Maps produced artwork URIs back to the track and config that made them, so display-time loading
@@ -1197,36 +1184,40 @@ class BrowserManager(
     return resolvedTrack.flattenedChildren?.toTypedArray() ?: emptyArray()
   }
 
-  private suspend fun resolveLayer(
-    staticConfig: TransformableRequestConfig?,
-    resolver: Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
-  ): TransformableRequestConfig? {
-    if (resolver == null) return staticConfig
-    // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
-    return fromCallback { resolver.invoke().awaitNested() }
-  }
+  /**
+   * One resolver layer, cached apart from the other so a throwing browseResolver leaves the request
+   * layer to media, artwork and search. No in-flight dedupe: concurrent first requests may both
+   * resolve, which is harmless, and a resolver that throws caches nothing, so the next read
+   * retries.
+   */
+  private inner class ResolvedLayer(
+    private val staticConfig: () -> TransformableRequestConfig?,
+    private val resolver:
+      () -> Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
+  ) {
+    // One field, so a reader on another thread never pairs a generation with another's layer.
+    @Volatile private var cached: Pair<Int, TransformableRequestConfig?>? = null
 
-  // No in-flight dedupe: concurrent first requests may both resolve, which is harmless, and a
-  // resolver that throws caches nothing, so the next request retries.
-  internal suspend fun ensureLayersResolved() {
-    if (resolvedLayerGeneration == layerGeneration) return
-    val generation = layerGeneration
-    val req = resolveLayer(config.request, config.requestResolver)
-    val brw = resolveLayer(config.browse, config.browseResolver)
-    if (generation != layerGeneration) return
-    resolvedRequestLayer = req
-    resolvedBrowseLayer = brw
-    resolvedLayerGeneration = generation
+    suspend fun get(): TransformableRequestConfig? {
+      val current = layerGeneration
+      cached?.let { (generation, layer) -> if (generation == current) return layer }
+      val resolve = resolver()
+      // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
+      val resolved =
+        if (resolve == null) staticConfig() else fromCallback { resolve.invoke().awaitNested() }
+      if (current == layerGeneration) cached = current to resolved
+      return resolved
+    }
   }
 
   /**
    * The request layer for the current generation. Media URLs and artwork read it through here,
    * never `config.request`, which a resolver-only config leaves unset.
    */
-  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? {
-    ensureLayersResolved()
-    return resolvedRequestLayer
-  }
+  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? = requestLayer.get()
+
+  /** The browse layer for the current generation. */
+  internal suspend fun resolvedBrowseConfig(): TransformableRequestConfig? = browseLayer.get()
 
   /**
    * The title of the "view more" row appended to a pathed section where the header can't be tapped
@@ -1267,8 +1258,6 @@ class BrowserManager(
     params: Map<String, String>,
     initialQuery: Map<String, String>? = null,
   ): HttpClient.HttpRequest {
-    ensureLayersResolved()
-
     var merged =
       RequestConfig(
         method = null,
@@ -1280,7 +1269,7 @@ class BrowserManager(
         contentType = null,
         userAgent = null,
       )
-    resolvedRequestLayer?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
+    resolvedRequestConfig()?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
     if (!initialQuery.isNullOrEmpty()) {
       merged = merged.copy(query = (merged.query ?: emptyMap()) + initialQuery)
     }
@@ -1299,9 +1288,10 @@ class BrowserManager(
     routeParams: Map<String, String>,
   ): Fetched<ResolvedTrack> {
     return withContext(Dispatchers.IO) {
-      ensureLayersResolved()
+      // The request layer first, as on iOS and web: its resolver's error wins when both fail.
+      resolvedRequestConfig()
       // apiConfig is null for the implicit default.
-      val httpRequest = buildApiRequest(resolvedBrowseLayer, apiConfig, path, routeParams)
+      val httpRequest = buildApiRequest(resolvedBrowseConfig(), apiConfig, path, routeParams)
       val fetched =
         fetchJson<JsonResolvedTrack>(httpRequest, "a page") {
           // A browse page needs its title (BrowserSource); the tabs page does not.

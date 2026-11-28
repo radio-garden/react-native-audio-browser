@@ -55,6 +55,19 @@ class BrowserManagerSearchFailureTest {
     server.shutdown()
   }
 
+  @Test
+  fun `a throwing browseResolver leaves search to the request layer`() {
+    browserManager.config =
+      browserManager.config.copy(
+        browseResolver = { throw IllegalStateException("browse resolver failed") }
+      )
+    server.enqueue(MockResponse().setBody("[]"))
+
+    runBlocking { browserManager.search("jazz") }
+
+    assertEquals("/search?q=jazz", server.takeRequest().path)
+  }
+
   private fun navigationErrorOfSearch(response: MockResponse): NavigationError {
     server.enqueue(response)
     return navigationErrorFor(

@@ -2,6 +2,7 @@ package com.audiobrowser.browser
 
 import com.audiobrowser.TestFixtures.resolvedTrack
 import com.audiobrowser.TestFixtures.staticRoute
+import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.navigationErrorFor
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.BrowseResult
@@ -149,5 +150,58 @@ class BrowserManagerCallbackErrorTest {
 
     assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
     assertEquals("signed out", error.message)
+  }
+
+  @Test
+  fun `a browse resolver that throws fails browsing even when the request resolver answers`() {
+    browserManager.config =
+      BrowserConfig(
+        requestResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply {
+                resolve(
+                  JsPromise<TransformableRequestConfig>()
+                    .apply { resolve(transformableConfig(baseUrl = "https://api.example.com")) }
+                    .promise
+                )
+              }
+              .promise
+          },
+        browseResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { reject(Exception("signed out")) }
+              .promise
+          },
+      )
+
+    val error = navigationErrorOf { browserManager.resolve("/a") }
+
+    assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+    assertEquals("signed out", error.message)
+  }
+
+  @Test
+  fun `the request resolver's error wins when both resolvers throw`() {
+    browserManager.config =
+      BrowserConfig(
+        requestResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { reject(Exception("request failed")) }
+              .promise
+          },
+        browseResolver =
+          Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____ {
+            JsPromise<Promise<TransformableRequestConfig>>()
+              .apply { reject(Exception("browse failed")) }
+              .promise
+          },
+      )
+
+    val error = navigationErrorOf { browserManager.resolve("/a") }
+
+    assertEquals("request failed", error.message)
   }
 }
