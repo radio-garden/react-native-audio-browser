@@ -28,8 +28,15 @@ Pod::Spec.new do |s|
 
   s.exclude_files = ["ios/Tests/**/*"]
 
-  # Public headers for CarPlay scene delegate
-  s.public_header_files = ["ios/CarPlay/*.h"]
+  # Public headers for CarPlay scene delegate and Objective-C audio tap bridge
+  s.public_header_files = ["ios/CarPlay/*.h", "ios/AudioTap/*.h"]
+  # AudioBrowser-Swift.h uses CMTime and AVAudioFrameCount without importing frameworks when ObjC++ disables modules
+  s.prefix_header_contents = <<~PCH
+    #ifdef __OBJC__
+    #import <AVFoundation/AVFoundation.h>
+    #import <CoreMedia/CoreMedia.h>
+    #endif
+  PCH
 
   load 'nitrogen/generated/ios/AudioBrowser+autolinking.rb'
   add_nitrogen_files(s)
@@ -40,6 +47,5 @@ Pod::Spec.new do |s|
   s.dependency 'SwiftDraw', '~> 0.18'
   install_modules_dependencies(s)
 
-  # CarPlay framework for CarPlay support
-  s.frameworks = 'CarPlay', 'Intents'
+  s.frameworks = 'CarPlay', 'Intents', 'MediaToolbox'
 end

@@ -67,6 +67,41 @@ final class Player {
 
   private(set) var load: Load?
   private var loadCount: UInt = 0
+  private var reloadCount: UInt = 0
+  private var audioTapStream: AudioTapStream = .inactive
+
+  private enum AudioTapStream: Equatable {
+    case inactive
+    case active(load: UInt, reload: UInt, seek: Int)
+  }
+
+  private var desiredAudioTapStream: AudioTapStream {
+    switch state {
+    case .none, .loading, .stopped, .ended, .error:
+      .inactive
+    case .ready, .playing, .paused, .buffering:
+      .active(load: loadCount, reload: reloadCount, seek: seekCount)
+    }
+  }
+
+  private func syncAudioTap() {
+    let previous = audioTapStream
+    let next = desiredAudioTapStream
+    guard previous != next else { return }
+    audioTapStream = next
+    switch (previous, next) {
+    case (_, .inactive):
+      engine.updateAudioTap(.endSession)
+    case (.inactive, .active):
+      engine.updateAudioTap(.resumeSession)
+    case let (.active(oldLoad, oldReload, _), .active(newLoad, newReload, _)):
+      if oldLoad != newLoad || oldReload != newReload {
+        engine.updateAudioTap(.endSession)
+      } else {
+        engine.updateAudioTap(.restartSession)
+      }
+    }
+  }
 
   /// Starts a Load: a track becoming current, or a restart of this one from a terminal error.
   /// Fresh retry budgets, no pending seek, unproven playback.
@@ -358,9 +393,11 @@ final class Player {
     errorStatus = errorStatus.after(event: event, from: oldState, to: newState)
     guard newState != oldState else {
       publish()
+      syncAudioTap()
       return
     }
     state = newState
+    syncAudioTap()
     logger.debug(
       "\(oldState.stringValue, privacy: .public) → \(newState.stringValue, privacy: .public) on \(event.logDescription, privacy: .public)",
     )
@@ -492,7 +529,8 @@ final class Player {
     engine.clearTimedMetadata()
     // Closed here, as dropping the intent would close it on the way to .stopped through .paused.
     // A stop during a deferred park leaves the previous track's item in the engine: closed too.
-    if holdsLiveConnection || pendingIdleLivePark != nil {
+    let hadLiveConnection = holdsLiveConnection || pendingIdleLivePark != nil
+    if hadLiveConnection {
       cancelIdleLivePark()
       // Paused first: a playing AVPlayer can report the carrier as playing after the stop.
       engine.pause()
@@ -503,7 +541,9 @@ final class Player {
     transition(.stopped)
     load?.reloadOnPlay = false
     deferredSeek.reset()
-    if currentTrack?.live != true { seek(to: 0) }
+    if currentTrack?.live != true {
+      seek(to: 0)
+    }
   }
 
   /// The lock screen offers a live stream a stop for its pause: it pauses there, keeping the
@@ -837,6 +877,7 @@ final class Player {
       unload()
       engine.clearNowPlaying()
     }
+    syncAudioTap()
 
     let eventData = PlaybackActiveTrackChangedEvent(
       lastIndex: lastIndex == -1 ? nil : Double(lastIndex),
@@ -952,6 +993,7 @@ final class Player {
     seekCount += 1
     let seek = seekCount
     retry.seekStarted()
+    syncAudioTap()
     engine.seek(to: seconds) { [weak self] finished in
       guard let self, deferredSeek.generation == generation else {
         completion(false)
@@ -1097,6 +1139,7 @@ final class Player {
     let target = time ?? deferredSeek.target
     deferredSeek.reset()
     let restart = state == .error
+    reloadCount &+= 1
     if restart { beginLoad() }
     if restart || engine.playerFailed {
       engine.clearItem()
@@ -1110,6 +1153,7 @@ final class Player {
     }
     if let target { deferredSeek.capture(target) }
     transition(.trackLoading)
+    syncAudioTap()
   }
 
   private func unload() {

@@ -119,4 +119,13 @@ func clampedVolume(_ level: Double) -> Float? {
   /// Re-requests the now-playing session, which the system may have declined while the audio
   /// session was inactive.
   func reactivateNowPlayingSession()
+
+  /// Updates the native audio tap to match a derived stream transition from `Player`.
+  func updateAudioTap(_ transition: AudioTapStreamTransition)
+}
+
+enum AudioTapStreamTransition: Equatable {
+  case endSession
+  case restartSession
+  case resumeSession
 }

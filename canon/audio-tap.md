@@ -10,6 +10,7 @@ How native consumers subscribe to the playing audio as decoded PCM, and how the 
 - [`@spec a-native-consumer-receives-the-playing-audio-as-pcm`](#spec-a-native-consumer-receives-the-playing-audio-as-pcm) — Native consumers can subscribe to the playing audio as decoded PCM buffers, receiving format preparation before buffers and a reset when the tapped stream ends, seeks or changes.
   - [`@spec a-tap-attaches-only-while-a-consumer-is-subscribed`](#spec-a-tap-attaches-only-while-a-consumer-is-subscribed) — The player attaches a tap only when at least one consumer is subscribed, and detaches it once the last consumer cancels or deallocates.
   - [`@spec a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change`](#spec-a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change) — Every consumer receives a prepare notification with the tap's negotiated LPCM `AVAudioFormat` before its first buffer for that stream, receives a reset when the stream changes, stops, ends, seeks or detaches, and sees no reset on pause.
+  - [`@spec tapped-pcm-is-independent-of-player-volume`](#spec-tapped-pcm-is-independent-of-player-volume) — Consumers receive full-scale decoded LPCM regardless of the player volume or sleep-timer fades, while speaker output follows the player's volume.
   - [`@spec a-superseded-stream-cannot-deliver-to-its-successor`](#spec-a-superseded-stream-cannot-deliver-to-its-successor) — Buffers or prepare events from an ended or superseded stream never reach consumers after a newer stream begins or the tap detaches.
   - [`@spec multiple-consumers-share-one-tap`](#spec-multiple-consumers-share-one-tap) — Subscribing more than one consumer shares a single underlying player tap and delivers each read-only `AVAudioPCMBuffer` and lifecycle event to every live consumer.
   - [`@spec an-unsupported-os-reports-unavailable-and-never-attaches`](#spec-an-unsupported-os-reports-unavailable-and-never-attaches) — On an OS version or build that does not support tapping, `isSupported` is false, subscribing returns an inert token and never asks the engine to attach a tap.
@@ -39,6 +40,12 @@ This follows because untapped playback must pay no processing or memory overhead
 > Every consumer receives a prepare notification with the tap's negotiated LPCM `AVAudioFormat` before its first buffer for that stream, receives a reset when the stream changes, stops, ends, seeks or detaches, and sees no reset on pause.
 
 This follows because consumers configure resamplers or recognizers from the negotiated format and must flush stale state on discontinuities such as stream changes or seeks, while a pause produces only a gap with no event.
+
+### @spec tapped-pcm-is-independent-of-player-volume
+
+> Consumers receive full-scale decoded LPCM regardless of the player volume or sleep-timer fades, while speaker output follows the player's volume.
+
+This follows because muting playback or fading out a sleep timer must silence the speaker without starving audio consumers such as recognizers or visualizers.
 
 ### @spec a-superseded-stream-cannot-deliver-to-its-successor
 
