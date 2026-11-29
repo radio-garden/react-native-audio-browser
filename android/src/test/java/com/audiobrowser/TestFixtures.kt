@@ -100,6 +100,12 @@ object TestFixtures {
       userAgent = null,
     )
 
+  /** A resolved Nitro nested promise, matching an async JS callback's double-wrapped return. */
+  fun <T> nested(value: T): Promise<Promise<T>> =
+    JsPromise<Promise<T>>()
+      .apply { resolve(JsPromise<T>().apply { resolve(value) }.promise) }
+      .promise
+
   /**
    * A layer `transform` whose JS promise rejects with a [name] error of [message]: Nitro gives the
    * rejection as `name: message`.

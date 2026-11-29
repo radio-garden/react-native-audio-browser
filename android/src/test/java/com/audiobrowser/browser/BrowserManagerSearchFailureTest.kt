@@ -1,12 +1,19 @@
 package com.audiobrowser.browser
 
 import androidx.media3.common.MediaItem
+import com.audiobrowser.TestFixtures.nested
 import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.navigationErrorFor
+import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.NativeRouteEntry
 import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
+import com.margelo.nitro.audiobrowser.TransformableRequestConfig
+import com.margelo.nitro.core.Promise
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -66,6 +73,25 @@ class BrowserManagerSearchFailureTest {
     runBlocking { browserManager.search("jazz") }
 
     assertEquals("/search?q=jazz", server.takeRequest().path)
+  }
+
+  /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
+  @Test
+  fun `a browseResolver that never answers does not hold search`() {
+    val baseUrl = server.url("/").toString().trimEnd('/')
+    browserManager.config =
+      browserManager.config.copy(
+        request = null,
+        requestResolver = { nested(transformableConfig(baseUrl = baseUrl)) },
+        browseResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise },
+      )
+    server.enqueue(MockResponse().setBody("[]"))
+
+    runBlocking { withTimeout(5.seconds) { browserManager.search("jazz") } }
+
+    val recorded =
+      checkNotNull(server.takeRequest(5, TimeUnit.SECONDS)) { "search request never sent" }
+    assertEquals("/search?q=jazz", recorded.path)
   }
 
   private fun navigationErrorOfSearch(response: MockResponse): NavigationError {

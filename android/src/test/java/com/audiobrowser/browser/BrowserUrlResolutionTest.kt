@@ -2,6 +2,7 @@ package com.audiobrowser.browser
 
 import com.audiobrowser.TestFixtures.artworkConfig
 import com.audiobrowser.TestFixtures.mediaConfig
+import com.audiobrowser.TestFixtures.nested
 import com.audiobrowser.TestFixtures.track
 import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.util.FALLBACK_TIMEOUT
@@ -26,13 +27,6 @@ import org.junit.Before
 import org.junit.Test
 
 class BrowserUrlResolutionTest {
-
-  private fun nested(
-    config: TransformableRequestConfig
-  ): Promise<Promise<TransformableRequestConfig>> =
-    JsPromise<Promise<TransformableRequestConfig>>()
-      .apply { resolve(JsPromise<TransformableRequestConfig>().apply { resolve(config) }.promise) }
-      .promise
 
   private lateinit var bm: BrowserManager
 
@@ -214,6 +208,41 @@ class BrowserUrlResolutionTest {
       val source = bm.unattributedArtworkSource("https://img.example.com/a.png")
       assertEquals("key", source?.headers?.get("x-auth"))
     }
+
+  /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
+  @Test
+  fun `a browseResolver that never answers does not hold a relative media src`() = runTest {
+    bm.config =
+      BrowserConfig(
+        requestResolver = { nested(transformableConfig(baseUrl = "https://api.example.com")) },
+        browseResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise },
+      )
+    val resolved =
+      backgroundScope.async { bm.resolveMediaUrl("/stream/1", track(src = "/stream/1")) }
+    runCurrent()
+    assertTrue(resolved.isCompleted)
+    val config = resolved.await()
+    assertEquals("https://api.example.com", config?.baseUrl)
+    assertEquals("/stream/1", config?.path)
+  }
+
+  /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
+  @Test
+  fun `a browseResolver that never answers does not hold now-playing artwork`() = runTest {
+    val nowPlayingArtwork = artworkConfig(query = mapOf("sig" to "xyz"))
+    bm.config =
+      BrowserConfig(
+        requestResolver = { nested(transformableConfig(baseUrl = "https://api.example.com")) },
+        browseResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise },
+      )
+    val source =
+      backgroundScope.async {
+        bm.resolveArtworkUrl(track(artwork = "/art/1.png"), perRouteConfig = nowPlayingArtwork)
+      }
+    runCurrent()
+    assertTrue(source.isCompleted)
+    assertEquals("https://api.example.com/art/1.png?sig=xyz", source.await()?.uri)
+  }
 
   /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
   @Test
