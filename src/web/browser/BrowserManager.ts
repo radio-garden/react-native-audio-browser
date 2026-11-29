@@ -5,6 +5,7 @@ import type {
   ImageSource,
   Track,
   ResolvedTrack,
+  SearchParams,
   Section,
   TransformableRequestConfig
 } from '../../types'
@@ -14,12 +15,10 @@ import type { FavoriteManager } from './FavoriteManager'
 import type { NavigationErrorManager } from './NavigationErrorManager'
 import { getTrackIdentity } from '../../utils/getTrackIdentity'
 import { assertedNotNullish } from '../../utils/validation'
-import {
-  awaitAsyncConfig,
-  RequestConfigBuilder
-} from '../http/RequestConfigBuilder'
+import { RequestConfigBuilder } from '../http/RequestConfigBuilder'
 import { SimpleRouter } from '../SimpleRouter'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
+import { fromCallback, runCallback } from '../util/callback'
 import { GenerationMemo } from '../util/GenerationMemo'
 import { assertBrowsePageShape } from './assertBrowsePageShape'
 import { parseSearchResponse } from './parseSearchResponse'
@@ -260,7 +259,7 @@ export class BrowserManager {
       const isSearchPath = path.startsWith(BrowserPathHelper.SEARCH_PATH_PREFIX)
       let content = isSearchPath
         ? await this.resolveSearchContent(path)
-        : await this.resolveContent(path, navigationId)
+        : await this.resolveContent(path)
 
       // Check if this is still the current navigation before applying result
       if (navigationId !== this.currentNavigationId) {
@@ -303,15 +302,17 @@ export class BrowserManager {
         (r) => r.path === '__tabs__'
       )
       if (tabsRoute) {
-        const tabs = await this.queryTabs(navigationId)
+        const tabs = await this.queryTabs()
 
         // Check again before applying tabs
         if (navigationId !== this.currentNavigationId) {
           return
         }
 
-        this._tabs = tabs
-        this.onTabsChanged(tabs)
+        if (tabs) {
+          this._tabs = tabs
+          this.onTabsChanged(tabs)
+        }
       }
     } catch (error) {
       // Only apply error if this is still the current navigation
@@ -387,29 +388,13 @@ export class BrowserManager {
     }
     const query = decodeURIComponent(queryMatch[1] ?? '')
 
-    // Find __search__ route entry
-    const searchRoute = this._configuration.routes?.find(
-      (r) => r.path === '__search__'
-    )
-    if (!searchRoute) {
+    const searchResults = await this.executeSearch({
+      query,
+      reference: 'unknown'
+    })
+    if (!searchResults) {
       console.warn('No __search__ route configured')
       return undefined
-    }
-
-    let searchResults: Track[] = []
-
-    // Handle callback-based search
-    if (searchRoute.searchCallback) {
-      const searchCallback = searchRoute.searchCallback
-      searchResults = await fromCallback(() =>
-        searchCallback({ query, reference: 'unknown' })
-      )
-    }
-    // Handle request config-based search via the shared layered fetch.
-    else if (searchRoute.searchConfig) {
-      searchResults = await this.fetchSearchResults(searchRoute.searchConfig, {
-        q: query
-      })
     }
 
     // Search callbacks should return fresh tracks without contextual paths (like Android)
@@ -463,17 +448,10 @@ export class BrowserManager {
   }
 
   /**
-   * Resolves content from a route using browseCallback, browseStatic, or browseConfig.
-   * Single source of truth for route resolution logic. Returns canonical
-   * sectioned pages (normalizePage) — consumers never see authored `children`.
-   *
-   * @param route The route configuration to resolve
-   * @param path The path being navigated to
-   * @param routeParams Extracted route parameters
-   * @param errorContext Context string for error logging
-   * @param navigationId The navigation this resolution serves; its errors
-   *   apply only while that navigation is current
-   * @returns ResolvedTrack or undefined if resolution fails
+   * Resolves content for a single route entry (callback, static, or config).
+   * Returns `undefined` only when the route defines no source; any failure
+   * throws so `navigate` turns it into a navigation error and `queryTabs` can
+   * keep prior tabs without surfacing an error.
    */
   private async resolveRouteContent(
     route: {
@@ -494,54 +472,35 @@ export class BrowserManager {
         : never
     },
     path: string,
-    routeParams: Record<string, string>,
-    errorContext: string,
-    navigationId: number
+    routeParams: Record<string, string>
   ): Promise<ResolvedTrack | undefined> {
-    // Handle callback-based route
     if (route.browseCallback) {
       const browseCallback = route.browseCallback
-      const result = await fromCallback(() =>
+      const result = await runCallback(() =>
         browseCallback({ path, routeParams })
       )
       if ('error' in result) {
-        console.error(`${errorContext} browse error:`, result.error)
-        this.handleNavigationError(
-          {
-            code: 'callback-error' satisfies NavigationErrorType,
-            message: result.error
-          },
-          path,
-          navigationId
-        )
-        return undefined
+        throw Object.assign(new Error(result.error), {
+          code: 'callback-error' satisfies NavigationErrorType
+        })
       }
       return normalizePage(result)
     }
 
-    // Handle static ResolvedTrack route (normalizePage also copies, so the
-    // config object itself is never handed out)
+    // normalizePage also copies, so the config object itself is never handed out
     if (route.browseStatic) {
       return normalizePage(route.browseStatic)
     }
 
-    // Handle request config-based route via the layered request → browse → route
-    // chain (matches native's resolveRouteEntry → resolveFromConfig).
     if (route.browseConfig) {
-      try {
-        return normalizePage(
-          await this.resolveFromConfig(
-            this._configuration.browse,
-            route.browseConfig,
-            path,
-            routeParams
-          )
+      return normalizePage(
+        await this.resolveFromConfig(
+          this._configuration.browse,
+          route.browseConfig,
+          path,
+          routeParams
         )
-      } catch (error: unknown) {
-        console.error(`Failed to resolve ${errorContext}:`, error)
-        this.handleNavigationError(error, path, navigationId)
-        return undefined
-      }
+      )
     }
 
     return undefined
@@ -563,9 +522,7 @@ export class BrowserManager {
   > {
     return this.requestLayer.value(async () => {
       const { requestResolver, request } = this._configuration
-      return requestResolver
-        ? fromCallback(() => awaitAsyncConfig(requestResolver()))
-        : request
+      return requestResolver ? runCallback(() => requestResolver()) : request
     })
   }
 
@@ -613,9 +570,7 @@ export class BrowserManager {
   > {
     return this.browseLayer.value(async () => {
       const { browseResolver, browse } = this._configuration
-      return browseResolver
-        ? fromCallback(() => awaitAsyncConfig(browseResolver()))
-        : browse
+      return browseResolver ? runCallback(() => browseResolver()) : browse
     })
   }
 
@@ -653,14 +608,46 @@ export class BrowserManager {
   }
 
   /**
-   * Fetches search results from a `searchConfig` via the layered
-   * `request → search` chain (search is its own kind — no browse layer). The
-   * query params are seeded on the base so they survive both the static merge
-   * and a search `transform`. Shared by `resolveSearchContent` (navigating to a
-   * search path) and `SearchManager` (the voice/`search` API), so the ladder
-   * isn't duplicated. Errors propagate to the caller.
+   * Executes a search against the configured `__search__` route.
+   * Returns `undefined` when no `__search__` route is configured.
    */
-  async fetchSearchResults(
+  async executeSearch(params: SearchParams): Promise<Track[] | undefined> {
+    const searchRoute = this._configuration.routes?.find(
+      (r) => r.path === '__search__'
+    )
+    if (!searchRoute) {
+      return undefined
+    }
+
+    if (searchRoute.searchCallback) {
+      const searchCallback = searchRoute.searchCallback
+      return runCallback(() => searchCallback(params))
+    }
+
+    if (searchRoute.searchConfig) {
+      const searchQueryParams: Record<string, string> = { q: params.query }
+      if (params.mode) searchQueryParams.mode = params.mode
+      if (params.reference === 'my') searchQueryParams.reference = 'my'
+      if (params.genre) searchQueryParams.genre = params.genre
+      if (params.artist) searchQueryParams.artist = params.artist
+      if (params.album) searchQueryParams.album = params.album
+      if (params.title) searchQueryParams.title = params.title
+      if (params.playlist) searchQueryParams.playlist = params.playlist
+      return this.fetchSearchResults(
+        searchRoute.searchConfig,
+        searchQueryParams
+      )
+    }
+
+    return []
+  }
+
+  /**
+   * Fetches search results via the layered `request → search` chain (search is
+   * its own kind — no browse layer). Query params are seeded on the base so
+   * they survive both static merge and a search `transform`.
+   */
+  private async fetchSearchResults(
     searchConfig: TransformableRequestConfig,
     queryParams: Record<string, string>
   ): Promise<Track[]> {
@@ -682,8 +669,7 @@ export class BrowserManager {
    * sectioned shape — `children` sugar is normalized away at this seam.
    */
   private async resolveContent(
-    path: string,
-    navigationId: number
+    path: string
   ): Promise<ResolvedTrack | undefined> {
     const routes = this._configuration.routes
 
@@ -715,26 +701,14 @@ export class BrowserManager {
         const [matchedPattern, routeMatch] = match
         const matchedRoute = routes.find((r) => r.path === matchedPattern)
         if (matchedRoute) {
-          return this.resolveRouteContent(
-            matchedRoute,
-            path,
-            routeMatch.params,
-            'Route',
-            navigationId
-          )
+          return this.resolveRouteContent(matchedRoute, path, routeMatch.params)
         }
       }
 
       // Fall back to the custom __default__ route ('*') if configured
       const defaultRoute = routes.find((r) => r.path === '__default__')
       if (defaultRoute) {
-        return this.resolveRouteContent(
-          defaultRoute,
-          path,
-          { path },
-          'Default route',
-          navigationId
-        )
+        return this.resolveRouteContent(defaultRoute, path, { path })
       }
     }
 
@@ -748,29 +722,25 @@ export class BrowserManager {
       this._configuration.browse ||
       this._configuration.browseResolver
     ) {
-      try {
-        return normalizePage(
-          await this.resolveFromConfig(
-            this._configuration.browse,
-            undefined,
-            path,
-            { path }
-          )
+      return normalizePage(
+        await this.resolveFromConfig(
+          this._configuration.browse,
+          undefined,
+          path,
+          { path }
         )
-      } catch (error: unknown) {
-        console.error('Failed to resolve default browse content:', error)
-        this.handleNavigationError(error, path, navigationId)
-        return undefined
-      }
+      )
     }
 
     return undefined
   }
 
   /**
-   * Queries tabs from the __tabs__ route, for the navigation `navigationId`.
+   * Queries tabs from the `__tabs__` route. Returns `[]` when the route has no
+   * source, and `undefined` when querying fails so the caller keeps prior tabs
+   * without setting a navigation error.
    */
-  private async queryTabs(navigationId: number): Promise<Track[]> {
+  private async queryTabs(): Promise<Track[] | undefined> {
     const tabsRoute = this._configuration.routes?.find(
       (r) => r.path === '__tabs__'
     )
@@ -778,29 +748,31 @@ export class BrowserManager {
       return []
     }
 
-    const result = await this.resolveRouteContent(
-      tabsRoute,
-      '/',
-      {},
-      'Tabs',
-      navigationId
-    )
-    // Tabs are a flat list, not a page — a sectioned tabs source flattens.
-    const tabs = result ? flattenSections(result.sections) : []
+    try {
+      const result = await this.resolveRouteContent(tabsRoute, '/', {})
+      if (!result) {
+        return []
+      }
+      // Tabs are a flat list, not a page — a sectioned tabs source flattens.
+      const tabs = flattenSections(result.sections)
 
-    // Transform artwork URLs on tabs via the async resolver so the shared
-    // request layer (incl. its transform) applies, matching content/search.
-    // Gated per track inside the resolver, as on Android — see
-    // `transformArtworkForContent`.
-    return Promise.all(
-      tabs.map(async (track) => {
-        const artworkSource = await this.resolveArtworkSource(track)
-        if (artworkSource && !track.artworkSource) {
-          return { ...track, artworkSource }
-        }
-        return track
-      })
-    )
+      // Transform artwork URLs on tabs via the async resolver so the shared
+      // request layer (incl. its transform) applies, matching content/search.
+      // Gated per track inside the resolver, as on Android — see
+      // `transformArtworkForContent`.
+      return await Promise.all(
+        tabs.map(async (track) => {
+          const artworkSource = await this.resolveArtworkSource(track)
+          if (artworkSource && !track.artworkSource) {
+            return { ...track, artworkSource }
+          }
+          return track
+        })
+      )
+    } catch (error) {
+      console.error('Failed to query tabs:', error)
+      return undefined
+    }
   }
 
   /**
@@ -850,15 +822,11 @@ export class BrowserManager {
   ): Promise<{ tracks: Track[]; selectedIndex: number } | undefined> {
     const trackId = BrowserPathHelper.extractTrackId(contextualPath)
     if (!trackId) return undefined
-    const navigationId = this.currentNavigationId
 
     try {
       // Resolve the parent container to get all siblings
       const parentPath = BrowserPathHelper.stripTrackId(contextualPath)
-      const parentResolvedTrack = await this.resolveContent(
-        parentPath,
-        navigationId
-      )
+      const parentResolvedTrack = await this.resolveContent(parentPath)
       const rawSections = parentResolvedTrack?.sections
 
       if (!rawSections || rawSections.every((s) => s.children.length === 0)) {
@@ -1033,23 +1001,5 @@ export class BrowserManager {
       return firstTab?.path ?? '/'
     }
     return '/'
-  }
-}
-
-/**
- * Runs `call`, a call into a JS callback: what it throws or rejects with
- * becomes an `Error` with its message, `code: 'callback-error'`, and the
- * original as `cause`.
- */
-async function fromCallback<T>(call: () => T | Promise<T>): Promise<T> {
-  try {
-    return await call()
-  } catch (error) {
-    throw Object.assign(
-      new Error(error instanceof Error ? error.message : String(error), {
-        cause: error
-      }),
-      { code: 'callback-error' satisfies NavigationErrorType }
-    )
   }
 }

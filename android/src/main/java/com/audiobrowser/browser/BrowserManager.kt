@@ -11,15 +11,14 @@ import com.audiobrowser.http.HttpClient
 import com.audiobrowser.http.HttpFreshness
 import com.audiobrowser.http.RequestConfigBuilder
 import com.audiobrowser.util.BrowserPathHelper
-import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.SearchParamsFactory
 import com.audiobrowser.util.TrackFactory
 import com.audiobrowser.util.artworkOf
 import com.audiobrowser.util.awaitCancellable
 import com.audiobrowser.util.awaitJsPromise
-import com.audiobrowser.util.awaitNested
 import com.audiobrowser.util.awaitNestedOrTimeout
 import com.audiobrowser.util.awaitOrTimeout
+import com.audiobrowser.util.withCallbackTimeout
 import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.BrowserSourceCallbackParam
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____
@@ -1122,21 +1121,23 @@ class BrowserManager(
       // Nitro flattens `(ResolvedTrack | BrowseError) | Promise<BrowseResult>` into three arms.
       return Fetched(
         fromCallback {
-          callback
-            .invoke(param)
-            .awaitCancellable()
-            .match(
-              first = { resolvedTrack -> resolvedTrack },
-              second = { browseError -> throw CallbackException(browseError.error) },
-              third = { promise ->
-                promise
-                  .awaitJsPromise()
-                  .match(
-                    first = { resolvedTrack -> resolvedTrack },
-                    second = { browseError -> throw CallbackException(browseError.error) },
-                  )
-              },
-            )
+          withCallbackTimeout {
+            callback
+              .invoke(param)
+              .awaitCancellable()
+              .match(
+                first = { resolvedTrack -> resolvedTrack },
+                second = { browseError -> throw CallbackException(browseError.error) },
+                third = { promise ->
+                  promise
+                    .awaitJsPromise()
+                    .match(
+                      first = { resolvedTrack -> resolvedTrack },
+                      second = { browseError -> throw CallbackException(browseError.error) },
+                    )
+                },
+              )
+          }
         }
       )
     }
@@ -1165,7 +1166,7 @@ class BrowserManager(
 
     searchEntry.searchCallback?.let { callback ->
       Timber.d("Resolving search via callback")
-      return fromCallback { callback.invoke(params).awaitNested() }
+      return fromCallback { callback.invoke(params).awaitNestedOrTimeout() }
     }
 
     searchEntry.searchConfig?.let { apiConfig ->

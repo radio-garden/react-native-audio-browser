@@ -1,19 +1,22 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 import os.log
 
 @MainActor
 final class BrowserManager {
   // Nonisolated so HybridAudioBrowser can create it as a property default.
-  nonisolated init() {
-    pages = PageResolver(requests: requests)
+  nonisolated init(callbackTimeout: Duration = callbackFallbackTimeout) {
+    requests = RequestPipeline(callbackTimeout: callbackTimeout)
+    pages = PageResolver(requests: requests, callbackTimeout: callbackTimeout)
   }
 
   let logger = Logger(subsystem: "com.audiobrowser", category: "BrowserManager")
 
   // MARK: - Private Properties
 
-  let requests = RequestPipeline()
+  let requests: RequestPipeline
   private let pages: PageResolver
 
   // Entries are unhydrated; `resolve` hydrates favorites on the way out.
@@ -209,6 +212,27 @@ final class BrowserManager {
   /// Cached by `cacheKey`, not `query`: voice intents fill `query` from a genre or artist when
   /// nothing was spoken, so "play jazz" and a text search for "jazz" share a `query`.
   func search(_ params: SearchParams) async throws -> ResolvedTrack {
+    try await cachedSearch(params) { try await pages.search(params) }
+  }
+
+  /// Playable tracks for a "play X" voice intent, drilling into a browsable-only first result
+  /// (`SearchDrillIn.playable`). Mirrors Android's `searchPlayable`.
+  func searchPlayable(_ params: SearchParams) async throws -> [Track]? {
+    // Disabled tracks go before drill-in, so an unavailable first result can't take the play.
+    let resolved = try await cachedSearch(params) {
+      try await pages.searchWithoutCallbackTimeout(params)
+    }
+    let children = (resolved.flattenedChildren ?? []).filter { $0.disabled != true }
+    return try await SearchDrillIn.playable(from: children) { [self] path in
+      logger.debug("First search result is browsable-only, resolving: \(path)")
+      return try await ((resolve(path).flattenedChildren) ?? []).filter { $0.disabled != true }
+    }
+  }
+
+  private func cachedSearch(
+    _ params: SearchParams,
+    fetch: () async throws -> [Track],
+  ) async throws -> ResolvedTrack {
     let query = params.query
     let cacheKey = params.cacheKey
 
@@ -217,7 +241,7 @@ final class BrowserManager {
     }
 
     let epoch = clearEpoch
-    let results = try await pages.search(params)
+    let results = try await fetch()
 
     if epoch == clearEpoch {
       lastSearchKey = cacheKey
@@ -225,18 +249,6 @@ final class BrowserManager {
     }
 
     return makeSearchResult(query: query, results: results)
-  }
-
-  /// Playable tracks for a "play X" voice intent, drilling into a browsable-only first result
-  /// (`SearchDrillIn.playable`). Mirrors Android's `searchPlayable`.
-  func searchPlayable(_ params: SearchParams) async throws -> [Track]? {
-    // Disabled tracks go before drill-in, so an unavailable first result can't take the play.
-    let children = try await ((search(params).flattenedChildren) ?? [])
-      .filter { $0.disabled != true }
-    return try await SearchDrillIn.playable(from: children) { [self] path in
-      logger.debug("First search result is browsable-only, resolving: \(path)")
-      return try await ((resolve(path).flattenedChildren) ?? []).filter { $0.disabled != true }
-    }
   }
 
   private func makeSearchResult(query: String, results: [Track]) -> ResolvedTrack {

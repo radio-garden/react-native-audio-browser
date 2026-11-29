@@ -27,6 +27,33 @@ extension Promise {
     try await awaitCallback(timeout: timeout, subscribeNested)
   }
 
+  /// Subscribes to a browse callback's `(ResolvedTrack | BrowseError) | Promise<BrowseResult>`
+  /// variant, delivering `.callbackError` for `{ error }` and `JSPromiseRejection` on inner promise
+  /// rejection.
+  func subscribeBrowse(_ deliver: @escaping @Sendable (Result<ResolvedTrack, Error>) -> Void)
+    where T == Variant_ResolvedTrack_BrowseError_Promise_BrowseResult_
+  {
+    then { variant in
+      switch variant {
+      case let .first(track):
+        deliver(.success(track))
+      case let .second(browseError):
+        deliver(.failure(BrowserError.callbackError(browseError.error)))
+      case let .third(promise):
+        promise
+          .then { result in
+            switch result {
+            case let .first(track):
+              deliver(.success(track))
+            case let .second(browseError):
+              deliver(.failure(BrowserError.callbackError(browseError.error)))
+            }
+          }
+          .catch { deliver(.failure(JSPromiseRejection($0))) }
+      }
+    }.catch { deliver(.failure($0)) }
+  }
+
   private func subscribe(_ deliver: @escaping @Sendable (Result<T, Error>) -> Void) {
     then { deliver(.success($0)) }.catch { deliver(.failure($0)) }
   }

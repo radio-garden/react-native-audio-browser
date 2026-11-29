@@ -44,6 +44,41 @@ android('BrowserManagerCallbackErrorTest › a request resolver that rejects fai
 android('BrowserManagerCallbackErrorTest › a browse resolver that throws fails with callback-error', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerCallbackErrorTest.kt
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+android('BrowserManagerCallbackErrorTest › a browse callback whose JS promise never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerCallbackErrorTest.kt
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+android('BrowserManagerCallbackErrorTest › a browse callback whose bridge promise never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerCallbackErrorTest.kt
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+android('BrowserManagerCallbackErrorTest › a tabs browse callback that never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerCallbackErrorTest.kt
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+android('BrowserManagerCallbackErrorTest › a search callback whose JS promise never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerCallbackErrorTest.kt
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+android('BrowserManagerCallbackErrorTest › a search callback whose bridge promise never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
  *
  * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s

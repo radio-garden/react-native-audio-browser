@@ -216,6 +216,77 @@ describe('a JS callback that fails', () => {
     ).toBe('https://img.example.com/a.png')
   })
 
+  it('keeps loaded page content and prior tabs when a tabs callback errors or browseConfig fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errors = new NavigationErrorManager()
+    const manager = new BrowserManager(
+      {
+        executeRequest: vi.fn().mockRejectedValue(new Error('tabs HTTP 500'))
+      } as unknown as HttpClient,
+      new FavoriteManager(),
+      errors
+    )
+    const pageA = {
+      path: '/a',
+      browseStatic: { path: '/a', title: 'A', children: [] }
+    }
+    manager.configuration = {
+      path: '/a',
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseStatic: {
+            path: '__tabs__',
+            title: 'Tabs',
+            children: [{ title: 'Home', path: '/a' }]
+          }
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+
+    manager.configuration = {
+      path: '/a',
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseCallback: () => ({ error: 'tabs down' })
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.content?.title).toBe('A')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    expect(errors.getNavigationError()).toBeUndefined()
+
+    manager.configuration = {
+      path: '/a',
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseConfig: { baseUrl: 'https://api.example.com', path: '/tabs' }
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.content?.title).toBe('A')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    expect(errors.getNavigationError()).toBeUndefined()
+
+    manager.configuration = {
+      path: '/a',
+      routes: [pageA, { path: '__tabs__' }]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.content?.title).toBe('A')
+    expect(manager.tabs).toEqual([])
+    expect(errors.getNavigationError()).toBeUndefined()
+  })
+
   describe('that never settles', () => {
     afterEach(() => {
       vi.useRealTimers()
@@ -300,6 +371,206 @@ describe('a JS callback that fails', () => {
 
       return errors.getNavigationError()
     }
+
+    /** @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s */
+    it('fails the navigation with callback-error once a browse callback outruns 10 s', async () => {
+      vi.useFakeTimers()
+      let settled = false
+      const error = navigationErrorOf(
+        {
+          routes: [
+            {
+              path: '/a',
+              browseCallback: () => new Promise(() => {})
+            }
+          ]
+        },
+        '/a'
+      ).finally(() => {
+        settled = true
+      })
+
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(settled).toBe(true)
+      await expect(error).resolves.toMatchObject({
+        code: 'callback-error',
+        message: 'JS callback outran 10s'
+      })
+    })
+
+    /** @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s */
+    it('fails the navigation with callback-error once a search callback outruns 10 s', async () => {
+      vi.useFakeTimers()
+      let settled = false
+      const error = navigationErrorOf(
+        {
+          routes: [
+            {
+              path: '__search__',
+              searchCallback: () => new Promise(() => {})
+            }
+          ]
+        },
+        '/__search?q=jazz'
+      ).finally(() => {
+        settled = true
+      })
+
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(settled).toBe(true)
+      await expect(error).resolves.toMatchObject({
+        code: 'callback-error',
+        message: 'JS callback outran 10s'
+      })
+    })
+
+    it('leaves the page the user moved to when the left route’s browse callback outruns 10 s', async () => {
+      const error = await errorAfterLeaving({
+        routes: [
+          {
+            path: '/slow',
+            browseCallback: () => new Promise(() => {})
+          },
+          pageB
+        ]
+      })
+
+      expect(error).toBeUndefined()
+    })
+
+    it('keeps loaded page content when a tabs browse callback outruns 10 s', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const errors = new NavigationErrorManager()
+      const manager = new BrowserManager(
+        { executeRequest: vi.fn() } as unknown as HttpClient,
+        new FavoriteManager(),
+        errors
+      )
+      manager.configuration = {
+        path: '/a',
+        routes: [
+          {
+            path: '/a',
+            browseStatic: { path: '/a', title: 'A', children: [] }
+          },
+          {
+            path: '__tabs__',
+            browseCallback: () => new Promise(() => {})
+          }
+        ]
+      }
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(manager.content?.title).toBe('A')
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(manager.content?.title).toBe('A')
+      expect(errors.getNavigationError()).toBeUndefined()
+    })
+
+    it('drops a browse callback answer that arrives after 10 s and caches nothing', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let calls = 0
+      let resolveLate!: (page: {
+        path: string
+        title: string
+        children: []
+      }) => void
+      const errors = new NavigationErrorManager()
+      const manager = new BrowserManager(
+        { executeRequest: vi.fn() } as unknown as HttpClient,
+        new FavoriteManager(),
+        errors
+      )
+      manager.configuration = {
+        routes: [
+          {
+            path: '/a',
+            browseCallback: () => {
+              calls += 1
+              return calls === 1
+                ? new Promise((resolve) => {
+                    resolveLate = resolve
+                  })
+                : Promise.resolve({
+                    path: '/a',
+                    title: 'Recovered',
+                    children: []
+                  })
+            }
+          }
+        ]
+      }
+      const first = manager.navigatePath('/a')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await first
+      expect(errors.getNavigationError()?.code).toBe('callback-error')
+
+      resolveLate({ path: '/a', title: 'Stale', children: [] })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(manager.content).toBeUndefined()
+      expect(errors.getNavigationError()?.code).toBe('callback-error')
+
+      await manager.navigatePath('/a')
+
+      expect(errors.getNavigationError()).toBeUndefined()
+      expect(manager.content?.title).toBe('Recovered')
+      expect(calls).toBe(2)
+    })
+
+    it('drops a search callback answer that arrives after 10 s and caches nothing', async () => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let calls = 0
+      let resolveLate!: (tracks: { title: string; src: string }[]) => void
+      const errors = new NavigationErrorManager()
+      const manager = new BrowserManager(
+        { executeRequest: vi.fn() } as unknown as HttpClient,
+        new FavoriteManager(),
+        errors
+      )
+      manager.configuration = {
+        routes: [
+          {
+            path: '__search__',
+            searchCallback: () => {
+              calls += 1
+              return calls === 1
+                ? new Promise((resolve) => {
+                    resolveLate = resolve
+                  })
+                : Promise.resolve([{ title: 'Fresh', src: 'https://s/fresh' }])
+            }
+          }
+        ]
+      }
+      const first = manager.navigatePath('/__search?q=jazz')
+      await vi.advanceTimersByTimeAsync(10_000)
+      await first
+      expect(errors.getNavigationError()?.code).toBe('callback-error')
+
+      resolveLate([{ title: 'Stale', src: 'https://s/stale' }])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(manager.content).toBeUndefined()
+      expect(errors.getNavigationError()?.code).toBe('callback-error')
+
+      await manager.navigatePath('/__search?q=jazz')
+
+      expect(errors.getNavigationError()).toBeUndefined()
+      expect(
+        manager.content?.sections?.[0]?.children.map((t) => t.title)
+      ).toEqual(['Fresh'])
+      expect(calls).toBe(2)
+    })
 
     it('leaves the page the user moved to when the left page’s browse transform outruns 10 s', async () => {
       const error = await errorAfterLeaving({

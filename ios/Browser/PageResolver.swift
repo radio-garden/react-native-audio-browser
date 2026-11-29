@@ -1,5 +1,7 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 import os.log
 
 /// Turns a path into its page: matches the route, resolves its source, then stamps contextual
@@ -8,13 +10,15 @@ import os.log
 final class PageResolver {
   let logger = Logger(subsystem: "com.audiobrowser", category: "PageResolver")
   private let requests: RequestPipeline
+  private let callbackTimeout: Duration
 
   private var config: BrowserConfig {
     requests.config
   }
 
-  nonisolated init(requests: RequestPipeline) {
+  nonisolated init(requests: RequestPipeline, callbackTimeout: Duration = callbackFallbackTimeout) {
     self.requests = requests
+    self.callbackTimeout = callbackTimeout
   }
 
   /// The page at `path`, uncached and without favorites hydrated, with the lifetime its HTTP
@@ -55,11 +59,24 @@ final class PageResolver {
   /// The `__search__` route's results for `params`, unhydrated. Throws `contentNotFound` when
   /// that route is missing or has neither a callback nor a config.
   func search(_ params: SearchParams) async throws -> [Track] {
+    try await performSearch(params) { try await JSSources.nested(timeout: callbackTimeout, $0) }
+  }
+
+  /// Siri's voice search has no callback timeout of its own (ADR 0002): the intent's deadline
+  /// bounds and cancels it instead.
+  func searchWithoutCallbackTimeout(_ params: SearchParams) async throws -> [Track] {
+    try await performSearch(params) { try await JSSources.nestedWithoutTimeout($0) }
+  }
+
+  private func performSearch(
+    _ params: SearchParams,
+    awaitCallback: nonisolated(nonsending)(() -> Promise<Promise<[Track]>>) async throws -> [Track],
+  ) async throws -> [Track] {
     guard let searchEntry = config.routes?.first(where: { $0.path == SimpleRouter.searchRoutePath }) else {
       throw BrowserError.contentNotFound(path: SimpleRouter.searchRoutePath)
     }
     if let callback = searchEntry.searchCallback {
-      return try await JSSources.nested { callback(params) }
+      return try await awaitCallback { callback(params) }
     }
     if let searchConfig = searchEntry.searchConfig {
       return try await requests.fetchSearch(searchConfig, params: params)
@@ -76,7 +93,10 @@ final class PageResolver {
   ) async throws -> Fetched<ResolvedTrack> {
     if let callback = entry.browseCallback {
       let callbackParam = BrowserSourceCallbackParam(path: path, routeParams: params)
-      return try await Fetched(value: JSSources.browse(callback, callbackParam), lifetime: nil)
+      return try await Fetched(
+        value: JSSources.browse(timeout: callbackTimeout, callback, callbackParam),
+        lifetime: nil,
+      )
     }
 
     if let browseConfig = entry.browseConfig {

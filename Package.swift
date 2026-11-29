@@ -17,6 +17,8 @@ let package = Package(
         "Browser/BrowserPathHelper.swift",
         "Browser/BrowserError.swift",
         "Browser/JSSources.swift",
+        "Browser/PageResolver.swift",
+        "Browser/BrowserManager.swift",
         "Browser/FavoriteSet.swift",
         "Browser/Favorites.swift",
         "Browser/SectionScope.swift",

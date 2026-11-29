@@ -34,6 +34,8 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s`](#spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
   - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw, nothing is kept for the generation, and the next request starts a fresh run.
   - [`@spec a-browse-resolver-that-never-answers-does-not-hold-media-and-search`](#spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search) — When `browseResolver` never answers, media, artwork and search still get the request layer without waiting for it.
+  - [`@spec a-browse-or-search-callback-that-never-answers-fails-after-10-s`](#spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s) — A route's `browseCallback` or `searchCallback` that has not settled 10 s after the call fails with the `callback-error` code, so the app and any car head unit receive an error state rather than a spinner.
+  - [`@spec siris-voice-search-callback-has-no-timeout-of-its-own`](#spec-siris-voice-search-callback-has-no-timeout-of-its-own) — A `searchCallback` run for a Siri voice search carries no 10 s callback timeout of its own; the intent's deadline bounds and cancels it instead.
 - [`@spec a-cancelled-callback-stays-a-cancellation`](#spec-a-cancelled-callback-stays-a-cancellation) — When the request a callback serves is cancelled, the cancellation passes through the callback, and no later layer runs.
   - [`@spec a-cancelled-transform-stays-a-cancellation`](#spec-a-cancelled-transform-stays-a-cancellation) — A cancellation while a transform runs reaches the caller as a cancellation, and the layers after it do not run.
   - [`@spec a-cancelled-media-resolve-stays-a-cancellation`](#spec-a-cancelled-media-resolve-stays-a-cancellation) — A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
@@ -223,6 +225,20 @@ This follows because a layer resolver is a callback the request waits on too.
 > When `browseResolver` never answers, media, artwork and search still get the request layer without waiting for it.
 
 This follows because media, artwork and search never read the browse layer, so a silent `browseResolver` never starts their 10 s clock.
+
+### @spec a-browse-or-search-callback-that-never-answers-fails-after-10-s
+
+> A route's `browseCallback` or `searchCallback` that has not settled 10 s after the call fails with the `callback-error` code, so the app and any car head unit receive an error state rather than a spinner.
+
+This follows because a route callback is a callback the request waits on, and failing with `callback-error` lets CarPlay, Android Auto and the app show their error state instead of waiting forever. Android voice search (`playFromSearch`) keeps this 10 s timeout because it has no outer intent deadline of its own; only iOS Siri voice search is exempt (`siris-voice-search-callback-has-no-timeout-of-its-own`).
+
+### @spec siris-voice-search-callback-has-no-timeout-of-its-own
+
+> A `searchCallback` run for a Siri voice search carries no 10 s callback timeout of its own; the intent's deadline bounds and cancels it instead.
+
+This follows from [ADR 0002](../docs/adr/0002-voice-intents-handled-in-app-via-a-single-play-funnel.md): Siri's play-media intent runs under one 8 s budget from `handle` and cancels its work on expiry, so the callback has no second timer to race against it. Only iOS Siri is exempt — Android voice search has no outer intent budget, so its `searchCallback` keeps the 10 s timeout and sends the formatted `callback-error` to the controller.
+
+Platforms: ios
 
 ## @spec a-cancelled-callback-stays-a-cancellation
 

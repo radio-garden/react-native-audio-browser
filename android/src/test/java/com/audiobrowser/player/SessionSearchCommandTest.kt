@@ -16,10 +16,12 @@ import com.audiobrowser.buildService
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.session
+import com.audiobrowser.util.BrowserPathHelper
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.FailedRequestKind
 import com.margelo.nitro.audiobrowser.FormattedNavigationError
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__vector_Track______SearchParams
+import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.core.Promise
 import java.util.concurrent.TimeUnit
@@ -87,10 +89,18 @@ class SessionSearchCommandTest {
       .availableSessionCommands
       .contains(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH)
 
-  private fun browserConfig(search: Boolean, hits: Array<Track> = emptyArray()): BrowserConfig {
+  private fun browserConfig(
+    search: Boolean,
+    hits: Array<Track> = emptyArray(),
+    failure: Throwable? = null,
+  ): BrowserConfig {
     val found =
       JsPromise<Promise<Array<Track>>>().apply {
-        resolve(JsPromise<Array<Track>>().apply { resolve(hits) }.promise)
+        resolve(
+          JsPromise<Array<Track>>()
+            .apply { if (failure != null) reject(failure) else resolve(hits) }
+            .promise
+        )
       }
     val route =
       TestFixtures.staticRoute(
@@ -111,13 +121,14 @@ class SessionSearchCommandTest {
     )
   }
 
-  /** A browser whose search, if it has one, finds [hits]. */
+  /** A browser whose search, if it has one, finds [hits] or rejects with [failure]. */
   private fun configureBrowser(
     search: Boolean,
     player: Player = this.player,
     hits: Array<Track> = emptyArray(),
+    failure: Throwable? = null,
   ) {
-    val browserManager = BrowserManager().apply { config = browserConfig(search, hits) }
+    val browserManager = BrowserManager().apply { config = browserConfig(search, hits, failure) }
     player.browser =
       mock(
         AudioBrowser::class.java,
@@ -128,7 +139,10 @@ class SessionSearchCommandTest {
               AudioBrowser.GateOutcome(false, null)
             }
             it.method.name.startsWith("getBrowserManager") -> browserManager
-            it.method.name.startsWith("resolveFormattedError") -> FormattedNavigationError("", null)
+            it.method.name.startsWith("resolveFormattedError") -> {
+              val error = it.arguments[0] as NavigationError
+              FormattedNavigationError("${error.code} SEARCH", error.message)
+            }
             else -> RETURNS_DEFAULTS.answer(it)
           }
         },
@@ -326,6 +340,28 @@ class SessionSearchCommandTest {
         .get(5, TimeUnit.SECONDS)
 
     assertEquals(listOf("Hit"), result.value!!.map { it.mediaMetadata.title.toString() })
+  }
+
+  @Test
+  fun `a refused search whose late search fails serves the browse-error tile`() {
+    val callback = impatientPlayer.getMediaSessionCallback()
+    callback.onSearch(librarySession, car, "x", null).get(5, TimeUnit.SECONDS)
+
+    configureBrowser(
+      search = true,
+      player = impatientPlayer,
+      failure = Exception("JS callback outran 10s"),
+    )
+    val result =
+      callback
+        .onGetSearchResult(librarySession, car, "x", 0, Int.MAX_VALUE, null)
+        .get(5, TimeUnit.SECONDS)
+
+    assertEquals(listOf(BrowserPathHelper.ERROR_PATH), result.value?.map { it.mediaId })
+    assertEquals(
+      listOf("CALLBACK_ERROR SEARCH"),
+      result.value?.map { it.mediaMetadata.title.toString() },
+    )
   }
 
   @Test

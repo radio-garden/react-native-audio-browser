@@ -67,4 +67,44 @@ struct JSSourcesTests {
     }
     #expect(message == "signed out")
   }
+
+  @Test func aBrowseCallbackWhoseBridgePromiseNeverSettlesTimesOut() async throws {
+    let param = param
+    let message = await callbackErrorMessage {
+      try await withinTimeLimit {
+        try await JSSources.browse(timeout: .milliseconds(50), { _ in .pending() }, param)
+      }
+    }
+    #expect(message == "JS callback outran 50ms")
+  }
+
+  @Test func aBrowseCallbackWhoseJSPromiseNeverSettlesTimesOut() async throws {
+    let param = param
+    let message = await callbackErrorMessage {
+      try await withinTimeLimit {
+        try await JSSources.browse(timeout: .milliseconds(50), { _ in .resolved(withResult: .third(.pending())) }, param)
+      }
+    }
+    #expect(message == "JS callback outran 50ms")
+  }
+
+  @Test func cancellingAWaitingBrowseCallbackPropagatesCancellation() async throws {
+    let param = param
+    let started = Flag()
+    let task = Task {
+      try await JSSources.browse(timeout: .seconds(5), { _ in
+        started.set()
+        return .resolved(withResult: .third(.pending()))
+      }, param)
+    }
+    try await withinTimeLimit {
+      while !started.isSet {
+        await Task.yield()
+      }
+    }
+    task.cancel()
+    await #expect(throws: CancellationError.self) {
+      _ = try await withinTimeLimit { try await task.value }
+    }
+  }
 }
