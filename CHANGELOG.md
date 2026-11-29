@@ -1,3 +1,22 @@
+## [1.0.0-next.27](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.26...v1.0.0-next.27) (2026-11-29)
+
+### Features
+
+* **ios:** add AudioTap registry and lock-free PCM ring buffer ([5fd07c5](https://github.com/radio-garden/react-native-audio-browser/commit/5fd07c59c0aee57db8def65ff5306a6f45454a24))
+* **ios:** attach iOS 27 MTAudioProcessingTap in AVPlayerEngine ([52008df](https://github.com/radio-garden/react-native-audio-browser/commit/52008df6ea5d9be5bd72fe41c01082a6e160a462)), closes [#if](https://github.com/radio-garden/react-native-audio-browser/issues/if)
+
+### Bug Fixes
+
+* **android:** re-run now-playing formatter when playWhenReady changes ([26efd98](https://github.com/radio-garden/react-native-audio-browser/commit/26efd98f6c436fe7de37e2a9ce0295b15bf5b5dd))
+* **ios:** re-run now-playing formatter on playWhenReady changes in terminal states ([22ef39f](https://github.com/radio-garden/react-native-audio-browser/commit/22ef39f97dd217abd74a43459c59c14508aef0b8))
+* time out silent browseCallback and searchCallback after 10 s ([c84a0a2](https://github.com/radio-garden/react-native-audio-browser/commit/c84a0a291d7738ba925005bb6c30bc4db821ffcd))
+
+### Documentation
+
+* **canon:** specify 10 s timeout for browse and search callbacks ([1dc1e49](https://github.com/radio-garden/react-native-audio-browser/commit/1dc1e49478a6e4086aa62f085aa435de0e2e1732))
+* **canon:** specify native audio tap behaviour ([8da7e21](https://github.com/radio-garden/react-native-audio-browser/commit/8da7e21cdeeba247573fdf40b577c0c5b8244d31))
+* **canon:** specify now-playing formatter re-runs on playWhenReady changes ([844a735](https://github.com/radio-garden/react-native-audio-browser/commit/844a73587ed901cd8f5fa615399c4e0b7786e5e9))
+
 ## [1.0.0-next.26](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.25...v1.0.0-next.26) (2026-11-29)
 
 ### Features
