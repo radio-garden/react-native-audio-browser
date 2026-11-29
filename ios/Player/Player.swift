@@ -406,20 +406,23 @@ final class Player {
     guard now != old else { return }
     published = now
     if old.releasable, !now.releasable { audioSession.cancelRelease(for: self) }
-    if now.playWhenReady != old.playWhenReady {
+    let playWhenReadyChanged = now.playWhenReady != old.playWhenReady
+    let playingStateChanged = now.playing != old.playing || now.buffering != old.buffering
+    let playbackChanged = now.state != old.state || now.errorStatus != old.errorStatus
+    if playWhenReadyChanged {
       callbacks?.playerDidChangePlayWhenReady(now.playWhenReady)
     }
-    if now.playing != old.playing || now.buffering != old.buffering {
+    if playingStateChanged {
       callbacks?.playerDidChangePlayingState(playing)
       // Activated on output, not at setup: activating at launch interrupts other apps' audio.
       if playing.playing || playing.buffering {
         audioSession.activate(for: self) { [weak self] in self?.engine.reactivateNowPlayingSession() }
       }
-      // A stall starting or recovering may leave the state as it was.
-      engine.renderNowPlaying()
     }
-    if now.state != old.state || now.errorStatus != old.errorStatus {
+    if playbackChanged {
       callbacks?.playerDidChangePlayback(Playback(state: now.state, error: now.errorStatus.nitroError))
+    }
+    if playWhenReadyChanged || playbackChanged {
       engine.renderNowPlaying()
     }
     let erred = now.state == .error, wasErred = old.state == .error

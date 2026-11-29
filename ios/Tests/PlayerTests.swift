@@ -1964,6 +1964,44 @@ struct MediaStackEffectTests {
     #expect(cb.publishOrder == ["playback", "renderNowPlaying"])
   }
 
+  /// @canon spec-the-formatter-reruns-when-play-when-ready-changes
+  @Test @MainActor
+  func playDuringPausedLoad_rendersNowPlayingWithPlayWhenReadyTrue() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try loadTrack(c)
+    #expect(c.state == .loading)
+    #expect(!c.playWhenReady)
+    var renders: [(PlaybackState, Bool)] = []
+    eh.onSeamCall = { [unowned c] in
+      if $0 == "renderNowPlaying" { renders.append((c.state, c.playWhenReady)) }
+    }
+
+    c.setPlayWhenReady(true)
+
+    #expect(c.state == .loading)
+    #expect(renders.contains { $0.0 == .loading && $0.1 })
+  }
+
+  /// @canon spec-the-formatter-reruns-when-play-when-ready-changes
+  @Test @MainActor
+  func pauseInError_rendersNowPlayingWithPlayWhenReadyFalse() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.transition(.errorOccurred(.playbackFailed))
+    #expect(c.state == .error)
+    #expect(c.playWhenReady)
+    var renders: [(PlaybackState, Bool)] = []
+    eh.onSeamCall = { [unowned c] in
+      if $0 == "renderNowPlaying" { renders.append((c.state, c.playWhenReady)) }
+    }
+
+    c.pause()
+
+    #expect(c.state == .error)
+    #expect(!c.playWhenReady)
+    #expect(renders.contains { $0.0 == .error && !$0.1 })
+  }
+
   @Test @MainActor
   func activeTrackChange_clearsTheTrackStateBeforeJSHearsIt_thenRendersTheLines() throws {
     let (c, eh, cb, _) = makeCoordinator()
