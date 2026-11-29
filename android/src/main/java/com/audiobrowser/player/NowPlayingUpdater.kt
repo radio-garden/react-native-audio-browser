@@ -101,6 +101,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
   // would flash the track's own line over the formatter's until the async result lands.
   private var formattedTrackId: String? = null
 
+  private var lastFormattedPlayWhenReady: Boolean? = null
+
   private var artworkResolvedForTrack: String? = null
 
   // Square. Matches iOS, which caps the screen width at 1200.
@@ -207,6 +209,13 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
     }
   }
 
+  /** Re-renders when [NowPlayingSurface.playWhenReady] changed since the last render. */
+  fun renderIfPlayWhenReadyChanged() {
+    if (enabled && formatter != null && surface.playWhenReady != lastFormattedPlayWhenReady) {
+      render()
+    }
+  }
+
   /**
    * Stamps the default lines at once, then the formatter's when its result lands, unless a newer
    * render or a track change came first.
@@ -214,6 +223,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
   fun render() {
     val index = surface.currentIndex ?: return
     val track = surface.currentTrack ?: return
+    val playWhenReady = surface.playWhenReady
+    lastFormattedPlayWhenReady = playWhenReady
     renderGeneration += 1
     val generation = renderGeneration
 
@@ -254,7 +265,7 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
         FormatNowPlayingParams(
           track = track,
           timedMetadata = timedMetadata,
-          playWhenReady = surface.playWhenReady,
+          playWhenReady = playWhenReady,
           state = surface.playbackState,
           stalled = stalled,
           error = surface.playbackError,

@@ -170,7 +170,6 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     player.retryLoop?.playIntentChanged(player.shouldPlayWhenReady)
     if (!playWhenReady) player.cancelRetry()
     if (!playWhenReady) player.dropLiveConnection()
-    // Deduped: the ENDED path in setPlaybackState may already have emitted it, before queue-ended.
     player.emitPlayWhenReadyChanged(playWhenReady)
     player.refreshPlayingState()
     player.rebuildIfDueLater()
@@ -258,6 +257,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
         player.setPlaybackState(state)
       }
     }
+    player.nowPlaying.renderIfPlayWhenReadyChanged()
     // The retry loop's state moved with these events, after the session's listeners heard them.
     player.forwardingPlayer.refreshViews()
   }
