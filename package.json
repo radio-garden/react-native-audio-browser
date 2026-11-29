@@ -134,7 +134,8 @@
       "canon/retry.md",
       "canon/controllers.md",
       "canon/now-playing.md",
-      "canon/restore.md"
+      "canon/restore.md",
+      "canon/audio-tap.md"
     ],
     "suites": "canon/platforms",
     "sources": [
