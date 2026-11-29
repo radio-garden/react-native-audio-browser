@@ -2,6 +2,55 @@
 import { ios } from './runners'
 
 /**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-a-tap-attaches-only-while-a-consumer-is-subscribed
+ */
+ios('AudioTapHubTests › tapAttachesOnlyWhileAConsumerIsSubscribed', () => {})
+
+/**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change
+ */
+ios('AudioTapHubTests › consumerSeesPrepareBeforeBuffersAndResetOnStreamChange', () => {})
+
+/**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-a-superseded-stream-cannot-deliver-to-its-successor
+ */
+ios('AudioTapHubTests › supersededStreamCannotDeliverToItsSuccessor', () => {})
+
+/**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-multiple-consumers-share-one-tap
+ */
+ios('AudioTapHubTests › multipleConsumersShareOneTap', () => {})
+
+/**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-an-unsupported-os-reports-unavailable-and-never-attaches
+ */
+ios('AudioTapHubTests › anUnsupportedOSReportsUnavailableAndNeverAttaches', () => {})
+
+/**
+ * ios/Tests/AudioTapHubTests.swift
+ *
+ * @canon spec-buffers-deliver-off-the-audio-thread-in-order
+ */
+ios('AudioTapHubTests › buffersDeliverOffTheAudioThreadInOrder', () => {})
+
+/**
+ * ios/Tests/AudioTapRingBufferTests.swift
+ *
+ * @canon spec-a-slow-consumer-drops-overflow-frames-without-blocking-writes
+ */
+ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingWrites', () => {})
+
+/**
  * ios/Tests/GenerationMemoTests.swift
  *
  * @canon spec-requests-during-a-run-share-it

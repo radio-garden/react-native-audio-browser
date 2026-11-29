@@ -9,6 +9,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/controllers.md`](canon/controllers.md): what a controller's requests do.
 - [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes.
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
+- [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 
@@ -23,6 +24,7 @@ The rest of the library has no units yet. The words the units use are the ones [
 - [`@axiom the-apps-callbacks-cannot-stall-the-library`](#axiom-the-apps-callbacks-cannot-stall-the-library) — A callback the app hands in, such as a resolver, a transform or `media.resolve`, can throw, never answer or be cancelled. The library goes on working whatever the callback does.
 - [`@axiom a-listener-gets-audio-while-it-can-be-had`](#axiom-a-listener-gets-audio-while-it-can-be-had) — While a stream can still deliver audio, the library keeps trying to play it. Once it cannot, the library says so and stops trying.
 - [`@axiom a-controller-gets-what-it-asked-for`](#axiom-a-controller-gets-what-it-asked-for) — A request from the app, a lock screen or a car plays what it asked for. A later request, from anyone, is never undone by an earlier one.
+- [`@axiom a-host-app-can-observe-the-playing-audio`](#axiom-a-host-app-can-observe-the-playing-audio) — A host app can observe the audio the library decodes without replacing the player or disturbing playback.
 <!-- toc:end -->
   <!-- prettier-ignore-end -->
 
@@ -31,6 +33,8 @@ The rest of the library has no units yet. The words the units use are the ones [
 > Code written against the library behaves the same on Android, iOS and web. The platforms differ in how they are built, never in what the app observes.
 
 A difference between platforms is a defect, or a fact of a platform that forces it. Either way, the canon names it. [ADR 0003](docs/adr/0003-players-converge-on-contracts-not-structure.md) states the same choice for the code: the platforms converge on contracts, not on structure.
+
+**Named gap — native audio tapping:** [`canon/audio-tap.md`](canon/audio-tap.md) is implemented on iOS only (`Platforms: ios`); Android (`TeeAudioProcessor` via ExoPlayer) is not implemented yet.
 
 ## @axiom the-apps-callbacks-cannot-stall-the-library
 
@@ -49,3 +53,9 @@ A stream that drops and comes back is the normal case for live audio, so giving 
 > A request from the app, a lock screen or a car plays what it asked for. A later request, from anyone, is never undone by an earlier one.
 
 A controller the listener holds acts on what they see. If it played something else, or undid a newer choice, the listener would lose trust in every control.
+
+## @axiom a-host-app-can-observe-the-playing-audio
+
+> A host app can observe the audio the library decodes without replacing the player or disturbing playback.
+
+Native audio consumers such as speech recognizers or visualizers need direct access to the decoded PCM stream while the library keeps owning decoding, buffering, interruptions and remote controls.
