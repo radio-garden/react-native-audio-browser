@@ -1,3 +1,40 @@
+## [1.0.0-next.25](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.24...v1.0.0-next.25) (2026-11-29)
+
+### Features
+
+* **android:** offer a paused restore on a connected car's card ([581fd6d](https://github.com/radio-garden/react-native-audio-browser/commit/581fd6d4b10464c5ebf7acf20a46b1660e74817d))
+* **ios:** put a paused restore on CarPlay's now-playing when a car connects ([a5cf8c3](https://github.com/radio-garden/react-native-audio-browser/commit/a5cf8c39678abf0ba181c0d094f26bf2d39470ab))
+
+### Bug Fixes
+
+* **android:** fail a layer resolver that has not settled within 10 s ([4ad8364](https://github.com/radio-garden/react-native-audio-browser/commit/4ad8364cb72a6567846c50b48452fb4723ade96a))
+* **android:** keep artwork when the request resolver fails ([4b2ff84](https://github.com/radio-garden/react-native-audio-browser/commit/4b2ff840b76d2dd4d194f3505e7379c3e66cef53))
+* **android:** post no notification for a restore that hasn't played ([51b0d23](https://github.com/radio-garden/react-native-audio-browser/commit/51b0d2322b4715c89cf9fe28d0fafa06b0ef8a98))
+* **ios:** fail a config callback that has not settled within 10 s ([9b36659](https://github.com/radio-garden/react-native-audio-browser/commit/9b366597a69bd5dd0d3d625563f244d21b80ed9b))
+* **ios:** fail a layer resolver that has not settled within 10 s ([a21d54f](https://github.com/radio-garden/react-native-audio-browser/commit/a21d54fb759dcc0abf295155091b15ebc98e9e31))
+* **ios:** keep artwork when the request layer fails ([6a59ac6](https://github.com/radio-garden/react-native-audio-browser/commit/6a59ac69817b8e9458a93012e939e11ce354688f))
+* **ios:** let a cancellation inside media.resolve cancel the media request ([ebdb063](https://github.com/radio-garden/react-native-audio-browser/commit/ebdb063dd8d201b203956c801a4f2088c03d903c))
+* **web:** fail a browse or search whose transform throws ([2796aaa](https://github.com/radio-garden/react-native-audio-browser/commit/2796aaa6ff05e3fd955e4114d17d0afce0757ade))
+* **web:** fail a layer resolver that has not settled within 10 s ([1cf1cad](https://github.com/radio-garden/react-native-audio-browser/commit/1cf1cad4a2ba5d39dbe8fabb0c90436343c2b031))
+* **web:** fail an async config callback that has not settled within 10 s ([9f00e48](https://github.com/radio-garden/react-native-audio-browser/commit/9f00e48504b40c51898fe6f7560933934e62ff1e))
+* **web:** keep a left page's browse failure off the page the user moved to ([3844179](https://github.com/radio-garden/react-native-audio-browser/commit/38441797478b8db898fbd83b5fc70b40c4db2d45))
+* **web:** keep a page and its artwork when the request resolver fails ([889276c](https://github.com/radio-garden/react-native-audio-browser/commit/889276c99978aa28b7e0cc262544ecfe9e49c78f))
+
+### Code Refactors
+
+* **android:** extract stall rule into StallTracker ([a8ea5f3](https://github.com/radio-garden/react-native-audio-browser/commit/a8ea5f3fa8b509edaec77293856ff760756910e7))
+* **android:** give the resolve and transform sequences one home ([20f17b4](https://github.com/radio-garden/react-native-audio-browser/commit/20f17b40954eca5ebd28a3e8f35e94fed862c8fd))
+* drop the 10 s sharing window from GenerationMemo ([8ea45dc](https://github.com/radio-garden/react-native-audio-browser/commit/8ea45dc0fd48bcb3fc732bb70a60a1a1491a5d09))
+* **web:** hand content resolution the navigation id from navigate ([e361f60](https://github.com/radio-garden/react-native-audio-browser/commit/e361f6026d8058720232b19234e0ee3f81d0c6eb))
+* **web:** route every async config callback through awaitAsyncConfig ([0594ff6](https://github.com/radio-garden/react-native-audio-browser/commit/0594ff676eab966de1de11fb700999b4054a7e76))
+
+### Documentation
+
+* **canon:** drop the request gaps this branch closes ([2d8f435](https://github.com/radio-garden/react-native-audio-browser/commit/2d8f435563b2fec1ae05fe02028d0ec1ecd3fe30))
+* **canon:** drop the silent layer resolver gaps ([2e47895](https://github.com/radio-garden/react-native-audio-browser/commit/2e47895b488d9c05220152022ba4380cf272fe99))
+* record when a restored session claims a connected car's card ([c73fe88](https://github.com/radio-garden/react-native-audio-browser/commit/c73fe88773548fc18d2af407201d030075826966))
+* **web:** name the iOS step that runs media.resolve last ([f813576](https://github.com/radio-garden/react-native-audio-browser/commit/f81357688e337d261750653d0531138588c91e05))
+
 ## [1.0.0-next.24](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.23...v1.0.0-next.24) (2026-11-28)
 
 ### Documentation
