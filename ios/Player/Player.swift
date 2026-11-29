@@ -97,7 +97,7 @@ final class Player {
 
   private let persistenceDefaults: UserDefaults
   private let persistenceSaveInterval: Duration
-  private lazy var persistence = PlaybackPersistence(
+  lazy var persistence = PlaybackPersistence(
     defaults: persistenceDefaults, saveInterval: persistenceSaveInterval,
   ) { [unowned self] in
     currentTrack.map {
@@ -165,9 +165,13 @@ final class Player {
   var currentTrack: Track? { queue.currentTrack }
   var nitroPlaybackError: PlaybackError? { errorStatus.nitroError }
 
+  private(set) var repeatModeVersion = 0
+  private(set) var shuffleVersion = 0
+
   var repeatMode: RepeatMode {
     get { queue.repeatMode }
     set {
+      repeatModeVersion += 1
       guard queue.repeatMode != newValue else { return }
       queue.repeatMode = newValue
       engine.updateRemoteRepeatMode(newValue)
@@ -183,6 +187,7 @@ final class Player {
   var shuffleEnabled: Bool {
     get { queue.shuffleEnabled }
     set {
+      shuffleVersion += 1
       guard queue.shuffleEnabled != newValue else { return }
       queue.shuffleEnabled = newValue
       engine.updateRemoteShuffleMode(newValue)
@@ -795,7 +800,7 @@ final class Player {
     beginLoad()
     if let start { deferredSeek.capture(start) }
 
-    // Published by the .trackLoading or .trackUnloaded transition below, even when it is a no-op.
+    // Published by the transition below (.trackLoading, .trackParked, .errorOccurred, or .trackUnloaded).
     errorStatus = .none
 
     let shouldContinuePlayback = playWhenReady
@@ -804,15 +809,22 @@ final class Player {
       engine.stopObservingItem()
       engine.pause()
 
-      // Loading first, so the setter does not play the item that is gone.
-      transition(.trackLoading)
+      let parkImmediately = loadingOnPlay && !toPlay && currentTrack.src != nil
+      if !parkImmediately {
+        // Loading first, so the setter does not play the item that is gone.
+        transition(.trackLoading)
+      }
       setPlayWhenReady(shouldContinuePlayback)
 
       engine.loadNowPlayingMetadata(for: currentTrack)
       persistence.save()
 
-      if let src = currentTrack.src {
-        connect(src: src, track: currentTrack, loadingOnPlay: loadingOnPlay)
+      if parkImmediately {
+        resetPlayedSinceConnect()
+        if currentTrack.live == true { engine.replaceItemWithNowPlayingCarrier() }
+        parkForReloadOnPlay(event: .trackParked)
+      } else if let src = currentTrack.src {
+        connect(src: src, track: currentTrack)
       } else {
         logger.error("No src for track \(currentTrack.path ?? currentTrack.title)")
         engine.clearItem()
@@ -987,10 +999,9 @@ final class Player {
 
   private var connectionItemPrepared = false
 
-  private func connect(src: String, track: Track, shortStartBuffer: Bool = false, loadingOnPlay: Bool = false) {
+  private func connect(src: String, track: Track, shortStartBuffer: Bool = false) {
     resetPlayedSinceConnect()
     if track.live == true, !toPlay { return deferIdleLivePark() }
-    if loadingOnPlay, !toPlay { return parkForReloadOnPlay() }
     connectionItemPrepared = false
     retry.connectionStarted()
     engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
@@ -1004,11 +1015,11 @@ final class Player {
     reloadResolving(startFromCurrentTime: true)
   }
 
-  private func parkForReloadOnPlay() {
+  private func parkForReloadOnPlay(event: PlaybackEvent = .retryCancelled) {
     retry.cancel()
     if let position = reloadPosition { deferredSeek.capture(position) }
     load?.reloadOnPlay = true
-    transition(.retryCancelled)
+    transition(event)
   }
 
   /// A live stream holds a connection only while it is to play: a paused AVPlayer goes on reading
@@ -1277,36 +1288,27 @@ final class Player {
 
   // MARK: - Resume
 
-  /// The last persisted session; nil when nothing was persisted, or its track has since become
-  /// `disabled`, which never plays.
-  func persistedSession() -> PersistedPlaybackState? {
-    guard let snapshot = persistence.load() else {
-      logger.error("resume: nothing persisted")
-      return nil
-    }
-    guard snapshot.track.disabled != true else {
-      logger.info("resume: persisted track is disabled — refusing")
-      return nil
-    }
-    return snapshot
-  }
-
   /// Loads a persisted session: its settings, then its queue — `expanded`, the expansion of the
   /// track's contextual path, else the stored queue, else the track alone. `playWhenReady` true
   /// plays it (a cold-start resume); nil keeps the intent, so a paused restore opens no stream.
-  /// `repeatMode`, when set, replaces the stored one.
+  /// `restoreRepeatMode` / `restoreShuffle` are false when the caller moved them since setup.
   func restore(
     _ snapshot: PersistedPlaybackState,
     queue expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?,
     playWhenReady: Bool?,
-    repeatMode explicitRepeatMode: RepeatMode? = nil,
+    restoreRepeatMode: Bool = true,
+    restoreShuffle: Bool = true,
   ) {
     let track = snapshot.track.toNitro()
     logger.info("restore: loading the persisted session")
     // Settings first: `setQueue` builds the shuffle order, and the mode events then precede the
     // queue change, as on Android.
-    repeatMode = explicitRepeatMode ?? RepeatMode(fromString: snapshot.repeatMode) ?? .off
-    shuffleEnabled = snapshot.shuffleEnabled
+    if restoreRepeatMode {
+      repeatMode = RepeatMode(fromString: snapshot.repeatMode) ?? .off
+    }
+    if restoreShuffle {
+      shuffleEnabled = snapshot.shuffleEnabled
+    }
     rate = snapshot.playbackSpeed
     let startMs = track.live == true ? nil : snapshot.positionMs
     let stored = snapshot.storedQueue ?? ([track], 0)

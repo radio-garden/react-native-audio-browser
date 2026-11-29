@@ -9,11 +9,13 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaSession
 import com.audiobrowser.Callbacks
 import com.audiobrowser.model.PlayerUpdateOptions
+import com.audiobrowser.util.RepeatModeFactory
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.RemoteJumpBackwardEvent
 import com.margelo.nitro.audiobrowser.RemoteJumpForwardEvent
 import com.margelo.nitro.audiobrowser.RemoteSeekEvent
+import com.margelo.nitro.audiobrowser.RepeatMode
 import com.margelo.nitro.audiobrowser.Track
 
 /**
@@ -104,6 +106,8 @@ internal class InterceptingPlayer(
   private val replaceTracks: (tracks: List<Track>) -> Unit,
   private val playPlayer: () -> Unit,
   private val stopPlayer: () -> Unit,
+  private val setRepeat: (RepeatMode) -> Unit,
+  private val setShuffle: (Boolean) -> Unit,
 ) : ForwardingPlayer(player) {
 
   private val engineListeners = mutableSetOf<MediaPlayer.Listener>()
@@ -189,6 +193,10 @@ internal class InterceptingPlayer(
   override fun setPlayWhenReady(playWhenReady: Boolean) = if (playWhenReady) play() else pause()
 
   override fun stop() = intercept({ it.handleRemoteStop() }) { stopPlayer() }
+
+  override fun setRepeatMode(repeatMode: Int) = setRepeat(RepeatModeFactory.fromMedia3(repeatMode))
+
+  override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) = setShuffle(shuffleModeEnabled)
 
   override fun seekToNext() =
     intercept({ it.handleRemoteNext() }) { moveAndLoad { super.seekToNext() } }

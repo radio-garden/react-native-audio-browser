@@ -359,6 +359,62 @@ android('NowPlayingUpdaterTest › a throwing formatter after a result restores 
 android('NowPlayingUpdaterTest › formatter params carry surface state', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-paused-restore-reports-paused-at-once
+ */
+android('PlayerRestoreTest › a paused restore reports paused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-setup-with-a-session-to-restore-starts-paused
+ */
+android('PlayerRestoreTest › a setup asking to play restores paused, with no intent raised on the way', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-disabled-persisted-track-is-not-restored
+ */
+android('PlayerRestoreTest › a disabled persisted track is not restored and keeps the setup intent', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+android('PlayerRestoreTest › a repeat mode changed during the expansion is kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+android('PlayerRestoreTest › a repeat mode set to off during the expansion is kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+android('PlayerRestoreTest › a shuffle change during the expansion is kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+android('PlayerRestoreTest › shuffle turned off during the expansion is kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+android('PlayerRestoreTest › a controller repeat or shuffle change during the expansion is kept', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/PlayerRetryTest.kt
  *
  * @canon spec-a-player-that-gave-up-stays-in-error-when-the-network-returns

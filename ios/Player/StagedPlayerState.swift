@@ -7,7 +7,7 @@ final class StagedPlayerState {
   private let onRepeatModeChanged: (RepeatMode) -> Void
   private let onPlayWhenReadyChanged: (Bool) -> Void
   private var setupsInFlight = 0
-  private(set) var stagedRepeatMode: RepeatMode?
+  private var stagedRepeatMode: RepeatMode?
   private var stagedPlayWhenReady: Bool?
   private var heardRepeatMode = RepeatMode.off
   private var heardPlayWhenReady = false
@@ -30,16 +30,20 @@ final class StagedPlayerState {
   }
 
   /// Closes a setup's window; every setup calls it once. `player` is the one it built, which takes
-  /// what is staged, or `nil` when a JS reload dropped this instance before it built one.
-  func setupFinished(player: Player?) {
+  /// what is staged, or `nil` when a JS reload dropped this instance before it built one. Returns
+  /// whether this closed the last queued setup.
+  @discardableResult
+  func setupFinished(player: Player?) -> Bool {
     setupsInFlight -= 1
-    if setupsInFlight == 0 {
+    let closed = setupsInFlight == 0
+    if closed {
       if let player, let stagedRepeatMode { player.repeatMode = stagedRepeatMode }
       if let player, let stagedPlayWhenReady { player.setPlayWhenReady(stagedPlayWhenReady) }
       stagedRepeatMode = nil
       stagedPlayWhenReady = nil
     }
     announce()
+    return closed
   }
 
   /// Tells listeners what the getters answer, where it differs from what they last heard.

@@ -8,6 +8,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/retry.md`](canon/retry.md): how playback retries and recovers.
 - [`canon/controllers.md`](canon/controllers.md): what a controller's requests do.
 - [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes.
+- [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 

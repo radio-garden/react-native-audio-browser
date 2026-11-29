@@ -80,7 +80,12 @@ class PlayerRestoreTest {
 
   private fun assertPausedRestoreStays(moves: () -> Unit) {
     val track = station("a").copy(live = false)
-    player.restore(session(track, listOf(track), 0), expanded = null)
+    player.restore(
+      session(track, listOf(track), 0),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
     idle()
     val generation = player.playGeneration
 
@@ -96,26 +101,47 @@ class PlayerRestoreTest {
   fun `restores the stored queue at its station`() {
     val queue = listOf(station("a"), station("b"), station("c"))
 
-    player.restore(session(queue[1], queue, 1), expanded = null)
+    player.restore(
+      session(queue[1], queue, 1),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
 
     assertEquals(listOf("a", "b", "c"), ids)
     assertEquals(1, player.currentIndex)
     assertFalse(player.playWhenReady)
   }
 
+  /** @canon spec-a-paused-restore-reports-paused-at-once */
   @Test
   fun `a paused restore reports paused`() {
-    player.restore(session(station("a"), listOf(station("a")), 0), expanded = null)
+    val callbacks = mock(Callbacks::class.java)
+    player.setCallbacks(callbacks)
+
+    player.restore(
+      session(station("a"), listOf(station("a")), 0),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
     idle()
 
     assertEquals(PlaybackState.PAUSED, player.playbackState)
+    verify(callbacks, times(1)).onPlaybackChanged(Playback(PlaybackState.PAUSED, null))
+    verify(callbacks, never()).onPlaybackChanged(Playback(PlaybackState.LOADING, null))
   }
 
   @Test
   fun `a paused restore opens no stream and shows the session an idle player`() {
     val queue = listOf(station("a"), station("b"))
 
-    player.restore(session(queue[0], queue, 0), expanded = null)
+    player.restore(
+      session(queue[0], queue, 0),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
     idle()
 
     assertEquals(MediaPlayer.STATE_IDLE, engineState)
@@ -128,7 +154,12 @@ class PlayerRestoreTest {
 
   @Test
   fun `play after a restore connects the station`() {
-    player.restore(session(station("a"), listOf(station("a")), 0), expanded = null)
+    player.restore(
+      session(station("a"), listOf(station("a")), 0),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
     idle()
 
     player.play()
@@ -143,7 +174,12 @@ class PlayerRestoreTest {
   fun `a play sent while the restore ran plays the restored station`() {
     player.play()
 
-    player.restore(session(station("a"), listOf(station("a")), 0), expanded = null)
+    player.restore(
+      session(station("a"), listOf(station("a")), 0),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
 
     assertTrue(player.playWhenReady)
     assertNotEquals(MediaPlayer.STATE_IDLE, engineState)
@@ -153,7 +189,12 @@ class PlayerRestoreTest {
   fun `an expanded queue wins over the stored one`() {
     val expanded = ExpandedQueue(arrayOf(station("x"), station("b"), station("y")), 1, "/page")
 
-    player.restore(session(station("b"), listOf(station("b")), 0), expanded)
+    player.restore(
+      session(station("b"), listOf(station("b")), 0),
+      expanded,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
 
     assertEquals(listOf("x", "b", "y"), ids)
     assertEquals(1, player.currentIndex)
@@ -162,14 +203,24 @@ class PlayerRestoreTest {
 
   @Test
   fun `a stored queue whose index is not the station restores the station alone`() {
-    player.restore(session(station("b"), listOf(station("a"), station("c")), 1), expanded = null)
+    player.restore(
+      session(station("b"), listOf(station("a"), station("c")), 1),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
 
     assertEquals(listOf("b"), ids)
   }
 
   @Test
   fun `a session saved without a queue restores the station alone`() {
-    player.restore(session(station("b")), expanded = null)
+    player.restore(
+      session(station("b")),
+      expanded = null,
+      restoreRepeatMode = true,
+      restoreShuffle = true,
+    )
 
     assertEquals(listOf("b"), ids)
     assertEquals(RepeatMode.QUEUE, player.repeatMode)
@@ -182,13 +233,7 @@ class PlayerRestoreTest {
       RestoreExpansion.Unavailable
     },
   ) = runBlocking {
-    PlaybackRestore.run(
-      player,
-      saved,
-      player.queueVersion,
-      PlaybackStateStore.clearGeneration,
-      expand,
-    ) {
+    PlaybackRestore.run(player, saved, PlaybackRestore.Baseline.capture(player), expand = expand) {
       isCurrent
     }
   }
@@ -201,9 +246,6 @@ class PlayerRestoreTest {
     idle()
   }
 
-  /**
-   * As AudioBrowser.applySetupState sets up: the intent and repeat mode staged, then the restore.
-   */
   private fun setUp(
     restore: Boolean = true,
     playWhenReady: Boolean? = true,
@@ -211,14 +253,17 @@ class PlayerRestoreTest {
     expand: suspend (PlaybackStateStore.PersistedState) -> RestoreExpansion = {
       RestoreExpansion.Unavailable
     },
-  ): Boolean? {
-    val generation = PlaybackStateStore.clearGeneration
-    val session = PlaybackRestore.sessionForSetup(player, restore, repeatMode)
-    val intent = PlaybackRestore.setupIntent(playWhenReady, session)
-    repeatMode?.let { player.repeatMode = it }
-    intent?.let { player.applySetupPlayWhenReady(it) }
-    session?.let { PlaybackRestore.start(player, it, generation, MainScope(), expand) { true } }
-    return intent
+  ) {
+    PlaybackRestore.applySetup(
+      player,
+      restore = restore,
+      repeatMode = repeatMode,
+      playWhenReady = playWhenReady,
+      scope = MainScope(),
+      expand = expand,
+    ) {
+      true
+    }
   }
 
   @Test
@@ -304,6 +349,7 @@ class PlayerRestoreTest {
     assertFalse(player.restoredUnprepared)
   }
 
+  /** @canon spec-a-setup-with-a-session-to-restore-starts-paused */
   @Test
   fun `a setup asking to play restores paused, with no intent raised on the way`() {
     player.setQueue(arrayOf(station("a"), station("b")), startIndex = 1, prepare = false)
@@ -313,10 +359,9 @@ class PlayerRestoreTest {
     val callbacks = mock(Callbacks::class.java)
     player.setCallbacks(callbacks)
 
-    val intent = setUp()
+    setUp()
     idle()
 
-    assertEquals(false, intent)
     assertEquals(listOf("a", "b"), ids)
     assertEquals(1, player.currentIndex)
     assertFalse(player.playWhenReady)
@@ -335,7 +380,7 @@ class PlayerRestoreTest {
     player.clear()
     idle()
 
-    val intent = setUp()
+    setUp()
     // A media button, before the launched restore first runs.
     player.play()
     idle()
@@ -351,10 +396,10 @@ class PlayerRestoreTest {
     player.playbackStateStore.save()
     player.clear()
 
-    val intent = setUp(restore = false)
+    setUp(restore = false)
     idle()
 
-    assertEquals(true, intent)
+    assertTrue(player.playWhenReady)
     assertTrue(player.isEmpty)
   }
 
@@ -363,9 +408,10 @@ class PlayerRestoreTest {
     persist(listOf(station("a")))
     player.setQueue(arrayOf(station("current")), prepare = false)
 
-    assertEquals(true, setUp())
+    setUp()
     idle()
 
+    assertTrue(player.playWhenReady)
     assertEquals(listOf("current"), ids)
   }
 
@@ -412,17 +458,13 @@ class PlayerRestoreTest {
   fun `a clear between reading the session and starting the restore restores nothing`() {
     persist(listOf(station("a")))
 
-    val generation = PlaybackStateStore.clearGeneration
-    val session = PlaybackRestore.sessionForSetup(player, restore = true, repeatMode = null)!!
+    val baseline = PlaybackRestore.Baseline.capture(player)
+    val session = PlaybackRestore.sessionForSetup(player, restore = true)!!
     PlaybackStateStore.clear(RuntimeEnvironment.getApplication())
-    PlaybackRestore.start(
-      player,
-      session,
-      generation,
-      MainScope(),
-      { RestoreExpansion.Unavailable },
-    ) {
-      true
+    runBlocking {
+      PlaybackRestore.run(player, session, baseline, expand = { RestoreExpansion.Unavailable }) {
+        true
+      }
     }
     idle()
 
@@ -436,17 +478,132 @@ class PlayerRestoreTest {
 
     PlaybackStateStore.clear(RuntimeEnvironment.getApplication())
 
-    assertEquals(true, setUp())
+    setUp()
     idle()
+    assertTrue(player.playWhenReady)
     assertTrue(player.isEmpty)
   }
 
   @Test
   fun `nothing persisted restores nothing and keeps the intent`() {
-    assertEquals(true, setUp())
+    setUp()
     idle()
 
     assertTrue(player.isEmpty)
     assertTrue(player.playWhenReady)
+  }
+
+  /** @canon spec-a-disabled-persisted-track-is-not-restored */
+  @Test
+  fun `a disabled persisted track is not restored and keeps the setup intent`() {
+    persist(listOf(station("a").copy(disabled = true)))
+
+    setUp(playWhenReady = true)
+    idle()
+
+    assertTrue(player.playWhenReady)
+    assertTrue(player.isEmpty)
+  }
+
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
+  @Test
+  fun `a repeat mode changed during the expansion is kept`() {
+    player.repeatMode = RepeatMode.QUEUE
+    persist(listOf(station("a")))
+
+    setUp {
+      player.repeatMode = RepeatMode.TRACK
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertEquals(RepeatMode.TRACK, player.repeatMode)
+    assertEquals(RepeatMode.TRACK, player.playbackStateStore.repeatMode)
+  }
+
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
+  @Test
+  fun `a repeat mode set to off during the expansion is kept`() {
+    player.playbackStateStore.repeatMode = RepeatMode.QUEUE
+    persist(listOf(station("a")))
+
+    setUp {
+      player.repeatMode = RepeatMode.OFF
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertEquals(RepeatMode.OFF, player.repeatMode)
+    assertEquals(RepeatMode.OFF, player.playbackStateStore.repeatMode)
+  }
+
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
+  @Test
+  fun `a shuffle change during the expansion is kept`() {
+    player.shuffleMode = false
+    persist(listOf(station("a")))
+
+    setUp {
+      player.shuffleMode = true
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertTrue(player.shuffleMode)
+    assertTrue(player.playbackStateStore.shuffleEnabled)
+  }
+
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
+  @Test
+  fun `shuffle turned off during the expansion is kept`() {
+    player.playbackStateStore.shuffleEnabled = true
+    persist(listOf(station("a")))
+
+    setUp {
+      player.shuffleMode = false
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertFalse(player.shuffleMode)
+    assertFalse(player.playbackStateStore.shuffleEnabled)
+  }
+
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
+  @Test
+  fun `a controller repeat or shuffle change during the expansion is kept`() {
+    player.playbackStateStore.repeatMode = RepeatMode.QUEUE
+    player.playbackStateStore.shuffleEnabled = false
+    persist(listOf(station("a")))
+
+    setUp {
+      player.forwardingPlayer.repeatMode = MediaPlayer.REPEAT_MODE_ONE
+      player.forwardingPlayer.shuffleModeEnabled = true
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertEquals(RepeatMode.TRACK, player.repeatMode)
+    assertEquals(RepeatMode.TRACK, player.playbackStateStore.repeatMode)
+    assertTrue(player.shuffleMode)
+    assertTrue(player.playbackStateStore.shuffleEnabled)
+  }
+
+  @Test
+  fun `an engine repeat or shuffle update during expansion does not skip persisted settings`() {
+    player.playbackStateStore.repeatMode = RepeatMode.QUEUE
+    player.playbackStateStore.shuffleEnabled = true
+    persist(listOf(station("a")))
+
+    setUp {
+      // Mirrors RemoteSwitchingPlayer.handOverToLocal writing directly to local ExoPlayer.
+      player.exoPlayer.repeatMode = MediaPlayer.REPEAT_MODE_OFF
+      player.exoPlayer.shuffleModeEnabled = false
+      RestoreExpansion.Unavailable
+    }
+    idle()
+
+    assertEquals(RepeatMode.QUEUE, player.repeatMode)
+    assertTrue(player.shuffleMode)
   }
 }

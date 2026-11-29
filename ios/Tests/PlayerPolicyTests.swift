@@ -1760,7 +1760,7 @@ struct PlayerReviewRegressionTests {
     PlaybackPersistence(defaults: defaults) { saved }.save()
 
     let player = makePlayer()
-    let session = try #require(player.persistedSession())
+    let session = try #require(player.persistence.loadSession())
     player.restore(session, queue: nil, playWhenReady: true)
     #expect(player.currentTrack?.id == "t1")
     #expect(player.deferredSeek.target == 30)
@@ -1778,7 +1778,7 @@ struct PlayerReviewRegressionTests {
       queue: nil, queueIndex: nil,
     )
     PlaybackPersistence(defaults: defaults) { saved }.save()
-    #expect(makePlayer().persistedSession() == nil)
+    #expect(makePlayer().persistence.loadSession() == nil)
   }
 
   @Test func aTrackChangeClearsTheRetryingErrorOfTheTrackItLeaves() async throws {

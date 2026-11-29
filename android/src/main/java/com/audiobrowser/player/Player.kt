@@ -494,9 +494,17 @@ internal constructor(
         sessionPlayer.playbackSuppressionReason == MediaPlayer.PLAYBACK_SUPPRESSION_REASON_NONE &&
         !retryFocus.suppressed
 
+  internal var repeatModeVersion = 0
+    private set
+
+  internal var shuffleVersion = 0
+    private set
+
   var repeatMode: RepeatMode
     get() = RepeatModeFactory.fromMedia3(sessionPlayer.repeatMode)
     internal set(value) {
+      repeatModeVersion++
+      playbackStateStore.repeatMode = value
       sessionPlayer.repeatMode = RepeatModeFactory.toMedia3(value)
     }
 
@@ -508,6 +516,8 @@ internal constructor(
   var shuffleMode: Boolean
     get() = sessionPlayer.shuffleModeEnabled
     set(value) {
+      shuffleVersion++
+      playbackStateStore.shuffleEnabled = value
       sessionPlayer.shuffleModeEnabled = value
     }
 
@@ -760,6 +770,8 @@ internal constructor(
         replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
+        setRepeat = { repeatMode = it },
+        setShuffle = { shuffleMode = it },
       )
     forwardingPlayer.addEngineListener(playerListener)
     if (::mediaSession.isInitialized) mediaSession.player = forwardingPlayer
@@ -923,8 +935,13 @@ internal constructor(
    * the track alone, keeping the play intent. Without the intent nothing loads until a play, and
    * the session reads the player as idle.
    */
-  internal fun restore(state: PlaybackStateStore.PersistedState, expanded: ExpandedQueue?) {
-    playbackStateStore.restore(state)
+  internal fun restore(
+    state: PlaybackStateStore.PersistedState,
+    expanded: ExpandedQueue?,
+    restoreRepeatMode: Boolean,
+    restoreShuffle: Boolean,
+  ) {
+    playbackStateStore.restore(state, restoreRepeatMode, restoreShuffle)
     val queue = PlaybackRestore.queue(state, expanded)
     val load = playWhenReady
     // An emptied engine sits in ENDED, where setting items loads them without a prepare().
