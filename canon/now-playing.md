@@ -11,6 +11,7 @@ What the `nowPlaying` formatter receives and what its result publishes. The axio
   - [`@spec the-formatter-receives-the-playback-state-with-stall-and-error`](#spec-the-formatter-receives-the-playback-state-with-stall-and-error) — Each call to the `nowPlaying` formatter carries `state`, taken from the same playback snapshot as `playWhenReady`, `stalled` and `error`.
   - [`@spec an-empty-formatter-result-restores-the-tracks-own-lines`](#spec-an-empty-formatter-result-restores-the-tracks-own-lines) — When the `nowPlaying` formatter returns `{}` (or `undefined`, which the JS wrapper turns into `{}`), every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
   - [`@spec a-throwing-formatter-restores-the-tracks-own-lines`](#spec-a-throwing-formatter-restores-the-tracks-own-lines) — When the `nowPlaying` formatter throws, every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
+  - [`@spec the-formatter-reruns-when-play-when-ready-changes`](#spec-the-formatter-reruns-when-play-when-ready-changes) — When `playWhenReady` changes while a track is active, the `nowPlaying` formatter runs again with the new `playWhenReady` even if `state` does not change.
 <!-- toc:end -->
   <!-- prettier-ignore-end -->
 
@@ -43,3 +44,9 @@ This follows because `undefined` and `{}` share the contract to keep the track's
 > When the `nowPlaying` formatter throws, every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
 
 This follows because a failing formatter must not leave stale custom metadata on the lock screen or in the car.
+
+### @spec the-formatter-reruns-when-play-when-ready-changes
+
+> When `playWhenReady` changes while a track is active, the `nowPlaying` formatter runs again with the new `playWhenReady` even if `state` does not change.
+
+This follows because a formatter that derives status lines from `playWhenReady` and `state` together — such as distinguishing a paused load from an active one, or clearing play intent on a failed track — would otherwise leave stale lines on the lock screen and in the car until the next state transition.
