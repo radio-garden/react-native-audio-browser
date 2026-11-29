@@ -127,7 +127,7 @@ object TrackFactory {
       metadataBuilder(track, MediaExtrasBuilder.buildNavigation(track, section))
         .setArtworkUri(icon?.toUri())
         .build()
-    return buildMediaItem(track, metadata)
+    return buildMediaItem(track, metadata, queueMediaId(track))
   }
 
   fun toMedia3(tracks: Array<Track>): List<MediaItem> {
@@ -141,7 +141,7 @@ object TrackFactory {
       metadataBuilder(track, MediaExtrasBuilder.build(track))
         .setArtworkUri(artwork?.toUri())
         .build()
-    return buildMediaItem(track, metadata)
+    return buildMediaItem(track, metadata, queueMediaId(track))
   }
 
   /**
@@ -149,7 +149,12 @@ object TrackFactory {
    * headers and SVG rendering apply in this process and no bytes cross the Binder. Other artwork
    * (another package's resources, resources by name, `file://`) passes through unchanged.
    */
-  fun toBrowseMediaItem(track: Track, routes: ArtworkRoutes, section: Section? = null): MediaItem {
+  fun toBrowseMediaItem(
+    track: Track,
+    routes: ArtworkRoutes,
+    section: Section? = null,
+    mediaId: String = browseMediaId(track),
+  ): MediaItem {
     val artwork =
       artworkUri(track)?.let {
         routes.route(it, track.artworkSource?.headers, isSvg(track), pinned = false) ?: it
@@ -158,7 +163,27 @@ object TrackFactory {
       metadataBuilder(track, MediaExtrasBuilder.build(track, section))
         .setArtworkUri(artwork?.toUri())
         .build()
-    return buildMediaItem(track, metadata)
+    return buildMediaItem(track, metadata, mediaId)
+  }
+
+  // Queue items keep the stable `id` (ADR 0008); browsable tracks keep `path` so parentIds stay
+  // resolvable.
+  private fun queueMediaId(track: Track): String {
+    val stableId = if (track.src != null) track.id?.takeUnless { it.isBlank() } else null
+    return stableId
+      ?: track.path
+      ?: track.src
+      ?: throw IllegalArgumentException(
+        "Track must have either path or src defined. Track: title='${track.title}', artist='${track.artist}'"
+      )
+  }
+
+  // Playable browse rows carry their contextual `path` (ADR 0016) so a tap names the list it came
+  // from even when a controller opens a subscribed level without onGetChildren.
+  private fun browseMediaId(track: Track): String {
+    val contextualPath =
+      if (track.src != null) track.path?.takeIf(BrowserPathHelper::isContextual) else null
+    return contextualPath ?: queueMediaId(track)
   }
 
   private fun isSvg(track: Track): Boolean =
@@ -180,20 +205,7 @@ object TrackFactory {
       .setExtras(extras)
       .setFavorite(track.favorited, playable = track.src != null)
 
-  private fun buildMediaItem(track: Track, metadata: MediaMetadata): MediaItem {
-    // Android Auto marks the now-playing browse row by exact mediaId equality with the player's
-    // current item, and a loaded track's `src` can differ textually from the row's, so a playable
-    // track uses its `id`, then `path`, deliberately not Track.identity (ADR 0008). The id is also
-    // context-free: the same item gets the same mediaId in every tab. Browsable tracks keep `path`
-    // so navigation parentIds stay resolvable.
-    val stableId = if (track.src != null) track.id?.takeUnless { it.isBlank() } else null
-    val mediaId =
-      stableId
-        ?: track.path
-        ?: track.src
-        ?: throw IllegalArgumentException(
-          "Track must have either path or src defined. Track: title='${track.title}', artist='${track.artist}'"
-        )
+  private fun buildMediaItem(track: Track, metadata: MediaMetadata, mediaId: String): MediaItem {
     return MediaItem.Builder()
       .setMediaId(mediaId)
       .setUri(track.src)

@@ -204,12 +204,17 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     controller: MediaSession.ControllerInfo,
     mediaId: String,
     rating: Rating,
-  ): ListenableFuture<SessionResult> =
-    if (mediaId == session.player.currentMediaItem?.mediaId) {
+  ): ListenableFuture<SessionResult> {
+    val current = session.player.currentMediaItem?.mediaId
+    val sameItem =
+      current != null &&
+        BrowserPathHelper.trackIdOf(mediaId) == BrowserPathHelper.trackIdOf(current)
+    return if (sameItem) {
       onSetRating(session, controller, rating)
     } else {
       super.onSetRating(session, controller, mediaId, rating)
     }
+  }
 
   @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
   override fun onGetLibraryRoot(
@@ -536,10 +541,14 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     // parent container's metadata.
     val track = browserManager.trackFor(mediaId)
     if (track != null) {
-      return LibraryResult.ofItem(TrackFactory.toBrowseMediaItem(track, player.artworkRoutes), null)
+      return LibraryResult.ofItem(
+        TrackFactory.toBrowseMediaItem(track, player.artworkRoutes, mediaId = mediaId),
+        null,
+      )
     }
-    if (browserManager.answersOnlyByFindTrack(mediaId))
+    if (browserManager.answersOnlyByFindTrack(mediaId) || BrowserPathHelper.isContextual(mediaId)) {
       return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+    }
 
     return try {
       val resolvedTrack = browserManager.resolve(mediaId)

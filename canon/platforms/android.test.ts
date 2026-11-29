@@ -550,3 +550,24 @@ android('SkipInPlaceTest › a controller\'s pick of a queue item after a failed
  * @canon spec-a-controllers-next-after-a-failed-load-loads-the-next-item
  */
 android('SkipInPlaceTest › a controller\'s skip to the next item after a failed load loads it, the session not kept alive', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/TappedListQueueTest.kt
+ *
+ * @canon spec-a-tap-queues-the-list-it-was-tapped-in
+ */
+android('TappedListQueueTest › a tap on a row queues that row\'s list after another list re-keyed the track', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/TappedListQueueTest.kt
+ *
+ * @canon spec-a-tap-queues-the-list-it-was-tapped-in
+ */
+android('TappedListQueueTest › a tap on an already-subscribed list queues its own list after playing the same track from another list', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/TappedListQueueTest.kt
+ *
+ * @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
+ */
+android('TappedListQueueTest › tapping the second copy of a duplicate track with an id queues that copy\'s section and index', () => {})

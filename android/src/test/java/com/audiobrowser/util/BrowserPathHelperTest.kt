@@ -118,4 +118,15 @@ class BrowserPathHelperTest {
     )
     assertNull(BrowserPathHelper.extractOrigin(BrowserPathHelper.build("/home", "a", 2)))
   }
+
+  @Test
+  fun `trackIdOf extracts the track id from contextual paths and returns other ids unchanged`() {
+    assertEquals("a b", BrowserPathHelper.trackIdOf(BrowserPathHelper.build("/recent", "a b", 0)))
+    assertEquals(
+      "a b",
+      BrowserPathHelper.trackIdOf(BrowserPathHelper.buildLinked("/recent", "a b", "/home", 1)),
+    )
+    assertEquals("track-1", BrowserPathHelper.trackIdOf("track-1"))
+    assertEquals("https://s/a.mp3", BrowserPathHelper.trackIdOf("https://s/a.mp3"))
+  }
 }
