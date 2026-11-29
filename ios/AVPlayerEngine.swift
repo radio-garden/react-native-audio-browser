@@ -35,7 +35,7 @@ final class AVPlayerEngine: PlayerEngine {
     networkStatus: (any NetworkStatusProviding)?,
     bufferDuration: Double,
     nowPlayingEnabled: Bool,
-    nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?,
+    nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)?,
     nowPlayingInfoController: NowPlayingInfoController = NowPlayingInfoController(),
   ) {
     self.callbacks = callbacks
@@ -45,6 +45,11 @@ final class AVPlayerEngine: PlayerEngine {
       nowPlayingInfoController: nowPlayingInfoController,
       networkStatus: networkStatus,
       enabled: nowPlayingEnabled,
+      artworkLoader: { [weak resolver] track in
+        await NowPlayingArtworkLoader.load(for: track) { track, imageContext in
+          await resolver?.resolveNowPlayingArtwork(track: track, imageContext: imageContext)
+        }
+      },
       formatter: nowPlayingFormatter,
     )
     remoteCommandController = RemoteCommandController(callbacks: callbacks)
@@ -54,9 +59,6 @@ final class AVPlayerEngine: PlayerEngine {
 
     mediaLoader.bufferDuration = bufferDuration
     mediaLoader.onEvent = { [weak self] in self?.mediaLoaderDidEmit($0) }
-    nowPlayingUpdater.artworkUrlResolver = { [weak resolver] track, imageContext in
-      await resolver?.resolveNowPlayingArtwork(track: track, imageContext: imageContext)
-    }
     nowPlayingUpdater.onChanged = { [weak self] in self?.callbacks?.playerDidChangeNowPlaying($0) }
     remoteCommandController.skipAvailability = { [weak self] in
       self?.skipAvailability ?? (false, false)

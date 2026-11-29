@@ -16,7 +16,7 @@ import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.JsPromise
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.FormatNowPlayingParams
-import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams
+import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams
 import com.margelo.nitro.audiobrowser.NowPlayingUpdate
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.StallReason
@@ -207,10 +207,10 @@ class PlayerStallTest {
       PlayerSetupOptions(
         retryPolicy = retryPolicy,
         nowPlayingMetadataFormatter =
-          Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams {
+          Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams {
             seen.add(it)
             onFormat(it)
-            JsPromise<NowPlayingUpdate?>().promise
+            JsPromise<NowPlayingUpdate>().promise
           },
       )
     )

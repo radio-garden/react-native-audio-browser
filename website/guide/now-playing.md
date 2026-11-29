@@ -81,6 +81,7 @@ The callback receives a single [`FormatNowPlayingParams`](/api/features/player/#
 | `track`         | `Track`          | The currently playing track.                                                                                                                                                  |
 | `timedMetadata` | `TimedMetadata?` | The ICY / ID3 "now playing song", if any. On iOS, also a file's own tags when the file has no chapters.                                                                       |
 | `playWhenReady` | `boolean`        | Play/pause intent — stays `true` through buffers, so the song line won't flicker.                                                                                             |
+| `state`         | `PlaybackState`  | The current playback state, from the same snapshot as `stalled` and `error`.                                                                                                  |
 | `stalled`       | `StallReason?`   | Truthy only during a mid-stream stall: `'buffering'` (rebuffering while online) or `'offline'` (no connectivity). Use `if (stalled)`, compare `=== 'offline'` for the reason. |
 | `error`         | `PlaybackError?` | The current playback error, if playback failed. Switch on `error.kind` to pick your own localized line: see [Playback errors](/guide/errors#playback-errors).                 |
 

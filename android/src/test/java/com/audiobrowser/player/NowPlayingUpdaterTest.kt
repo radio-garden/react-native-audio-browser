@@ -7,6 +7,7 @@ import com.margelo.nitro.audiobrowser.FormatNowPlayingParams
 import com.margelo.nitro.audiobrowser.NowPlayingMetadata
 import com.margelo.nitro.audiobrowser.NowPlayingUpdate
 import com.margelo.nitro.audiobrowser.PlaybackError
+import com.margelo.nitro.audiobrowser.PlaybackErrorKind
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.StallReason
 import com.margelo.nitro.audiobrowser.Track
@@ -252,7 +253,7 @@ class NowPlayingUpdaterTest {
   fun `a destroyed updater stamps nothing from a formatter still waiting on JS`() = runTest {
     val surface = FakeSurface().apply { currentTrack = track("Station", artist = "Place") }
     val updater = NowPlayingUpdater(surface, backgroundScope + Job())
-    val silent = JsPromise<NowPlayingUpdate?>()
+    val silent = JsPromise<NowPlayingUpdate>()
     var calls = 0
     updater.formatter = {
       if (++calls == 1) update(artist = "Song - Artist") else silent.promise.awaitCancellable()
@@ -269,6 +270,7 @@ class NowPlayingUpdaterTest {
     assertEquals(stamped, surface.stamps)
   }
 
+  /** @canon spec-an-empty-formatter-result-restores-the-tracks-own-lines */
   @Test
   fun `a formatter that stops customizing restores the default`() = runTest {
     val surface = FakeSurface().apply { currentTrack = track("Station", artist = "Place") }
@@ -285,6 +287,11 @@ class NowPlayingUpdaterTest {
     assertEquals("Place", surface.stamps.last().secondary)
     assertEquals("Place", surface.emitted.last().artist)
     assertEquals("Place", updater.getNowPlaying()?.artist)
+
+    updater.updateNowPlaying(update(artist = "Show"))
+    runCurrent()
+    assertEquals("Show", surface.stamps.last().secondary)
+    assertEquals("Show", updater.getNowPlaying()?.artist)
   }
 
   @Test
@@ -381,27 +388,35 @@ class NowPlayingUpdaterTest {
     assertEquals("Place B", updater.getNowPlaying()?.artist)
   }
 
+  /** @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error */
   @Test
   fun `formatter params carry surface state`() = runTest {
     var seen: FormatNowPlayingParams? = null
+    val error = PlaybackError(PlaybackErrorKind.OFFLINE, "network", "offline", null, true)
     val surface =
       FakeSurface().apply {
         currentTrack = track("Station")
         playbackState = PlaybackState.BUFFERING
         isStalled = true
         playWhenReady = false
+        playbackError = error
       }
     val updater = NowPlayingUpdater(surface, backgroundScope)
     updater.formatter = { params ->
       seen = params
-      null
+      update()
     }
 
     updater.render()
+    surface.playbackState = PlaybackState.PLAYING
+    surface.isStalled = false
+    surface.playbackError = null
     runCurrent()
 
     assertEquals(false, seen?.playWhenReady)
+    assertEquals(PlaybackState.BUFFERING, seen?.state)
     assertEquals(StallReason.BUFFERING, seen?.stalled)
+    assertEquals(error, seen?.error)
   }
 
   @Test
@@ -417,7 +432,7 @@ class NowPlayingUpdaterTest {
     val updater = NowPlayingUpdater(surface, backgroundScope)
     updater.formatter = { params ->
       seen = params
-      null
+      update()
     }
 
     updater.render()
@@ -437,7 +452,7 @@ class NowPlayingUpdaterTest {
     val updater = NowPlayingUpdater(surface, backgroundScope)
     updater.formatter = { params ->
       seen = params
-      null
+      update()
     }
 
     updater.render()
@@ -473,7 +488,7 @@ class NowPlayingUpdaterTest {
     var invocations = 0
     updater.formatter = {
       invocations += 1
-      null
+      update()
     }
     updater.flashNowPlaying(update(title = "Flash!"), durationMs = 60_000.0)
     runCurrent()
@@ -523,7 +538,7 @@ class NowPlayingUpdaterTest {
     val seenTimed = mutableListOf<String?>()
     updater.formatter = { params ->
       seenTimed.add(params.timedMetadata?.title)
-      null
+      update()
     }
     val timed =
       com.margelo.nitro.audiobrowser.TimedMetadata(

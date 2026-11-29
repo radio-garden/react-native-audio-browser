@@ -44,6 +44,20 @@ ios('NowPlayingButtonRulesTests › queueItemPick_skipsOnTheQueueTheRowWasBuiltF
 ios('NowPlayingButtonRulesTests › queueItemPick_refusedWithTheCapabilityOffOrNoPlayer', () => {})
 
 /**
+ * ios/Tests/NowPlayingUpdaterTests.swift
+ *
+ * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
+ */
+ios('NowPlayingUpdaterTests › formatterParamsCarryPlaybackStateStallAndErrorSnapshot', () => {})
+
+/**
+ * ios/Tests/NowPlayingUpdaterTests.swift
+ *
+ * @canon spec-an-empty-formatter-result-restores-the-tracks-own-lines
+ */
+ios('NowPlayingUpdaterTests › emptyFormatterResultRestoresTrackAndOverrideLines', () => {})
+
+/**
  * ios/Tests/PlayerProgressTests.swift
  *
  * @canon spec-a-recovery-of-on-demand-audio-resumes-where-it-failed

@@ -37,7 +37,7 @@
 #include "JCarPlayPlayingIndicatorLocation.hpp"
 #include "JCardImage.hpp"
 #include "JFormatNowPlayingParams.hpp"
-#include "JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams.hpp"
+#include "JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams.hpp"
 #include "JHttpMethod.hpp"
 #include "JIOSCategory.hpp"
 #include "JIOSCategoryMode.hpp"
@@ -53,6 +53,7 @@
 #include "JNowPlayingUpdate.hpp"
 #include "JPlaybackError.hpp"
 #include "JPlaybackErrorKind.hpp"
+#include "JPlaybackState.hpp"
 #include "JPlayerCapabilities.hpp"
 #include "JRemoteButton.hpp"
 #include "JRemoteButtonLayout.hpp"
@@ -79,6 +80,7 @@
 #include "NowPlayingUpdate.hpp"
 #include "PlaybackError.hpp"
 #include "PlaybackErrorKind.hpp"
+#include "PlaybackState.hpp"
 #include "PlayerCapabilities.hpp"
 #include "RemoteButton.hpp"
 #include "RemoteButtonLayout.hpp"
@@ -133,8 +135,8 @@ namespace margelo::nitro::audiobrowser {
       jni::local_ref<JNativeUpdateOptions> options = this->getFieldValue(fieldOptions);
       static const auto fieldAutoUpdateNowPlayingMetadata = clazz->getField<jni::JBoolean>("autoUpdateNowPlayingMetadata");
       jni::local_ref<jni::JBoolean> autoUpdateNowPlayingMetadata = this->getFieldValue(fieldAutoUpdateNowPlayingMetadata);
-      static const auto fieldNowPlayingMetadataFormatter = clazz->getField<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::javaobject>("nowPlayingMetadataFormatter");
-      jni::local_ref<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::javaobject> nowPlayingMetadataFormatter = this->getFieldValue(fieldNowPlayingMetadataFormatter);
+      static const auto fieldNowPlayingMetadataFormatter = clazz->getField<JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams::javaobject>("nowPlayingMetadataFormatter");
+      jni::local_ref<JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams::javaobject> nowPlayingMetadataFormatter = this->getFieldValue(fieldNowPlayingMetadataFormatter);
       static const auto fieldPlayWhenReady = clazz->getField<jni::JBoolean>("playWhenReady");
       jni::local_ref<jni::JBoolean> playWhenReady = this->getFieldValue(fieldPlayWhenReady);
       static const auto fieldRepeatMode = clazz->getField<JRepeatMode>("repeatMode");
@@ -152,13 +154,13 @@ namespace margelo::nitro::audiobrowser {
         ios != nullptr ? std::make_optional(ios->toCpp()) : std::nullopt,
         options != nullptr ? std::make_optional(options->toCpp()) : std::nullopt,
         autoUpdateNowPlayingMetadata != nullptr ? std::make_optional(static_cast<bool>(autoUpdateNowPlayingMetadata->value())) : std::nullopt,
-        nowPlayingMetadataFormatter != nullptr ? std::make_optional([&]() -> std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)> {
-          if (nowPlayingMetadataFormatter->isInstanceOf(JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_cxx::javaClassStatic())) [[likely]] {
-            auto downcast = jni::static_ref_cast<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_cxx::javaobject>(nowPlayingMetadataFormatter);
+        nowPlayingMetadataFormatter != nullptr ? std::make_optional([&]() -> std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)> {
+          if (nowPlayingMetadataFormatter->isInstanceOf(JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_cxx::javaClassStatic())) [[likely]] {
+            auto downcast = jni::static_ref_cast<JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_cxx::javaobject>(nowPlayingMetadataFormatter);
             return downcast->cthis()->getFunction();
           } else {
             auto nowPlayingMetadataFormatterRef = jni::make_global(nowPlayingMetadataFormatter);
-            return JNICallable<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams, std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(FormatNowPlayingParams)>(std::move(nowPlayingMetadataFormatterRef));
+            return JNICallable<JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams, std::shared_ptr<Promise<NowPlayingUpdate>>(FormatNowPlayingParams)>(std::move(nowPlayingMetadataFormatterRef));
           }
         }()) : std::nullopt,
         playWhenReady != nullptr ? std::make_optional(static_cast<bool>(playWhenReady->value())) : std::nullopt,
@@ -176,7 +178,7 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeSetupPlayerOptions::javaobject> fromCpp(const NativeSetupPlayerOptions& value) {
-      using JSignature = JNativeSetupPlayerOptions(jni::alias_ref<JNativeAndroidSetupOptions>, jni::alias_ref<JNativeIOSSetupOptions>, jni::alias_ref<JNativeUpdateOptions>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::javaobject>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRepeatMode>, jni::alias_ref<JVariant_Boolean_RetryConfig>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRemoteOutputsOptions>);
+      using JSignature = JNativeSetupPlayerOptions(jni::alias_ref<JNativeAndroidSetupOptions>, jni::alias_ref<JNativeIOSSetupOptions>, jni::alias_ref<JNativeUpdateOptions>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams::javaobject>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRepeatMode>, jni::alias_ref<JVariant_Boolean_RetryConfig>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<JRemoteOutputsOptions>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -185,7 +187,7 @@ namespace margelo::nitro::audiobrowser {
         value.ios.has_value() ? JNativeIOSSetupOptions::fromCpp(value.ios.value()) : nullptr,
         value.options.has_value() ? JNativeUpdateOptions::fromCpp(value.options.value()) : nullptr,
         value.autoUpdateNowPlayingMetadata.has_value() ? jni::JBoolean::valueOf(value.autoUpdateNowPlayingMetadata.value()) : nullptr,
-        value.nowPlayingMetadataFormatter.has_value() ? JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_cxx::fromCpp(value.nowPlayingMetadataFormatter.value()) : nullptr,
+        value.nowPlayingMetadataFormatter.has_value() ? JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_cxx::fromCpp(value.nowPlayingMetadataFormatter.value()) : nullptr,
         value.playWhenReady.has_value() ? jni::JBoolean::valueOf(value.playWhenReady.value()) : nullptr,
         value.repeatMode.has_value() ? JRepeatMode::fromCpp(value.repeatMode.value()) : nullptr,
         value.retry.has_value() ? JVariant_Boolean_RetryConfig::fromCpp(value.retry.value()) : nullptr,

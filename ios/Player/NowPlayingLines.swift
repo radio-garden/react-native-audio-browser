@@ -44,6 +44,7 @@ protocol NowPlayingSource: AnyObject {
   var currentTrack: Track? { get }
   var currentTime: Double { get }
   var playWhenReady: Bool { get }
+  var state: PlaybackState { get }
   var isStalled: Bool { get }
   var nitroPlaybackError: PlaybackError? { get }
 }

@@ -18,7 +18,7 @@ public extension NativeSetupPlayerOptions {
   /**
    * Create a new instance of `NativeSetupPlayerOptions`.
    */
-  init(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Bool?, nowPlayingMetadataFormatter: ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?, playWhenReady: Bool?, repeatMode: RepeatMode?, retry: Variant_Bool_RetryConfig?, keepSessionAliveOnError: Bool?, restore: Bool?, remoteOutputs: RemoteOutputsOptions?) {
+  init(android: NativeAndroidSetupOptions?, ios: NativeIOSSetupOptions?, options: NativeUpdateOptions?, autoUpdateNowPlayingMetadata: Bool?, nowPlayingMetadataFormatter: ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)?, playWhenReady: Bool?, repeatMode: RepeatMode?, retry: Variant_Bool_RetryConfig?, keepSessionAliveOnError: Bool?, restore: Bool?, remoteOutputs: RemoteOutputsOptions?) {
     self.init({ () -> bridge.std__optional_NativeAndroidSetupOptions_ in
       if let __unwrappedValue = android {
         return bridge.create_std__optional_NativeAndroidSetupOptions_(__unwrappedValue)
@@ -43,11 +43,11 @@ public extension NativeSetupPlayerOptions {
       } else {
         return .init()
       }
-    }(), { () -> bridge.std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______ in
+    }(), { () -> bridge.std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______ in
       if let __unwrappedValue = nowPlayingMetadataFormatter {
-        return bridge.create_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______({ () -> bridge.Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams in
-          let __closureWrapper = Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(__unwrappedValue)
-          return bridge.create_Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(__closureWrapper.toUnsafe())
+        return bridge.create_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______({ () -> bridge.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams in
+          let __closureWrapper = Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(__unwrappedValue)
+          return bridge.create_Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(__closureWrapper.toUnsafe())
         }())
       } else {
         return .init()
@@ -126,31 +126,31 @@ public extension NativeSetupPlayerOptions {
   }
   
   @inline(__always)
-  var nowPlayingMetadataFormatter: ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)? {
-    return { () -> ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)? in
-      if bridge.has_value_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______(self.__nowPlayingMetadataFormatter) {
-        let __unwrapped = bridge.get_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______(self.__nowPlayingMetadataFormatter)
-        return { () -> (FormatNowPlayingParams) -> Promise<NowPlayingUpdate?> in
-          let __wrappedFunction = bridge.wrap_Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(__unwrapped)
-          return { (__params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate?> in
+  var nowPlayingMetadataFormatter: ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)? {
+    return { () -> ((_ params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)? in
+      if bridge.has_value_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______(self.__nowPlayingMetadataFormatter) {
+        let __unwrapped = bridge.get_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______(self.__nowPlayingMetadataFormatter)
+        return { () -> (FormatNowPlayingParams) -> Promise<NowPlayingUpdate> in
+          let __wrappedFunction = bridge.wrap_Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(__unwrapped)
+          return { (__params: FormatNowPlayingParams) -> Promise<NowPlayingUpdate> in
             let __result = __wrappedFunction.call(__params)
-            return { () -> Promise<NowPlayingUpdate?> in
-              let __promise = Promise<NowPlayingUpdate?>()
-              let __resolver = { (__result: NowPlayingUpdate?) in
+            return { () -> Promise<NowPlayingUpdate> in
+              let __promise = Promise<NowPlayingUpdate>()
+              let __resolver = { (__result: NowPlayingUpdate) in
                 __promise.resolve(withResult: __result)
               }
               let __rejecter = { (__error: Error) in
                 __promise.reject(withError: __error)
               }
-              let __resolverCpp = { () -> bridge.Func_void_std__optional_NowPlayingUpdate_ in
-                let __closureWrapper = Func_void_std__optional_NowPlayingUpdate_(__resolver)
-                return bridge.create_Func_void_std__optional_NowPlayingUpdate_(__closureWrapper.toUnsafe())
+              let __resolverCpp = { () -> bridge.Func_void_NowPlayingUpdate in
+                let __closureWrapper = Func_void_NowPlayingUpdate(__resolver)
+                return bridge.create_Func_void_NowPlayingUpdate(__closureWrapper.toUnsafe())
               }()
               let __rejecterCpp = { () -> bridge.Func_void_std__exception_ptr in
                 let __closureWrapper = Func_void_std__exception_ptr(__rejecter)
                 return bridge.create_Func_void_std__exception_ptr(__closureWrapper.toUnsafe())
               }()
-              let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_std__optional_NowPlayingUpdate___(__result)
+              let __promiseHolder = bridge.wrap_std__shared_ptr_Promise_NowPlayingUpdate__(__result)
               __promiseHolder.addOnResolvedListener(__resolverCpp)
               __promiseHolder.addOnRejectedListener(__rejecterCpp)
               return __promise

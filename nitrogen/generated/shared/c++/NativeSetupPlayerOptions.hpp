@@ -69,7 +69,7 @@ namespace margelo::nitro::audiobrowser {
     std::optional<NativeIOSSetupOptions> ios     SWIFT_PRIVATE;
     std::optional<NativeUpdateOptions> options     SWIFT_PRIVATE;
     std::optional<bool> autoUpdateNowPlayingMetadata     SWIFT_PRIVATE;
-    std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter     SWIFT_PRIVATE;
+    std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter     SWIFT_PRIVATE;
     std::optional<bool> playWhenReady     SWIFT_PRIVATE;
     std::optional<RepeatMode> repeatMode     SWIFT_PRIVATE;
     std::optional<std::variant<bool, RetryConfig>> retry     SWIFT_PRIVATE;
@@ -79,7 +79,7 @@ namespace margelo::nitro::audiobrowser {
 
   public:
     NativeSetupPlayerOptions() = default;
-    explicit NativeSetupPlayerOptions(std::optional<NativeAndroidSetupOptions> android, std::optional<NativeIOSSetupOptions> ios, std::optional<NativeUpdateOptions> options, std::optional<bool> autoUpdateNowPlayingMetadata, std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter, std::optional<bool> playWhenReady, std::optional<RepeatMode> repeatMode, std::optional<std::variant<bool, RetryConfig>> retry, std::optional<bool> keepSessionAliveOnError, std::optional<bool> restore, std::optional<RemoteOutputsOptions> remoteOutputs): android(android), ios(ios), options(options), autoUpdateNowPlayingMetadata(autoUpdateNowPlayingMetadata), nowPlayingMetadataFormatter(nowPlayingMetadataFormatter), playWhenReady(playWhenReady), repeatMode(repeatMode), retry(retry), keepSessionAliveOnError(keepSessionAliveOnError), restore(restore), remoteOutputs(remoteOutputs) {}
+    explicit NativeSetupPlayerOptions(std::optional<NativeAndroidSetupOptions> android, std::optional<NativeIOSSetupOptions> ios, std::optional<NativeUpdateOptions> options, std::optional<bool> autoUpdateNowPlayingMetadata, std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>> nowPlayingMetadataFormatter, std::optional<bool> playWhenReady, std::optional<RepeatMode> repeatMode, std::optional<std::variant<bool, RetryConfig>> retry, std::optional<bool> keepSessionAliveOnError, std::optional<bool> restore, std::optional<RemoteOutputsOptions> remoteOutputs): android(android), ios(ios), options(options), autoUpdateNowPlayingMetadata(autoUpdateNowPlayingMetadata), nowPlayingMetadataFormatter(nowPlayingMetadataFormatter), playWhenReady(playWhenReady), repeatMode(repeatMode), retry(retry), keepSessionAliveOnError(keepSessionAliveOnError), restore(restore), remoteOutputs(remoteOutputs) {}
 
   public:
     // NativeSetupPlayerOptions is not equatable because these properties are not equatable: nowPlayingMetadataFormatter
@@ -99,7 +99,7 @@ namespace margelo::nitro {
         JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ios"))),
         JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "options"))),
         JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata"))),
-        JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"))),
+        JSIConverter<std::optional<std::function<std::shared_ptr<Promise<margelo::nitro::audiobrowser::NowPlayingUpdate>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"))),
         JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "playWhenReady"))),
         JSIConverter<std::optional<margelo::nitro::audiobrowser::RepeatMode>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "repeatMode"))),
         JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "retry"))),
@@ -114,7 +114,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "ios"), JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::toJSI(runtime, arg.ios));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "options"), JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::toJSI(runtime, arg.options));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.autoUpdateNowPlayingMetadata));
-      obj.setProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"), JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::toJSI(runtime, arg.nowPlayingMetadataFormatter));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter"), JSIConverter<std::optional<std::function<std::shared_ptr<Promise<margelo::nitro::audiobrowser::NowPlayingUpdate>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::toJSI(runtime, arg.nowPlayingMetadataFormatter));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "playWhenReady"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.playWhenReady));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "repeatMode"), JSIConverter<std::optional<margelo::nitro::audiobrowser::RepeatMode>>::toJSI(runtime, arg.repeatMode));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "retry"), JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::toJSI(runtime, arg.retry));
@@ -135,7 +135,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeIOSSetupOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ios")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::NativeUpdateOptions>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "options")))) return false;
       if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoUpdateNowPlayingMetadata")))) return false;
-      if (!JSIConverter<std::optional<std::function<std::shared_ptr<Promise<std::optional<margelo::nitro::audiobrowser::NowPlayingUpdate>>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter")))) return false;
+      if (!JSIConverter<std::optional<std::function<std::shared_ptr<Promise<margelo::nitro::audiobrowser::NowPlayingUpdate>>(const margelo::nitro::audiobrowser::FormatNowPlayingParams&)>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nowPlayingMetadataFormatter")))) return false;
       if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "playWhenReady")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::RepeatMode>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "repeatMode")))) return false;
       if (!JSIConverter<std::optional<std::variant<bool, margelo::nitro::audiobrowser::RetryConfig>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "retry")))) return false;

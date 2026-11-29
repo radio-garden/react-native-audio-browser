@@ -3,6 +3,7 @@
 import type { Track } from '../../types'
 import type { PlaybackError } from '../errors'
 import type { NowPlayingUpdate, TimedMetadata } from '../metadata'
+import type { PlaybackState } from '../playback/state'
 import type { RepeatMode } from '../queue/repeatMode'
 import type {
   AndroidUpdateOptions,
@@ -33,6 +34,8 @@ export type FormatNowPlayingParams = {
   timedMetadata?: TimedMetadata
   /** The play/pause intent — `false` while paused. Stays `true` through buffers, so the song line won't flicker. */
   playWhenReady: boolean
+  /** The current playback state, from the same snapshot as `stalled` and `error`. */
+  state: PlaybackState
   /**
    * Present (truthy) only while ongoing playback has stalled waiting for data — a mid-stream halt,
    * never an initial connect or a seek (it won't flash on track start or bleed into playback). The
@@ -97,6 +100,14 @@ export type StallReason = 'buffering' | 'offline'
 export type FormatNowPlayingCallback = (
   params: FormatNowPlayingParams
 ) => NowPlayingUpdate | undefined
+
+/**
+ * @internal Wire callback passed across Nitro. Always returns a {@link NowPlayingUpdate}
+ * (`undefined` from {@link FormatNowPlayingCallback} is coalesced to `{}` in JS).
+ */
+export type NativeFormatNowPlayingCallback = (
+  params: FormatNowPlayingParams
+) => NowPlayingUpdate
 
 /**
  * AndroidAudioContentType options:
@@ -552,7 +563,7 @@ export interface NativeSetupPlayerOptions extends Pick<
    * Normalized from `nowPlaying` when it's a function. Customizes what's
    * rendered on the now-playing surface.
    */
-  nowPlayingMetadataFormatter?: FormatNowPlayingCallback
+  nowPlayingMetadataFormatter?: NativeFormatNowPlayingCallback
 }
 
 // MARK: - Lifecycle
@@ -721,19 +732,15 @@ function resolveNowPlaying(
 }
 
 /**
- * Wraps a {@link FormatNowPlayingCallback} so it never resolves the native callback to `null`.
+ * Wraps a {@link FormatNowPlayingCallback} so the native bridge only ever receives a
+ * non-optional {@link NowPlayingUpdate}.
  *
- * The callback contract lets consumers `return undefined` to mean "use the default". But Nitro's
- * `Promise<T | undefined>.await()` throws `Failed to cast Object to T!` when the callback resolves
- * to null/undefined — which surfaces on Android as the misleading "Cannot reject Promise … it is
- * already resolved!" (the cast error is swallowed, then a reject is attempted on the
- * already-resolved promise). So we coalesce `undefined` to an empty update before it crosses the
- * boundary: the native side already falls back to the track's own title/artist for each missing
- * field, so `{}` is equivalent to "use the default" without ever sending a null across.
+ * The public contract lets consumers `return undefined` to mean "use the default", which
+ * coalesces to `{}` before crossing Nitro so native platforms never see `null`/`nil`.
  */
 function wrapNowPlayingFormatter(
   formatter: FormatNowPlayingCallback
-): FormatNowPlayingCallback {
+): NativeFormatNowPlayingCallback {
   return (params) => formatter(params) ?? {}
 }
 

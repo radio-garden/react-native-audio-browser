@@ -132,7 +132,8 @@
       "CANON.md",
       "canon/requests.md",
       "canon/retry.md",
-      "canon/controllers.md"
+      "canon/controllers.md",
+      "canon/now-playing.md"
     ],
     "suites": "canon/platforms",
     "sources": [

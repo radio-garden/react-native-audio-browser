@@ -69,8 +69,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
    */
   var enabled = true
 
-  /** Customizes the lines asynchronously; a null result or a throw leaves the default lines. */
-  var formatter: (suspend (FormatNowPlayingParams) -> NowPlayingUpdate?)? = null
+  /** Customizes the lines asynchronously; a throw leaves the default lines. */
+  var formatter: (suspend (FormatNowPlayingParams) -> NowPlayingUpdate)? = null
 
   @Volatile
   var timedMetadata: TimedMetadata? = null
@@ -252,11 +252,12 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
         }
       val params =
         FormatNowPlayingParams(
-          track,
-          timedMetadata,
-          surface.playWhenReady,
-          stalled,
-          surface.playbackError,
+          track = track,
+          timedMetadata = timedMetadata,
+          playWhenReady = surface.playWhenReady,
+          state = surface.playbackState,
+          stalled = stalled,
+          error = surface.playbackError,
         )
       scope.launch {
         val formatted =

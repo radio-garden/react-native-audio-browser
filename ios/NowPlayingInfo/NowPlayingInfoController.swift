@@ -8,7 +8,7 @@ import os.log
 /// supplies the rest (title, artist, artwork) on `AVPlayerItem.nowPlayingInfo`. There is no
 /// `playbackState`: iOS drops it without a private entitlement (docs/adr/0005).
 @MainActor
-class NowPlayingInfoController {
+class NowPlayingInfoController: NowPlayingInfoPublishing {
   private let logger = Logger(subsystem: "com.audiobrowser", category: "NowPlayingInfoController")
 
   private var _info: [String: Any] = [:]

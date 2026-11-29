@@ -11,6 +11,7 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.NowPlayingUpdate
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.PlayingState
@@ -109,7 +110,7 @@ class PlayerSuppressionTest {
     val seen = mutableListOf<Boolean>()
     player.nowPlaying.formatter = { params ->
       seen += params.playWhenReady
-      null
+      NowPlayingUpdate(null, null, null)
     }
 
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)

@@ -334,19 +334,19 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     };
   }
   
-  // pragma MARK: std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>
-  Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams create_Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(void* NON_NULL swiftClosureWrapper) noexcept {
-    auto swiftClosure = AudioBrowser::Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams::fromUnsafe(swiftClosureWrapper);
-    return [swiftClosure = std::move(swiftClosure)](const FormatNowPlayingParams& params) mutable -> std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>> {
+  // pragma MARK: std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>
+  Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams create_Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = AudioBrowser::Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const FormatNowPlayingParams& params) mutable -> std::shared_ptr<Promise<NowPlayingUpdate>> {
       auto __result = swiftClosure.call(params);
       return __result;
     };
   }
   
-  // pragma MARK: std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>
-  Func_void_std__optional_NowPlayingUpdate_ create_Func_void_std__optional_NowPlayingUpdate_(void* NON_NULL swiftClosureWrapper) noexcept {
-    auto swiftClosure = AudioBrowser::Func_void_std__optional_NowPlayingUpdate_::fromUnsafe(swiftClosureWrapper);
-    return [swiftClosure = std::move(swiftClosure)](const std::optional<NowPlayingUpdate>& result) mutable -> void {
+  // pragma MARK: std::function<void(const NowPlayingUpdate& /* result */)>
+  Func_void_NowPlayingUpdate create_Func_void_NowPlayingUpdate(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = AudioBrowser::Func_void_NowPlayingUpdate::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const NowPlayingUpdate& result) mutable -> void {
       swiftClosure.call(result);
     };
   }

@@ -488,7 +488,7 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JNitroIOSUpdateOptions.hpp"
 #include "NowPlayingUpdate.hpp"
 #include "FormatNowPlayingParams.hpp"
-#include "JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams.hpp"
+#include "JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams.hpp"
 #include "JNowPlayingUpdate.hpp"
 #include "JFormatNowPlayingParams.hpp"
 #include "StallReason.hpp"
