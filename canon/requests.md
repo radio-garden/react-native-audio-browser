@@ -97,8 +97,6 @@ Untested on: android, web
 
 This follows because `media.resolve` sees the track itself, so it acts last and can sign the URL the layers built.
 
-Untested on: android
-
 ### @spec resolvesync-wins-over-resolve
 
 > When the media or artwork layer has both `resolve` and `resolveSync`, the result of `resolveSync` merges over the result of `resolve`.
