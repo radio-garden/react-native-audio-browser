@@ -79,6 +79,13 @@ android('BrowserManagerLayerResolutionTest › a timed-out layer resolver is not
 android.fails('BrowserManagerLayerResolutionTest › requests that arrive while a resolver runs share its run', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerSearchFailureTest.kt
+ *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+android('BrowserManagerSearchFailureTest › a browseResolver that never answers does not hold search', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerTest.kt
  *
  * @canon spec-a-tap-queues-the-playable-tracks-of-its-section
@@ -126,6 +133,20 @@ android('BrowserUrlResolutionTest › a throwing browseResolver leaves the reque
  * @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
  */
 android('BrowserUrlResolutionTest › a throwing browseResolver leaves the request layer to artwork', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+android('BrowserUrlResolutionTest › a browseResolver that never answers does not hold a relative media src', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+android('BrowserUrlResolutionTest › a browseResolver that never answers does not hold now-playing artwork', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt

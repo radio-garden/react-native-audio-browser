@@ -33,6 +33,7 @@ How a request is built from its layers, and what the library does when one of th
 - [`@spec a-callback-that-never-answers-falls-back-after-10-s`](#spec-a-callback-that-never-answers-falls-back-after-10-s) — A callback that has not settled 10 s after the call counts as a failure, and the request goes on as for a callback that threw.
   - [`@spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s`](#spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
   - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw, nothing is kept for the generation, and the next request starts a fresh run.
+  - [`@spec a-browse-resolver-that-never-answers-does-not-hold-media-and-search`](#spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search) — When `browseResolver` never answers, media, artwork and search still get the request layer without waiting for it.
 - [`@spec a-cancelled-callback-stays-a-cancellation`](#spec-a-cancelled-callback-stays-a-cancellation) — When the request a callback serves is cancelled, the cancellation passes through the callback, and no later layer runs.
   - [`@spec a-cancelled-transform-stays-a-cancellation`](#spec-a-cancelled-transform-stays-a-cancellation) — A cancellation while a transform runs reaches the caller as a cancellation, and the layers after it do not run.
   - [`@spec a-cancelled-media-resolve-stays-a-cancellation`](#spec-a-cancelled-media-resolve-stays-a-cancellation) — A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
@@ -218,6 +219,12 @@ This follows because a transform and a `resolve` are callbacks the request waits
 > A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw, nothing is kept for the generation, and the next request starts a fresh run.
 
 This follows because a layer resolver is a callback the request waits on too.
+
+### @spec a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+
+> When `browseResolver` never answers, media, artwork and search still get the request layer without waiting for it.
+
+This follows because media, artwork and search never read the browse layer, so a silent `browseResolver` never starts their 10 s clock.
 
 ## @spec a-cancelled-callback-stays-a-cancellation
 
