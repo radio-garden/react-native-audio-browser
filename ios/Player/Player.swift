@@ -97,7 +97,7 @@ final class Player {
 
   private let persistenceDefaults: UserDefaults
   private let persistenceSaveInterval: Duration
-  private lazy var persistence = PlaybackPersistence(
+  lazy var persistence = PlaybackPersistence(
     defaults: persistenceDefaults, saveInterval: persistenceSaveInterval,
   ) { [unowned self] in
     currentTrack.map {
@@ -1276,20 +1276,6 @@ final class Player {
   }
 
   // MARK: - Resume
-
-  /// The last persisted session; nil when nothing was persisted, or its track has since become
-  /// `disabled`, which never plays.
-  func persistedSession() -> PersistedPlaybackState? {
-    guard let snapshot = persistence.load() else {
-      logger.error("resume: nothing persisted")
-      return nil
-    }
-    guard snapshot.track.disabled != true else {
-      logger.info("resume: persisted track is disabled — refusing")
-      return nil
-    }
-    return snapshot
-  }
 
   /// Loads a persisted session: its settings, then its queue — `expanded`, the expansion of the
   /// track's contextual path, else the stored queue, else the track alone. `playWhenReady` true

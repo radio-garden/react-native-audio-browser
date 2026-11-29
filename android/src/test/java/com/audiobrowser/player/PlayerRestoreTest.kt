@@ -449,4 +449,16 @@ class PlayerRestoreTest {
     assertTrue(player.isEmpty)
     assertTrue(player.playWhenReady)
   }
+
+  @Test
+  fun `a disabled persisted track is not restored and keeps the setup intent`() {
+    persist(listOf(station("a").copy(disabled = true)))
+
+    val intent = setUp(playWhenReady = true)
+    idle()
+
+    assertEquals(true, intent)
+    assertTrue(player.playWhenReady)
+    assertTrue(player.isEmpty)
+  }
 }

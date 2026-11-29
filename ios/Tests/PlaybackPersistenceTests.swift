@@ -148,4 +148,19 @@ struct PlaybackPersistenceTests {
     #expect(persistence.load() == nil)
     #expect(defaults.data(forKey: "playbackQueue.v1") == nil)
   }
+
+  @Test func aDisabledPersistedTrackIsNoSessionToRestore() {
+    let defaults = freshDefaults()
+    var disabledTrack = sampleTrack()
+    disabledTrack.disabled = true
+    let disabled = PersistedPlaybackState(
+      track: disabledTrack, positionMs: nil, repeatMode: "off", shuffleEnabled: false, playbackSpeed: 1.0,
+      queueIndex: 0,
+    )
+    PlaybackPersistence(defaults: defaults) { disabled }.save()
+    #expect(PlaybackPersistence(defaults: defaults) { nil }.loadSession() == nil)
+
+    PlaybackPersistence(defaults: defaults) { state() }.save()
+    #expect(PlaybackPersistence(defaults: defaults) { nil }.loadSession()?.track.id == "abc")
+  }
 }

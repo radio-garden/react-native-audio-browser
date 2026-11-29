@@ -149,13 +149,13 @@ struct PlayerPersistenceTests {
     try player.remove(0)
 
     let stored = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
-      .persistedSession()?.storedQueue
+      .persistence.loadSession()?.storedQueue
     #expect(stored?.tracks.map(\.id) == ["b", "c", "d"])
     #expect(stored?.selectedIndex == 2)
   }
 }
 
-@Suite("PlaybackRestore")
+@Suite("PlaybackRestore", .serialized)
 struct PlaybackRestoreTests {
   @MainActor
   private func run(
@@ -255,6 +255,77 @@ struct PlaybackRestoreTests {
     #expect(PlaybackRestore.setupIntent(requested: true, session: session(station("a"))) == false)
     #expect(PlaybackRestore.setupIntent(requested: true, session: nil) == true)
     #expect(PlaybackRestore.setupIntent(requested: nil, session: nil) == nil)
+  }
+
+  @Test @MainActor
+  func aSetupWithASessionToRestoreNeverRaisesThePlayIntent() async throws {
+    let suite = "PlaybackRestoreTests.setupPaused"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let saved = session(station("a"), queue: [station("a")], index: 0)
+    PlaybackPersistence(defaults: defaults) { saved }.save()
+    let engine = MockPlayerEngine()
+    let player = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    var heardIntents: [Bool] = []
+    let staged = StagedPlayerState(
+      currentPlayer: { player },
+      onRepeatModeChanged: { _ in },
+      onPlayWhenReadyChanged: { heardIntents.append($0) },
+    )
+    let callbacks = MockPlayerCallbacks()
+    callbacks.onSettingChanged = { staged.announce() }
+    player.callbacks = callbacks
+
+    PlaybackRestore.beginSetup(
+      staged: staged,
+      restore: true,
+      repeatMode: nil,
+      playWhenReady: true,
+      persistence: PlaybackPersistence(defaults: defaults) { nil },
+    )
+    staged.setupFinished(player: player)
+    if let loaded = player.persistence.loadSession() {
+      await run(player, loaded, repeatMode: staged.stagedRepeatMode)
+    }
+
+    #expect(!heardIntents.contains(true))
+    #expect(!player.playWhenReady)
+    #expect(player.tracks.map(\.id) == ["a"])
+  }
+
+  @Test @MainActor
+  func aDisabledPersistedTrackIsNotRestoredAndKeepsTheSetupIntent() async throws {
+    let suite = "PlaybackRestoreTests.disabled"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    var track = station("a")
+    track.disabled = true
+    let saved = session(track, queue: [track], index: 0)
+    PlaybackPersistence(defaults: defaults) { saved }.save()
+    let engine = MockPlayerEngine()
+    let player = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    var heardIntents: [Bool] = []
+    let staged = StagedPlayerState(
+      currentPlayer: { player },
+      onRepeatModeChanged: { _ in },
+      onPlayWhenReadyChanged: { heardIntents.append($0) },
+    )
+
+    PlaybackRestore.beginSetup(
+      staged: staged,
+      restore: true,
+      repeatMode: nil,
+      playWhenReady: true,
+      persistence: PlaybackPersistence(defaults: defaults) { nil },
+    )
+    staged.setupFinished(player: player)
+    if let loaded = player.persistence.loadSession() {
+      await run(player, loaded, repeatMode: staged.stagedRepeatMode)
+    }
+
+    #expect(player.playWhenReady)
+    #expect(heardIntents == [true])
+    #expect(player.tracks.isEmpty)
   }
 
   @Test @MainActor

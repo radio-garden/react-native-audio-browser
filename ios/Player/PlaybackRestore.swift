@@ -18,6 +18,23 @@ enum PlaybackRestore {
     session == nil ? requested : false
   }
 
+  /// Stages setup options on `staged`, lowering `playWhenReady` when `restore` finds a resumable
+  /// persisted session.
+  @MainActor
+  static func beginSetup(
+    staged: StagedPlayerState,
+    restore: Bool,
+    repeatMode: RepeatMode?,
+    playWhenReady: Bool?,
+    persistence: PlaybackPersistence = PlaybackPersistence(snapshot: { nil }),
+  ) {
+    let session = restore ? persistence.loadSession() : nil
+    staged.setupStarted(
+      repeatMode: repeatMode,
+      playWhenReady: setupIntent(requested: playWhenReady, session: session),
+    )
+  }
+
   /// Restores `session` into `player`, keeping the play intent: a play or pause sent since setup is
   /// the one the queue keeps. `repeatMode` is the setup's, which wins over the stored one. A queue
   /// set since `version` (the player's `queueVersion` at setup), a player no longer `isCurrent`, a

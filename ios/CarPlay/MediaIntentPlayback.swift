@@ -30,7 +30,7 @@ enum MediaIntentPlayback {
         logger.info("resume: warm — playing current track")
         player.play()
       } else {
-        guard let session = player.persistedSession() else { return false }
+        guard let session = player.persistence.loadSession() else { return false }
         // A resume plays the stored queue when the page now refuses the track, as Android's does.
         var expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?
         if let path = session.track.path,

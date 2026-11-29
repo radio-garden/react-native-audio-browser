@@ -44,6 +44,12 @@ final class PlaybackPersistence {
     return state
   }
 
+  /// The saved session a restore or resume may load; nil when none is saved or its track is disabled.
+  func loadSession() -> PersistedPlaybackState? {
+    guard let snapshot = load(), snapshot.track.disabled != true else { return nil }
+    return snapshot
+  }
+
   /// Moves on each `clear`, so a restore begun before one can tell it happened.
   private(set) static var clearGeneration = 0
 

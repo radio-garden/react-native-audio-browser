@@ -12,10 +12,11 @@ public extension HybridAudioBrowser {
     // Opened on the calling thread, not in the turn, so a setter called after this one stages for
     // its player.
     onMainActor {
-      let session = options.restore == true ? PlaybackPersistence(snapshot: { nil }).load() : nil
-      stagedPlayerState.setupStarted(
+      PlaybackRestore.beginSetup(
+        staged: stagedPlayerState,
+        restore: options.restore == true,
         repeatMode: options.repeatMode,
-        playWhenReady: PlaybackRestore.setupIntent(requested: options.playWhenReady, session: session),
+        playWhenReady: options.playWhenReady,
       )
     }
     // Claimed here, on the calling thread: the last call sets the category last and builds the
@@ -77,7 +78,7 @@ public extension HybridAudioBrowser {
     applyOptions()
     playerAndConfiguredBrowser.check()
     // Read again here, with the generation in restore(_:into:): a clear since setup started leaves none.
-    if options.restore == true, let session = newPlayer.persistedSession() {
+    if options.restore == true, let session = newPlayer.persistence.loadSession() {
       restore(session, into: newPlayer, repeatMode: stagedPlayerState.stagedRepeatMode)
     }
     return newPlayer
