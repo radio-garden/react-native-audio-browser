@@ -49,8 +49,19 @@ object RequestConfigBuilder {
     )
   }
 
-  /** Merges the sync-resolved config over the async-resolved one; null when both are null. */
-  fun composeResolved(asyncResolved: RequestConfig?, syncResolved: RequestConfig?): RequestConfig? {
+  /**
+   * Awaits [resolve], then [resolveSync], for [track] and merges the sync config over the async
+   * one; null when neither is set.
+   *
+   * @throws Exception when either throws or outruns `FALLBACK_TIMEOUT`
+   */
+  suspend fun resolveConfig(
+    resolve: ((Track) -> Promise<Promise<RequestConfig>>)?,
+    resolveSync: ((Track) -> Promise<RequestConfig>)?,
+    track: Track,
+  ): RequestConfig? {
+    val asyncResolved = resolve?.invoke(track)?.awaitNestedOrTimeout()
+    val syncResolved = resolveSync?.invoke(track)?.awaitOrTimeout()
     return when {
       asyncResolved == null -> syncResolved
       syncResolved == null -> asyncResolved
@@ -59,14 +70,20 @@ object RequestConfigBuilder {
   }
 
   /**
-   * An async config callback lowers to `Promise<Promise<RequestConfig>>` (the bridge hop, then the
-   * JS promise); awaiting it once hands a Promise downstream as the config.
+   * Passes [config] through [transform], then [transformSync]; each replaces the config.
+   *
+   * @throws Exception when either throws or outruns `FALLBACK_TIMEOUT`
    */
-  suspend fun awaitAsyncConfig(promise: Promise<Promise<RequestConfig>>): RequestConfig =
-    promise.awaitNestedOrTimeout()
-
-  suspend fun awaitSyncConfig(promise: Promise<RequestConfig>): RequestConfig =
-    promise.awaitOrTimeout()
+  suspend fun applyTransforms(
+    config: RequestConfig,
+    transform: ((RequestConfig) -> Promise<Promise<RequestConfig>>)?,
+    transformSync: ((RequestConfig) -> Promise<RequestConfig>)?,
+  ): RequestConfig {
+    var result = config
+    transform?.let { result = it(result).awaitNestedOrTimeout() }
+    transformSync?.let { result = it(result).awaitOrTimeout() }
+    return result
+  }
 
   private fun MediaRequestConfig.withRequestFields(c: RequestConfig) =
     MediaRequestConfig(
@@ -107,10 +124,11 @@ object RequestConfigBuilder {
       return mergeConfig(base, toRequestConfig(override)).copy(path = base.path)
     }
     return fromCallback {
-      var result = base
-      override.transform?.let { result = awaitAsyncConfig(it.invoke(result, routeParams)) }
-      override.transformSync?.let { result = awaitSyncConfig(it.invoke(result, routeParams)) }
-      result
+      applyTransforms(
+        base,
+        override.transform?.let { t -> { t(it, routeParams) } },
+        override.transformSync?.let { t -> { t(it, routeParams) } },
+      )
     }
   }
 
@@ -159,12 +177,9 @@ object RequestConfigBuilder {
    * no resolve callback or it throws. Mirrors iOS `resolveMediaTrackConfig`.
    */
   suspend fun applyMediaResolve(layered: MediaRequestConfig, track: Track): MediaRequestConfig {
-    if (layered.resolve == null && layered.resolveSync == null) return layered
     val resolved: RequestConfig =
       try {
-        val asyncResolved = layered.resolve?.let { awaitAsyncConfig(it.invoke(track)) }
-        val syncResolved = layered.resolveSync?.let { awaitSyncConfig(it.invoke(track)) }
-        composeResolved(asyncResolved, syncResolved) ?: return layered
+        resolveConfig(layered.resolve, layered.resolveSync, track) ?: return layered
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

@@ -188,7 +188,7 @@ android('RequestConfigBuilderTest › mergeConfig should merge headers and query
  *
  * @canon spec-resolvesync-wins-over-resolve
  */
-android('RequestConfigBuilderTest › composeResolved merges async then sync with sync winning', () => {})
+android('RequestConfigBuilderTest › resolveConfig merges resolveSync\'s config over resolve\'s', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt

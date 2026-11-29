@@ -20,6 +20,12 @@ import org.junit.Test
 
 class RequestConfigBuilderTest {
 
+  private fun answer(config: RequestConfig): Promise<RequestConfig> =
+    JsPromise<RequestConfig>().apply { resolve(config) }.promise
+
+  private fun nested(config: RequestConfig): Promise<Promise<RequestConfig>> =
+    JsPromise<Promise<RequestConfig>>().apply { resolve(answer(config)) }.promise
+
   @Test
   fun `buildHttpRequest should use defaults when config fields are null`() = runTest {
     val config =
@@ -297,24 +303,32 @@ class RequestConfigBuilderTest {
 
   /** @canon spec-resolvesync-wins-over-resolve */
   @Test
-  fun `composeResolved merges async then sync with sync winning`() {
+  fun `resolveConfig merges resolveSync's config over resolve's`() = runTest {
     val async =
       RequestConfig(null, null, "https://async.example.com", null, null, null, null, "ASYNC")
     val sync = RequestConfig(null, null, null, null, null, null, null, "SYNC")
 
-    val merged = RequestConfigBuilder.composeResolved(async, sync)
+    val resolved =
+      RequestConfigBuilder.resolveConfig({ nested(async) }, { answer(sync) }, TestFixtures.track())
 
-    assertEquals("SYNC", merged?.userAgent)
-    assertEquals("https://async.example.com", merged?.baseUrl)
+    assertEquals("SYNC", resolved?.userAgent)
+    assertEquals("https://async.example.com", resolved?.baseUrl)
   }
 
   @Test
-  fun `composeResolved returns the single present side, or null for neither`() {
+  fun `resolveConfig gives the one callback's config, or null with neither`() = runTest {
     val cfg = RequestConfig(null, null, null, null, null, null, null, "ONLY")
+    val track = TestFixtures.track()
 
-    assertEquals("ONLY", RequestConfigBuilder.composeResolved(cfg, null)?.userAgent)
-    assertEquals("ONLY", RequestConfigBuilder.composeResolved(null, cfg)?.userAgent)
-    assertNull(RequestConfigBuilder.composeResolved(null, null))
+    assertEquals(
+      "ONLY",
+      RequestConfigBuilder.resolveConfig({ nested(cfg) }, null, track)?.userAgent,
+    )
+    assertEquals(
+      "ONLY",
+      RequestConfigBuilder.resolveConfig(null, { answer(cfg) }, track)?.userAgent,
+    )
+    assertNull(RequestConfigBuilder.resolveConfig(null, null, track))
   }
 
   @Test
