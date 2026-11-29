@@ -38,6 +38,7 @@ let package = Package(
         "Player/PlaybackFailure.swift",
         "Player/ErrorStatus.swift",
         "Player/NowPlayingLines.swift",
+        "Player/NowPlayingUpdater.swift",
         "Player/RetryLoop.swift",
         "Player/SilenceBudget.swift",
         "Player/ReconnectPacer.swift",

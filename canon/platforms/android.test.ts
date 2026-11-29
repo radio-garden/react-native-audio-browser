@@ -317,6 +317,27 @@ android('ControllerPickHandBackTest › a new queue from the app after a car\'s 
 android('MediaUrlReloadTest › a reload after an error resolves the url afresh', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
+ *
+ * @canon spec-an-empty-formatter-result-restores-the-tracks-own-lines
+ */
+android('NowPlayingUpdaterTest › a formatter that stops customizing restores the default', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
+ *
+ * @canon spec-a-throwing-formatter-restores-the-tracks-own-lines
+ */
+android('NowPlayingUpdaterTest › a throwing formatter after a result restores the default', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
+ *
+ * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
+ */
+android('NowPlayingUpdaterTest › formatter params carry surface state', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/PlayerRetryTest.kt
  *
  * @canon spec-a-player-that-gave-up-stays-in-error-when-the-network-returns

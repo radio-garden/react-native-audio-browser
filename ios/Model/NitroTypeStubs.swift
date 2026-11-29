@@ -1,4 +1,6 @@
 #if !canImport(NitroModules)
+  import Foundation
+
   // Stand-ins for the NitroModules types, compiled only in SwiftPM test builds.
   //
   // They declare `Equatable` for tests; the generated types do not. Shared `ios/` sources
@@ -53,6 +55,32 @@
     var title: String?
     var artist: String?
     var album: String?
+  }
+
+  enum StallReason: Equatable {
+    case buffering
+    case offline
+  }
+
+  struct FormatNowPlayingParams: Equatable {
+    var track: Track
+    var timedMetadata: TimedMetadata?
+    var playWhenReady: Bool
+    var state: PlaybackState
+    var stalled: StallReason?
+    var error: PlaybackError?
+  }
+
+  struct NowPlayingMetadata: Equatable {
+    var elapsedTime: Double?
+    var title: String?
+    var album: String?
+    var artist: String?
+    var duration: Double?
+    var artwork: String?
+    var description: String?
+    var mediaId: String?
+    var genre: String?
   }
 
   struct PlayerCapabilities: Equatable {
@@ -632,9 +660,14 @@
     case third(Promise<BrowseResult>)
   }
 
-  /// Nitro's `Promise`, settled from the start or never: only what `Promise+AwaitCallback` uses.
+  /// Nitro's `Promise`, supporting both already-settled and manually-settled test cases.
   final class Promise<T>: @unchecked Sendable {
-    private let result: Result<T, Error>?
+    private let lock = NSLock()
+    private var result: Result<T, Error>?
+    private var resolvedListeners: [(T) -> Void] = []
+    private var rejectedListeners: [(Error) -> Void] = []
+
+    init() {}
 
     private init(_ result: Result<T, Error>?) { self.result = result }
 
@@ -642,15 +675,53 @@
     static func rejected(withError error: Error) -> Promise { Promise(.failure(error)) }
     static func pending() -> Promise { Promise(nil) }
 
+    func resolve(withResult value: T) {
+      let listeners: [(T) -> Void] = lock.withLock {
+        guard result == nil else { return [] }
+        result = .success(value)
+        let pending = resolvedListeners
+        resolvedListeners = []
+        rejectedListeners = []
+        return pending
+      }
+      for listener in listeners {
+        listener(value)
+      }
+    }
+
+    func reject(withError error: Error) {
+      let listeners: [(Error) -> Void] = lock.withLock {
+        guard result == nil else { return [] }
+        result = .failure(error)
+        let pending = rejectedListeners
+        resolvedListeners = []
+        rejectedListeners = []
+        return pending
+      }
+      for listener in listeners {
+        listener(error)
+      }
+    }
+
     @discardableResult
     func then(_ onResolvedListener: @escaping (T) -> Void) -> Promise {
-      if case let .success(value) = result { onResolvedListener(value) }
+      let settled: Result<T, Error>? = lock.withLock {
+        if let result { return result }
+        resolvedListeners.append(onResolvedListener)
+        return nil
+      }
+      if case let .success(value) = settled { onResolvedListener(value) }
       return self
     }
 
     @discardableResult
     func `catch`(_ onRejectedListener: @escaping (Error) -> Void) -> Promise {
-      if case let .failure(error) = result { onRejectedListener(error) }
+      let settled: Result<T, Error>? = lock.withLock {
+        if let result { return result }
+        rejectedListeners.append(onRejectedListener)
+        return nil
+      }
+      if case let .failure(error) = settled { onRejectedListener(error) }
       return self
     }
   }
