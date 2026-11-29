@@ -56,6 +56,7 @@ struct PlayerRestoreTests {
     #expect(!player.playingState.playing && !player.playingState.buffering)
   }
 
+  /// @canon spec-a-paused-restore-reports-paused-at-once
   @Test @MainActor
   func aPausedRestoreOfALiveTrackReportsPausedAtOnceWithoutLoading() {
     let (player, engine, _) = pausedPlayer()
@@ -75,6 +76,7 @@ struct PlayerRestoreTests {
     #expect(engine.resolveAndLoadCalls == ["https://example.com/a.mp3"])
   }
 
+  /// @canon spec-a-paused-restore-reports-paused-at-once
   @Test @MainActor
   func aPausedRestoreOfAnOnDemandTrackLoadsNothingUntilPlay() {
     let (player, engine, _) = pausedPlayer()
@@ -305,6 +307,7 @@ struct PlaybackRestoreTests {
     #expect(PlaybackRestore.setupIntent(requested: nil, session: nil) == nil)
   }
 
+  /// @canon spec-a-setup-with-a-session-to-restore-starts-paused
   @Test @MainActor
   func aSetupWithASessionToRestoreNeverRaisesThePlayIntent() async throws {
     let suite = "PlaybackRestoreTests.setupPaused"
@@ -344,6 +347,7 @@ struct PlaybackRestoreTests {
     #expect(player.tracks.map(\.id) == ["a"])
   }
 
+  /// @canon spec-a-disabled-persisted-track-is-not-restored
   @Test @MainActor
   func aDisabledPersistedTrackIsNotRestoredAndKeepsTheSetupIntent() async throws {
     let suite = "PlaybackRestoreTests.disabled"
@@ -525,6 +529,7 @@ struct PlaybackRestoreTests {
     #expect(player.tracks.isEmpty)
   }
 
+  /// @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
   @Test @MainActor
   func aRepeatModeChangedDuringExpansionIsKept() async {
     let player = makePlayer()
@@ -539,6 +544,7 @@ struct PlaybackRestoreTests {
     #expect(player.repeatMode == .track)
   }
 
+  /// @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
   @Test @MainActor
   func aRepeatModeSetToOffDuringExpansionIsKept() async {
     let player = makePlayer()
@@ -553,6 +559,7 @@ struct PlaybackRestoreTests {
     #expect(player.repeatMode == .off)
   }
 
+  /// @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
   @Test @MainActor
   func aShuffleChangedDuringExpansionIsKept() async {
     let player = makePlayer()
@@ -567,6 +574,7 @@ struct PlaybackRestoreTests {
     #expect(player.shuffleEnabled)
   }
 
+  /// @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
   @Test @MainActor
   func aShuffleSetToFalseDuringExpansionIsKept() async {
     let player = makePlayer()

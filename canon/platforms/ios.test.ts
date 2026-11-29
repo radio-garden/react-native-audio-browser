@@ -72,6 +72,62 @@ ios('NowPlayingUpdaterTests › rejectedFormatterPromiseRestoresDefaultLines', (
 ios('PlayerProgressTests › aReloadOfTheTrackKeepsItsDurationAndReportsWhereItResumes', () => {})
 
 /**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-paused-restore-reports-paused-at-once
+ */
+ios('PlayerRestoreTests › aPausedRestoreOfALiveTrackReportsPausedAtOnceWithoutLoading', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-paused-restore-reports-paused-at-once
+ */
+ios('PlayerRestoreTests › aPausedRestoreOfAnOnDemandTrackLoadsNothingUntilPlay', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-setup-with-a-session-to-restore-starts-paused
+ */
+ios('PlaybackRestoreTests › aSetupWithASessionToRestoreNeverRaisesThePlayIntent', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-disabled-persisted-track-is-not-restored
+ */
+ios('PlaybackRestoreTests › aDisabledPersistedTrackIsNotRestoredAndKeepsTheSetupIntent', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+ios('PlaybackRestoreTests › aRepeatModeChangedDuringExpansionIsKept', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+ios('PlaybackRestoreTests › aRepeatModeSetToOffDuringExpansionIsKept', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+ios('PlaybackRestoreTests › aShuffleChangedDuringExpansionIsKept', () => {})
+
+/**
+ * ios/Tests/PlayerRestoreTests.swift
+ *
+ * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
+ */
+ios('PlaybackRestoreTests › aShuffleSetToFalseDuringExpansionIsKept', () => {})
+
+/**
  * ios/Tests/PlayerTests.swift
  *
  * @canon spec-a-reconnect-shows-an-advisory-error-and-no-final-one

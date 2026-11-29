@@ -113,6 +113,7 @@ class PlayerRestoreTest {
     assertFalse(player.playWhenReady)
   }
 
+  /** @canon spec-a-paused-restore-reports-paused-at-once */
   @Test
   fun `a paused restore reports paused`() {
     val callbacks = mock(Callbacks::class.java)
@@ -348,6 +349,7 @@ class PlayerRestoreTest {
     assertFalse(player.restoredUnprepared)
   }
 
+  /** @canon spec-a-setup-with-a-session-to-restore-starts-paused */
   @Test
   fun `a setup asking to play restores paused, with no intent raised on the way`() {
     player.setQueue(arrayOf(station("a"), station("b")), startIndex = 1, prepare = false)
@@ -491,6 +493,7 @@ class PlayerRestoreTest {
     assertTrue(player.playWhenReady)
   }
 
+  /** @canon spec-a-disabled-persisted-track-is-not-restored */
   @Test
   fun `a disabled persisted track is not restored and keeps the setup intent`() {
     persist(listOf(station("a").copy(disabled = true)))
@@ -502,6 +505,7 @@ class PlayerRestoreTest {
     assertTrue(player.isEmpty)
   }
 
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
   @Test
   fun `a repeat mode changed during the expansion is kept`() {
     player.repeatMode = RepeatMode.QUEUE
@@ -517,6 +521,7 @@ class PlayerRestoreTest {
     assertEquals(RepeatMode.TRACK, player.playbackStateStore.repeatMode)
   }
 
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
   @Test
   fun `a repeat mode set to off during the expansion is kept`() {
     player.playbackStateStore.repeatMode = RepeatMode.QUEUE
@@ -532,6 +537,7 @@ class PlayerRestoreTest {
     assertEquals(RepeatMode.OFF, player.playbackStateStore.repeatMode)
   }
 
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
   @Test
   fun `a shuffle change during the expansion is kept`() {
     player.shuffleMode = false
@@ -547,6 +553,7 @@ class PlayerRestoreTest {
     assertTrue(player.playbackStateStore.shuffleEnabled)
   }
 
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
   @Test
   fun `shuffle turned off during the expansion is kept`() {
     player.playbackStateStore.shuffleEnabled = true
@@ -562,6 +569,7 @@ class PlayerRestoreTest {
     assertFalse(player.playbackStateStore.shuffleEnabled)
   }
 
+  /** @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands */
   @Test
   fun `a controller repeat or shuffle change during the expansion is kept`() {
     player.playbackStateStore.repeatMode = RepeatMode.QUEUE
