@@ -120,6 +120,12 @@ object BrowserPathHelper {
   /** The decoded `__trackId`, or null when [path] is not contextual. */
   fun extractTrackId(path: String): String? = contextualValue(CONTEXTUAL_TRACK_PARAM, path)
 
+  /**
+   * The track identity carried by [mediaId]: its decoded `__trackId` when contextual, else
+   * [mediaId].
+   */
+  fun trackIdOf(mediaId: String): String = extractTrackId(mediaId) ?: mediaId
+
   /** The `__index`, or null when [path] is not contextual or its index is missing or negative. */
   fun extractIndex(path: String): Int? =
     contextualValue(CONTEXTUAL_INDEX_PARAM, path)?.toIntOrNull()?.takeIf { it >= 0 }
