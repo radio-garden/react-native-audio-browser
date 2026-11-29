@@ -1,3 +1,23 @@
+## [1.0.0-next.26](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.25...v1.0.0-next.26) (2026-11-29)
+
+### Features
+
+* pass playback state to the now-playing formatter ([166ece0](https://github.com/radio-garden/react-native-audio-browser/commit/166ece05d6211f23f8f1eefe2efd035c9cf81bc4)), closes [#if](https://github.com/radio-garden/react-native-audio-browser/issues/if)
+
+### Bug Fixes
+
+* **android:** give playable browse rows their contextual path as mediaId ([bf2d0b4](https://github.com/radio-garden/react-native-audio-browser/commit/bf2d0b4671e3731f6e86110c03e0504b71c45bc1))
+* **ios:** ignore a disabled persisted track when setup stages playWhenReady ([b80d2f3](https://github.com/radio-garden/react-native-audio-browser/commit/b80d2f37fdee5985b07b244380b52f5483639b5f))
+* **ios:** report paused immediately on a paused restore ([ef49a27](https://github.com/radio-garden/react-native-audio-browser/commit/ef49a27c390a9c6f77e28952e943a78804a71058))
+* **ios:** restore default now-playing lines when the formatter throws ([7a192f8](https://github.com/radio-garden/react-native-audio-browser/commit/7a192f803179bfa6a9f5252d976bad20ffaf0189))
+* keep repeat mode and shuffle changes made during a launch restore ([3edcdb3](https://github.com/radio-garden/react-native-audio-browser/commit/3edcdb39f6e7f0370e0e8fc14d55325460fc9963))
+
+### Documentation
+
+* add launch-restore canon specs ([f8d9278](https://github.com/radio-garden/react-native-audio-browser/commit/f8d9278f5650dd49329e2753c98baf14a4af5c5b))
+* **canon:** add spec for a silent browseResolver beside media, artwork and search ([710cd80](https://github.com/radio-garden/react-native-audio-browser/commit/710cd80134e109341fd2fd333fc97d573fd42445))
+* record Android browse-row contextual mediaId split in ADR 0016 ([7e43c81](https://github.com/radio-garden/react-native-audio-browser/commit/7e43c8183dfb95cbbfef02cde01825e56424b146))
+
 ## [1.0.0-next.25](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.24...v1.0.0-next.25) (2026-11-29)
 
 ### Features
