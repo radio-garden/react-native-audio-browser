@@ -93,19 +93,27 @@ final class RemoteCommandController {
 
   func updateRepeatMode(_ mode: RepeatMode) {
     repeatMode = mode
-    center.changeRepeatModeCommand.currentRepeatType = mode.mpRepeatType
+    if center.changeRepeatModeCommand.currentRepeatType != mode.mpRepeatType {
+      center.changeRepeatModeCommand.currentRepeatType = mode.mpRepeatType
+    }
   }
 
   func updateShuffleMode(_ enabled: Bool) {
     shuffleEnabled = enabled
-    center.changeShuffleModeCommand.currentShuffleType = enabled.mpShuffleType
+    if center.changeShuffleModeCommand.currentShuffleType != enabled.mpShuffleType {
+      center.changeShuffleModeCommand.currentShuffleType = enabled.mpShuffleType
+    }
   }
 
   /// Re-reads `skipAvailability`; call it when the queue changes.
   func refreshSkipAvailability() {
     let (canNext, canPrevious) = skipAvailability()
-    if enabledCommands.contains(.next) { center.nextTrackCommand.isEnabled = canNext }
-    if enabledCommands.contains(.previous) { center.previousTrackCommand.isEnabled = canPrevious }
+    if enabledCommands.contains(.next), center.nextTrackCommand.isEnabled != canNext {
+      center.nextTrackCommand.isEnabled = canNext
+    }
+    if enabledCommands.contains(.previous), center.previousTrackCommand.isEnabled != canPrevious {
+      center.previousTrackCommand.isEnabled = canPrevious
+    }
   }
 
   // MARK: - Private
@@ -141,10 +149,13 @@ final class RemoteCommandController {
     mpCommand.addTarget { [weak self] event in
       self?.handle(event, for: command) ?? .commandFailed
     }
-    mpCommand.isEnabled = switch command {
+    let mpEnabled = switch command {
     case .next: skipAvailability().canNext
     case .previous: skipAvailability().canPrevious
     default: true
+    }
+    if mpCommand.isEnabled != mpEnabled {
+      mpCommand.isEnabled = mpEnabled
     }
   }
 

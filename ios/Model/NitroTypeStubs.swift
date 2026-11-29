@@ -152,6 +152,32 @@
     }
   }
 
+  enum CarPlayNowPlayingButton: Equatable {
+    case favorite
+    case shuffle
+    case `repeat`
+    case playbackRate
+
+    init?(fromString string: String) {
+      switch string {
+      case "favorite": self = .favorite
+      case "shuffle": self = .shuffle
+      case "repeat": self = .repeat
+      case "playback-rate": self = .playbackRate
+      default: return nil
+      }
+    }
+
+    var stringValue: String {
+      switch self {
+      case .favorite: "favorite"
+      case .shuffle: "shuffle"
+      case .repeat: "repeat"
+      case .playbackRate: "playback-rate"
+      }
+    }
+  }
+
   enum HttpMethod {
     case get
     case post

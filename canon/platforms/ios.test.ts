@@ -114,6 +114,48 @@ ios('NowPlayingButtonRulesTests › queueItemPick_skipsOnTheQueueTheRowWasBuiltF
 ios('NowPlayingButtonRulesTests › queueItemPick_refusedWithTheCapabilityOffOrNoPlayer', () => {})
 
 /**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+ */
+ios('NowPlayingButtonRowTests › sync_returnsNilWhenButtonSetAndFavoriteAreUnchanged', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-favorite-change-replaces-only-the-favorite-button
+ */
+ios('NowPlayingButtonRowTests › sync_favoriteChangeReplacesOnlyFavoriteButton', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-favorite-change-replaces-only-the-favorite-button
+ */
+ios('NowPlayingButtonRowTests › sync_favoriteChangeWithoutFavoriteButtonDoesNothing', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-button-set-change-rebuilds-the-now-playing-row
+ */
+ios('NowPlayingButtonRowTests › sync_rebuildsWhenButtonSetChangesOrReorders', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-button-set-change-rebuilds-the-now-playing-row
+ */
+ios('NowPlayingButtonRowTests › sync_gateHideClearsOnceAndRestoreRebuildsWithCurrentFavorite', () => {})
+
+/**
+ * ios/Tests/NowPlayingButtonRulesTests.swift
+ *
+ * @canon spec-a-button-set-change-rebuilds-the-now-playing-row
+ */
+ios('NowPlayingButtonRowTests › reset_forcesNextSyncToRebuild', () => {})
+
+/**
  * ios/Tests/NowPlayingUpdaterTests.swift
  *
  * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
@@ -268,6 +310,13 @@ ios('MediaStackEffectTests › playDuringPausedLoad_rendersNowPlayingWithPlayWhe
 ios('MediaStackEffectTests › pauseInError_rendersNowPlayingWithPlayWhenReadyFalse', () => {})
 
 /**
+ * ios/Tests/PlayerTests.swift
+ *
+ * @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+ */
+ios('RemoteModeUpdateTests › shuffleAndRepeatChangesPushToRemoteCommandCenter', () => {})
+
+/**
  * ios/Tests/QueueManagerTests.swift
  *
  * @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
@@ -294,6 +343,13 @@ ios('PreviousTests › atBeginning_repeatOff_returnsNoChange', () => {})
  * @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
  */
 ios('PreviousTests › atBeginning_repeatQueue_wrapsToLast', () => {})
+
+/**
+ * ios/Tests/RemoteCommandControllerTests.swift
+ *
+ * @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+ */
+ios('RemoteCommandControllerTests › updateShuffleAndRepeatModesPushToCommandCenter', () => {})
 
 /**
  * ios/Tests/RequestLayerTests.swift

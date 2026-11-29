@@ -181,6 +181,27 @@ struct RemoteCommandControllerTests {
     #expect(center.changeRepeatModeCommand.currentRepeatType == .all)
     #expect(center.changeShuffleModeCommand.isEnabled)
   }
+
+  /// @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+  @Test func updateShuffleAndRepeatModesPushToCommandCenter() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.updateShuffleMode(true)
+    #expect(center.changeShuffleModeCommand.currentShuffleType == .items)
+
+    controller.updateShuffleMode(false)
+    #expect(center.changeShuffleModeCommand.currentShuffleType == .off)
+
+    controller.updateRepeatMode(.track)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .one)
+
+    controller.updateRepeatMode(.queue)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .all)
+
+    controller.updateRepeatMode(.off)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .off)
+  }
 }
 
 /// The toggle's decision, apart from the command center, so not serialized with it.
