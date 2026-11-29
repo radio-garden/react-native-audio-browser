@@ -7,7 +7,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/requests.md`](canon/requests.md): how a request is built from its layers, and what a callback that fails costs.
 - [`canon/retry.md`](canon/retry.md): how playback retries and recovers.
 - [`canon/controllers.md`](canon/controllers.md): what a controller's requests do.
-- [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes.
+- [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes, and how CarPlay's Now Playing button row updates.
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
 
