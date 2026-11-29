@@ -151,6 +151,7 @@ internal constructor(
         mainHandler.post {
           retryLoop?.playIntentChanged(shouldPlayWhenReady)
           refreshPlayingState()
+          nowPlaying.renderIfPlayWhenReadyChanged()
         }
       },
     )
@@ -253,9 +254,9 @@ internal constructor(
   private var lastEmittedPlayWhenReady: Boolean? = null
 
   /**
-   * Emits a playWhenReady change to JS once per value. Both the synchronous clear at ENDED in
-   * [setPlaybackState] and the media3 listener (changes ExoPlayer makes itself, e.g. audio focus)
-   * call it; their overlap is dropped.
+   * Emits a playWhenReady change to JS once per value. Both the synchronous clear at ENDED and
+   * STOPPED in [setPlaybackState] and the media3 listener (changes ExoPlayer makes itself, e.g.
+   * audio focus) call it; their overlap is dropped.
    */
   internal fun emitPlayWhenReadyChanged(value: Boolean) {
     if (lastEmittedPlayWhenReady == value) return
@@ -1532,8 +1533,7 @@ internal constructor(
    * Cancels the retry a dropped play intent leaves scheduled. No-op unless a retrying error shows.
    */
   internal fun cancelRetry() {
-    // The ENDED path drops the intent before it clears the error.
-    if (playbackError?.retrying != true || playbackState == PlaybackState.ENDED) return
+    if (playbackError?.retrying != true) return
     stopRetrying()
   }
 
@@ -1622,19 +1622,6 @@ internal constructor(
       // Whatever restarts playback from it starts a new Load.
       if (state == PlaybackState.ERROR) retryLoop?.suspend()
 
-      // A natural end exhausts the play intent; held, it inverts the toggle, keeps audio focus and
-      // the periodic save. Emitted before the state and queue-ended callbacks, matching iOS. The
-      // state machine's ENDED guard keeps the drop from reporting PAUSED.
-      if (state == PlaybackState.ENDED && playWhenReady) {
-        playWhenReady = false
-        emitPlayWhenReadyChanged(false)
-      }
-
-      // The last track fires no AUTO transition, so the end-of-track sleep timer would stay armed.
-      if (state == PlaybackState.ENDED) {
-        sleepTimer.onTrackEnd()
-      }
-
       if (oldState == PlaybackState.ERROR) {
         playbackError = null
         callbacks?.onPlaybackError(null)
@@ -1649,6 +1636,19 @@ internal constructor(
           state != PlaybackState.PAUSED
       ) {
         playbackError = null
+      }
+
+      // A natural end or explicit stop exhausts the play intent before emitting the state or
+      // rendering now-playing; the state machine's ENDED and STOPPED guards keep the drop from
+      // reporting PAUSED.
+      if ((state == PlaybackState.ENDED || state == PlaybackState.STOPPED) && playWhenReady) {
+        playWhenReady = false
+        emitPlayWhenReadyChanged(false)
+      }
+
+      // The last track fires no AUTO transition, so the end-of-track sleep timer would stay armed.
+      if (state == PlaybackState.ENDED) {
+        sleepTimer.onTrackEnd()
       }
 
       if (state == PlaybackState.PLAYING) stallTracker.played()

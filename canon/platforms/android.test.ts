@@ -338,6 +338,20 @@ android('ControllerPickHandBackTest › a new queue from the app after a car\'s 
 android('MediaUrlReloadTest › a reload after an error resolves the url afresh', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingPlayWhenReadyTest.kt
+ *
+ * @canon spec-the-formatter-reruns-when-play-when-ready-changes
+ */
+android('NowPlayingPlayWhenReadyTest › playing during a paused load re-runs the formatter with playWhenReady true', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingPlayWhenReadyTest.kt
+ *
+ * @canon spec-the-formatter-reruns-when-play-when-ready-changes
+ */
+android('NowPlayingPlayWhenReadyTest › pausing in error re-runs the formatter with playWhenReady false', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
  *
  * @canon spec-an-empty-formatter-result-restores-the-tracks-own-lines

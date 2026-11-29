@@ -142,6 +142,20 @@ ios('RetryingErrorTests › retryingError_attachesToCurrentState', () => {})
 ios('PlayWhenReadyTests › true_fromError_triggersReload', () => {})
 
 /**
+ * ios/Tests/PlayerTests.swift
+ *
+ * @canon spec-the-formatter-reruns-when-play-when-ready-changes
+ */
+ios('MediaStackEffectTests › playDuringPausedLoad_rendersNowPlayingWithPlayWhenReadyTrue', () => {})
+
+/**
+ * ios/Tests/PlayerTests.swift
+ *
+ * @canon spec-the-formatter-reruns-when-play-when-ready-changes
+ */
+ios('MediaStackEffectTests › pauseInError_rendersNowPlayingWithPlayWhenReadyFalse', () => {})
+
+/**
  * ios/Tests/QueueManagerTests.swift
  *
  * @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off

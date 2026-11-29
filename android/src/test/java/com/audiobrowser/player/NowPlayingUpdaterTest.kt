@@ -536,6 +536,60 @@ class NowPlayingUpdaterTest {
     assertEquals("Station", surface.stamps.last().title)
   }
 
+  @Test
+  fun `renderIfPlayWhenReadyChanged skips when playWhenReady did not change and renders when it did`() =
+    runTest {
+      val surface = FakeSurface().apply { currentTrack = track("Station") }
+      val updater = NowPlayingUpdater(surface, backgroundScope)
+      var calls = 0
+      val seenPlayWhenReady = mutableListOf<Boolean>()
+      updater.formatter = {
+        calls += 1
+        seenPlayWhenReady += it.playWhenReady
+        update()
+      }
+
+      updater.render()
+      runCurrent()
+      assertEquals(1, calls)
+
+      updater.renderIfPlayWhenReadyChanged()
+      runCurrent()
+      assertEquals(1, calls)
+
+      surface.playWhenReady = false
+      updater.renderIfPlayWhenReadyChanged()
+      runCurrent()
+      assertEquals(2, calls)
+
+      // While a flash is up, render() still records playWhenReady so unchanged calls don't rerun,
+      // and clearing the flash formats with the latest playWhenReady.
+      updater.flashNowPlaying(update(title = "Flash!"), durationMs = 60_000.0)
+      runCurrent()
+      surface.playWhenReady = true
+      updater.renderIfPlayWhenReadyChanged()
+      runCurrent()
+      assertEquals(2, calls)
+      updater.clearNowPlayingFlash()
+      runCurrent()
+      assertEquals(3, calls)
+      assertEquals(true, seenPlayWhenReady.last())
+
+      updater.enabled = false
+      surface.playWhenReady = false
+      updater.renderIfPlayWhenReadyChanged()
+      runCurrent()
+      assertEquals(3, calls)
+
+      val stampsBefore = surface.stamps.size
+      updater.enabled = true
+      updater.formatter = null
+      surface.playWhenReady = true
+      updater.renderIfPlayWhenReadyChanged()
+      runCurrent()
+      assertEquals(stampsBefore, surface.stamps.size)
+    }
+
   // MARK: timed metadata
 
   @Test
