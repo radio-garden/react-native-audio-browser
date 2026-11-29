@@ -26,10 +26,13 @@ import com.audiobrowser.player.Player
 import com.audiobrowser.util.ArtworkContentProvider
 import com.audiobrowser.util.ArtworkProviderDeps
 import com.audiobrowser.util.BatteryWarningStore
+import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.CoilArtworkLoader
 import com.audiobrowser.util.CoilArtworkLoaderHolder
 import com.audiobrowser.util.CoilBitmapLoader
 import com.audiobrowser.util.SearchParamsFactory
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
 import com.margelo.nitro.audiobrowser.ImageContext
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +68,8 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
    * service, so a task removal keeps the player.
    */
   private var moduleBound = false
+
+  private var stopFollowingCar: (() -> Unit)? = null
 
   private var headlessBound = false
   private val headlessConnection: ServiceConnection =
@@ -145,6 +150,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
 
     setListener(this)
     player.setMediaSession(mediaSession)
+
+    CarConnectionState.start(this)
+    player.carConnected = CarConnectionState.connected
+    stopFollowingCar = CarConnectionState.listen { player.carConnected = it }
 
     Intent(applicationContext, HeadlessTaskService::class.java).also { headlessIntent ->
       Timber.d("Binding to HeadlessTaskService for JS execution")
@@ -252,6 +261,21 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     stopForeground(STOP_FOREGROUND_REMOVE)
   }
 
+  // A restore that has not played posts no notification, car or not; a play may reach Media3
+  // before the restore's flag clears, so an update that must start the foreground goes through.
+  // Here, not in onUpdateNotification: once its default has run, Media3 posts whatever the
+  // override does.
+  @OptIn(UnstableApi::class)
+  override fun onUpdateNotificationAsync(
+    session: MediaSession,
+    startInForegroundRequired: Boolean,
+  ): ListenableFuture<Void?> {
+    if (player.restoredUnprepared && !startInForegroundRequired) {
+      return Futures.immediateVoidFuture()
+    }
+    return super.onUpdateNotificationAsync(session, startInForegroundRequired)
+  }
+
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
     Timber.d("onGetSession requested by: ${controllerInfo.packageName}")
 
@@ -293,6 +317,8 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       CoilArtworkLoaderHolder.clearIf(it)
     }
     artworkProviderDeps = null
+    stopFollowingCar?.invoke()
+    stopFollowingCar = null
     if (::mediaSession.isInitialized) mediaSession.release()
     player.destroy()
     scope.cancel()

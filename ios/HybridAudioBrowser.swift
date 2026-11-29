@@ -260,8 +260,10 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
       HybridAudioBrowser.shared = self
       audioSessionListeners = [
         AudioSessionController.shared.outputChanged.subscribe { [weak self] in self?.onOutputChanged($0) },
+        AudioSessionController.shared.routeChanged.subscribeOnMain { HybridAudioBrowser.carConnection.output = $0 },
         AudioSessionController.shared.volumeChanged.subscribe { [weak self] in self?.onSystemVolumeChanged($0) },
       ]
+      HybridAudioBrowser.carConnection.output = AudioSessionController.currentOutput?.type
       // Registered whether or not JS subscribes: the player needs it too.
       networkMonitor.changed.addListener { [weak self] isOnline in
         guard let self else { return }

@@ -22,6 +22,8 @@ protocol AudioSessionControlling: AnyObject {
   func cancelRelease(for requester: AudioSessionPlayer)
   func scheduleRelease()
   func detach(_ player: AudioSessionPlayer?)
+  /// Whether another app plays audio now: activating the session then would interrupt it.
+  var isOtherAudioPlaying: Bool { get }
 }
 
 extension AudioSessionController: AudioSessionControlling {}
@@ -49,6 +51,8 @@ final class AudioSessionController {
   }
 
   let outputChanged = Emitter<Output>()
+  /// Each route change's first output, nil when it has none.
+  let routeChanged = Emitter<OutputType?>()
   let volumeChanged = Emitter<Double>()
 
   /// Nil until `configure`: before setup the category is the host app's, not ours to restore.
@@ -56,6 +60,7 @@ final class AudioSessionController {
 
   /// Runs on `activationQueue`; `false` deactivates, notifying other apps.
   private let setActive: @Sendable (Bool) throws -> Void
+  private let otherAudioPlaying: @MainActor () -> Bool
   private let releaseDelay: DispatchTimeInterval
 
   private var releaseWork: DispatchWorkItem?
@@ -72,8 +77,13 @@ final class AudioSessionController {
   /// thread. Serial, so a release and a quick re-activation keep their order.
   let activationQueue = DispatchQueue(label: "com.audiobrowser.audio-session", qos: .userInitiated)
 
-  init(setActive: @escaping @Sendable (Bool) throws -> Void, releaseDelay: DispatchTimeInterval = .seconds(3)) {
+  init(
+    setActive: @escaping @Sendable (Bool) throws -> Void,
+    otherAudioPlaying: @escaping @MainActor () -> Bool,
+    releaseDelay: DispatchTimeInterval = .seconds(3),
+  ) {
     self.setActive = setActive
+    self.otherAudioPlaying = otherAudioPlaying
     self.releaseDelay = releaseDelay
   }
 
@@ -142,6 +152,8 @@ final class AudioSessionController {
   func detach(_ player: AudioSessionPlayer?) {
     if self.player === player { self.player = nil }
   }
+
+  var isOtherAudioPlaying: Bool { otherAudioPlaying() }
 
   func cancelRelease(for requester: AudioSessionPlayer) {
     guard requester === player else { return }

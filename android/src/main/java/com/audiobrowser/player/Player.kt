@@ -80,6 +80,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.coroutines.CoroutineContext
+import kotlin.properties.Delegates
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -757,6 +758,7 @@ internal constructor(
         engineView = ::retryView,
         masksPlaying = { retryMasksPlaying },
         unprepared = { restoredUnprepared },
+        carConnected = { carConnected },
         leadShuffleOrder = ::leadShuffleOrder,
         skipTo = ::skipTo,
         moveAndLoad = ::moveAndLoad,
@@ -911,7 +913,15 @@ internal constructor(
    * Set by a paused restore's unprepared queue; the engine's first move out of idle clears it. See
    * [SessionView].
    */
-  internal var restoredUnprepared = false
+  internal var restoredUnprepared by sessionViewInput(false)
+
+  /** Whether Android Auto or Automotive is connected; see [SessionView]. Set on main. */
+  var carConnected by sessionViewInput(false)
+
+  private fun sessionViewInput(initial: Boolean) =
+    Delegates.observable(initial) { _, old, new ->
+      if (old != new && ::forwardingPlayer.isInitialized) forwardingPlayer.refreshViews()
+    }
 
   /**
    * Loads a persisted session: its settings, then its queue, [expanded] else the stored one else
@@ -924,8 +934,8 @@ internal constructor(
     val load = playWhenReady
     // An emptied engine sits in ENDED, where setting items loads them without a prepare().
     if (!load && sessionPlayer.playbackState != MediaPlayer.STATE_IDLE) stopEngine(sessionPlayer)
-    restoredUnprepared = !load
     setQueue(queue.tracks, queue.startIndex, state.positionMs, queue.sourcePath, prepare = load)
+    restoredUnprepared = !load
   }
 
   /** Call after setting a queue of [count] tracks that starts on [startIndex]. */
@@ -1415,6 +1425,7 @@ internal constructor(
 
   fun clear() {
     playGeneration++
+    restoredUnprepared = false
     sessionPlayer.clearMediaItems()
     queueSourcePath = null
   }

@@ -2,6 +2,8 @@
 
 **Status:** accepted
 
+A paused restore also fires the burst while a car is connected: ADR 0016.
+
 On iOS, when a load with play intent fails, the player does two things:
 
 - It plays ~0.3s of generated silence (zero-valued PCM samples) through the already-active audio session (`SilentAudioPrimer`).

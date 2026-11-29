@@ -48,6 +48,8 @@ let package = Package(
         "Player/PlayerCallbacks.swift",
         "Player/Player.swift",
         "Player/AudioSessionHold.swift",
+        "Player/RestoreCarClaim.swift",
+        "Player/CarConnectionTracker.swift",
         "Player/AudioSessionController.swift",
         "Player/StagedPlayerState.swift",
         "Player/SleepTimerManager.swift",
