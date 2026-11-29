@@ -67,12 +67,14 @@ struct RequestPipelineLayerTests {
     return nil
   }
 
+  /// @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
   @Test func aThrowingBrowseResolverLeavesTheRequestLayerToARelativeMediaSrc() async {
     let resolved = await pipeline.resolveMediaUrl("/stream/1", track: Track(src: "/stream/1", title: "One"))
 
     #expect(resolved.url == "https://api.example.com/stream/1")
   }
 
+  /// @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
   @Test func aThrowingBrowseResolverLeavesTheRequestLayerToArtwork() async {
     pipeline.config.artwork = ArtworkRequestConfig()
     let track = Track(artwork: .first("/art/1.png"), title: "One")
@@ -82,6 +84,7 @@ struct RequestPipelineLayerTests {
     #expect(source?.uri == "https://api.example.com/art/1.png")
   }
 
+  /// @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
   @Test func aThrowingBrowseResolverLeavesTheRequestLayerToSearch() async throws {
     let params = SearchParams(query: "jazz", reference: .unknown)
 
@@ -90,12 +93,14 @@ struct RequestPipelineLayerTests {
     #expect(RecordingProtocol.urls.first?.hasPrefix("https://api.example.com/search") == true)
   }
 
+  /// @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error
   @Test func aThrowingBrowseResolverStillFailsABrowse() async {
     let message = await callbackErrorMessage { try await pipeline.fetchPage(nil, path: "/a", params: [:]) }
 
     #expect(message == "browse failed")
   }
 
+  /// @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error
   @Test func theRequestResolversErrorWinsWhenBothFail() async {
     pipeline.config.requestResolver = Self.rejecting("request failed")
 

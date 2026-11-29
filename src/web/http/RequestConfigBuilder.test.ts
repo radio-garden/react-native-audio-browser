@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import type {
   RequestConfig,
   Track,
@@ -59,7 +59,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
         throw new Error('boom')
       }
     }
-    const out = await RequestConfigBuilder.applyLayer(base, layer)
+    const out = await RequestConfigBuilder.applyLayerOrBase(base, layer)
     expect(out).toEqual(base)
   })
 
@@ -70,7 +70,7 @@ describe('RequestConfigBuilder.applyLayer — sync/async transform composition',
         throw new Error('boom')
       }
     }
-    const out = await RequestConfigBuilder.applyLayer(base, layer)
+    const out = await RequestConfigBuilder.applyLayerOrBase(base, layer)
     // the layer's input, not the half-applied config — matches native's single
     // catch around the pair
     expect(out).toEqual(base)
@@ -350,7 +350,7 @@ describe('RequestConfigBuilder.resolveMediaRequest', () => {
 
 /**
  * `media.resolve(track)` is the final, most-specific layer — the shape native
- * runs (Android `applyMediaResolve`, iOS `applyMediaResolveLayer`) and the one
+ * runs (Android `applyMediaResolve`, iOS `RequestLayer.media`) and the one
  * the public docs promise. Web ignored it entirely until these landed, so a
  * config minting per-track signed URLs played on both native platforms and
  * silently played the unsigned src on web.
@@ -444,8 +444,8 @@ describe('RequestConfigBuilder.resolveMediaRequest — media.resolve', () => {
     expect(out.headers).toEqual({ 'X-Shared': 'yes' })
   })
 
-  /** @canon bug-a-callback-that-never-answers-holds-the-request-on-web */
-  it.fails('falls back to the layers when the resolver never answers within 10 s', async () => {
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  it('falls back to the layers when the resolver never answers within 10 s', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -485,5 +485,95 @@ describe('RequestConfigBuilder.resolveArtworkSource', () => {
     )
 
     expect(out?.uri).toBe(data)
+  })
+})
+
+describe('RequestConfigBuilder — a request layer whose transform throws', () => {
+  const requestLayer: TransformableRequestConfig = {
+    transform: async () => {
+      throw new Error('boom')
+    }
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('leaves the media layer to the media request', async () => {
+    const out = await RequestConfigBuilder.resolveMediaRequest(
+      '/stream/1',
+      requestLayer,
+      { baseUrl: 'https://media.example.com' }
+    )
+
+    expect(out.path).toBe('https://media.example.com/stream/1')
+  })
+
+  it('leaves the artwork config to the artwork', async () => {
+    const out = await RequestConfigBuilder.resolveArtworkSourceAsync(
+      { title: 'One', artwork: '/art/1.png' },
+      requestLayer,
+      { baseUrl: 'https://img.example.com' }
+    )
+
+    expect(out?.uri).toBe('https://img.example.com/art/1.png')
+  })
+})
+
+describe('RequestConfigBuilder — an async config callback that never settles', () => {
+  const src = '/stream/1'
+  const track: Track = { src, title: 'One' }
+  const requestLayer: TransformableRequestConfig = {
+    baseUrl: 'https://api.example.com'
+  }
+  const never = () => new Promise<RequestConfig>(() => {})
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('falls back to the request layer when the media transform outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveMediaRequest(src, requestLayer, {
+      transform: never
+    })
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toMatchObject({
+      path: 'https://api.example.com/stream/1'
+    })
+  })
+
+  it('falls back to the layered config when media.resolve outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveMediaRequest(
+      src,
+      requestLayer,
+      { resolve: never },
+      track
+    )
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toMatchObject({
+      path: 'https://api.example.com/stream/1'
+    })
+  })
+
+  it('leaves no artwork when the artwork transform outruns 10 s', async () => {
+    const out = RequestConfigBuilder.resolveArtworkSourceAsync(
+      { ...track, artwork: 'https://img.example.com/1.png' },
+      requestLayer,
+      { transform: never }
+    )
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await expect(out).resolves.toBeUndefined()
   })
 })

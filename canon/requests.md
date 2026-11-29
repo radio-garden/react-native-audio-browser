@@ -29,14 +29,10 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-throwing-request-layer-leaves-the-media-layer-and-resolve`](#spec-a-throwing-request-layer-leaves-the-media-layer-and-resolve) — When the request layer's resolver or transform throws, the media layer and `media.resolve` still apply, over the bare `src`.
   - [`@spec a-throwing-media-transform-keeps-the-request-layer`](#spec-a-throwing-media-transform-keeps-the-request-layer) — When the media transform throws, the request layer's `baseUrl` and headers stay on the media request.
   - [`@spec a-throwing-request-layer-leaves-the-artwork-layer`](#spec-a-throwing-request-layer-leaves-the-artwork-layer) — When the request layer's resolver throws, artwork still resolves through the artwork layer, over the bare artwork URL.
-    - [`@bug a-throwing-request-layer-takes-the-artwork-on-android`](#bug-a-throwing-request-layer-takes-the-artwork-on-android) — Android gives no artwork when the request layer's resolver throws.
-    - [`@bug a-throwing-request-layer-takes-the-artwork-on-web`](#bug-a-throwing-request-layer-takes-the-artwork-on-web) — Web rejects the artwork when the request layer's resolver does, so the track shows no artwork.
   - [`@spec a-throwing-media-resolve-keeps-the-layers`](#spec-a-throwing-media-resolve-keeps-the-layers) — When `media.resolve` throws, the config built from the layers is the media request.
   - [`@spec a-throwing-browse-transform-fails-the-browse-with-callback-error`](#spec-a-throwing-browse-transform-fails-the-browse-with-callback-error) — When a browse, search or route transform throws, the request fails with the `callback-error` code and is not sent.
-    - [`@bug a-throwing-browse-transform-sends-the-request-anyway-on-web`](#bug-a-throwing-browse-transform-sends-the-request-anyway-on-web) — Web skips the layer whose transform threw and sends the request with the config so far.
 - [`@spec a-callback-that-never-answers-falls-back-after-10-s`](#spec-a-callback-that-never-answers-falls-back-after-10-s) — A callback that has not settled 10 s after the call counts as a failure, and the request goes on as for a callback that threw.
   - [`@spec a-transform-or-resolve-that-never-answers-falls-back-after-10-s`](#spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s) — A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
-    - [`@bug a-callback-that-never-answers-holds-the-request-on-web`](#bug-a-callback-that-never-answers-holds-the-request-on-web) — Web awaits a transform or `resolve` with no time limit, so one that never settles holds the request forever.
   - [`@spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s`](#spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s) — A request whose `requestResolver` or `browseResolver` run has not settled 10 s after it began goes on as for a resolver that threw.
     - [`@bug a-silent-layer-resolver-holds-its-request-on-android`](#bug-a-silent-layer-resolver-holds-its-request-on-android) — Android awaits `requestResolver` and `browseResolver` with no time limit, so one that never settles holds every request that needs its layer.
     - [`@bug a-silent-layer-resolver-holds-its-request-on-web`](#bug-a-silent-layer-resolver-holds-its-request-on-web) — Web awaits a layer resolver's run with no time limit. A request past the bound starts a fresh run, whose answer releases every waiting request, but with no later request, or none that answers, the request that started the silent run waits forever.
@@ -174,17 +170,11 @@ This follows because containing the callback means a failure travels no further 
 
 This follows because a browse needs both layers, and the app learns which callback failed.
 
-Untested on: ios
-
 ### @spec a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search
 
 > When `browseResolver` throws, media, artwork and search still get the request layer that `requestResolver` returned.
 
 This follows because media, artwork and search never read the browse layer.
-
-Untested on: ios
-
-iOS also keeps neither layer when `browseResolver` throws. Its request pipeline is outside the Swift test target, so no test can pin that yet.
 
 ### @spec a-throwing-request-layer-leaves-the-media-layer-and-resolve
 
@@ -206,37 +196,19 @@ This follows because the request layer does not need the media layer.
 
 This follows because the artwork layer does not need the request layer.
 
-Untested on: ios
-
-iOS gives no artwork when the request layer's resolver throws. Its request pipeline is outside the Swift test target, so no test can pin that yet.
-
-#### @bug a-throwing-request-layer-takes-the-artwork-on-android
-
-> Android gives no artwork when the request layer's resolver throws.
-
-#### @bug a-throwing-request-layer-takes-the-artwork-on-web
-
-> Web rejects the artwork when the request layer's resolver does, so the track shows no artwork.
-
 ### @spec a-throwing-media-resolve-keeps-the-layers
 
 > When `media.resolve` throws, the config built from the layers is the media request.
 
 This follows because the layers do not need `media.resolve`.
 
-Untested on: android, ios
+Untested on: android
 
 ### @spec a-throwing-browse-transform-fails-the-browse-with-callback-error
 
 > When a browse, search or route transform throws, the request fails with the `callback-error` code and is not sent.
 
 This follows because the browse layer is the request's own layer: without it, the request goes to a server the app did not choose.
-
-Untested on: ios
-
-#### @bug a-throwing-browse-transform-sends-the-request-anyway-on-web
-
-> Web skips the layer whose transform threw and sends the request with the config so far.
 
 ## @spec a-callback-that-never-answers-falls-back-after-10-s
 
@@ -251,14 +223,6 @@ This follows because a callback that never answers would otherwise hold the requ
 > A transform or `resolve` that has not settled 10 s after the call counts as a failure. The request goes on as for one that threw.
 
 This follows because a transform and a `resolve` are callbacks the request waits on.
-
-Untested on: ios
-
-iOS awaits these callbacks with no time limit too. Its request pipeline is outside the Swift test target, so no test can pin that yet.
-
-#### @bug a-callback-that-never-answers-holds-the-request-on-web
-
-> Web awaits a transform or `resolve` with no time limit, so one that never settles holds the request forever.
 
 ### @spec a-layer-resolver-that-never-answers-fails-its-request-after-10-s
 
@@ -301,7 +265,3 @@ This follows because a transform is one of the callbacks the cancellation passes
 > A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
 
 This follows because `media.resolve` is one of the callbacks the cancellation passes through.
-
-Untested on: ios
-
-iOS catches the cancellation inside `media.resolve` and goes on to the media request. Its request pipeline is outside the Swift test target, so no test can pin that yet.

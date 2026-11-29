@@ -1,11 +1,19 @@
 import Foundation
 
-/// How long a JS callback with a fallback may stay silent before its caller falls back.
+/// How long a JS callback may stay silent before it fails as a throw would.
 let callbackFallbackTimeout: Duration = .seconds(10)
 
 /// Thrown when a JS callback stays silent past its timeout. Not a `CancellationError`: the
-/// caller is still running and falls back.
-struct CallbackTimeoutError: Error {}
+/// caller is still running.
+struct CallbackTimeoutError: LocalizedError {
+  let timeout: Duration
+
+  var errorDescription: String? {
+    let (seconds, attoseconds) = timeout.components
+    let amount = attoseconds == 0 ? "\(seconds)s" : "\(seconds * 1000 + attoseconds / 1_000_000_000_000_000)ms"
+    return "JS callback outran \(amount)"
+  }
+}
 
 /// Hands the subscriber the closure to call with the callback's result. Calls after the first,
 /// and any after the wait has ended, are ignored.
@@ -23,7 +31,7 @@ func awaitCallback<T>(
   let timer = timeout.map { timeout in
     Task {
       try await Task.sleep(for: timeout)
-      once.resume(.failure(CallbackTimeoutError()))
+      once.resume(.failure(CallbackTimeoutError(timeout: timeout)))
     }
   }
   defer { timer?.cancel() }

@@ -11,6 +11,37 @@ import type {
 import { artworkUrl as resolveArtworkUrl } from '../../utils/artwork'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
 
+const CALLBACK_FALLBACK_TIMEOUT_MS = 10_000
+
+/**
+ * What an async config callback (`transform`, `resolve`) settles with;
+ * rejects once it outruns 10 s. Every async config callback goes through
+ * this, as through native's `awaitAsyncConfig`.
+ */
+async function awaitAsyncConfig(
+  promise: Promise<RequestConfig>
+): Promise<RequestConfig> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `JS callback outran ${CALLBACK_FALLBACK_TIMEOUT_MS / 1000}s`
+              )
+            ),
+          CALLBACK_FALLBACK_TIMEOUT_MS
+        )
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Appends query parameters to a URL, handling existing query strings. A
  * `data:` URL comes back unchanged: what follows its comma is the payload.
@@ -174,12 +205,11 @@ export const RequestConfigBuilder = {
    * A layer with a transform wins completely — it receives the base (plus route
    * params) and its result replaces the base; the layer's own static fields are
    * ignored. A layer without a transform merges its static fields over the base.
-   * `path` is carried from the base — only a transform may change it. A
-   * throwing transform falls back to the base, so the layer is skipped and the
-   * ladder continues.
+   * `path` is carried from the base — only a transform may change it. Throws
+   * what a transform throws, or a timeout once its async stage outruns 10 s.
    *
-   * Mirrors native's BrowserManager.applyLayer so web resolves the shared
-   * `request` → `<kind>` → route chain identically across platforms.
+   * Mirrors native's applyLayer (Android `mergeConfig`) so web resolves the
+   * shared `request` → `<kind>` → route chain identically across platforms.
    */
   async applyLayer(
     base: RequestConfig,
@@ -187,28 +217,13 @@ export const RequestConfigBuilder = {
     params?: Record<string, string>
   ): Promise<RequestConfig> {
     if (!layer) return base
-    // A transform (async and/or sync) wins completely: it receives the base and
-    // its result replaces it. When both are set they run as a pipeline — async
-    // first, then sync (mirrors native applyLayer).
     if (layer.transform || layer.transformSync) {
-      try {
-        let cfg = base
-        if (layer.transform) cfg = await layer.transform(cfg, params)
-        if (layer.transformSync) cfg = layer.transformSync(cfg, params)
-        return cfg
-      } catch (e) {
-        // A throwing transform costs its own layer, not the ladder: the layers
-        // under it stand, so a relative path still gets the shared `baseUrl`
-        // and a media request keeps the shared credential. One catch around
-        // the pair, as native has it, so a sync stage that throws after a
-        // successful async one also falls back to the layer's input rather
-        // than to a half-applied config.
-        console.error(
-          'Failed to apply transform function, using base config',
-          e
-        )
-        return base
+      let cfg = base
+      if (layer.transform) {
+        cfg = await awaitAsyncConfig(layer.transform(cfg, params))
       }
+      if (layer.transformSync) cfg = layer.transformSync(cfg, params)
+      return cfg
     }
     return {
       method: layer.method ?? base.method,
@@ -223,11 +238,31 @@ export const RequestConfigBuilder = {
   },
 
   /**
+   * {@link applyLayer} for media and artwork, where a throwing transform costs
+   * its own layer and not the stack: the layers under it stand, so a relative
+   * path still gets the shared `baseUrl` and a media request keeps the shared
+   * credential. A sync stage that throws after a successful async one also
+   * falls back to the layer's input, not to a half-applied config. Mirrors
+   * Android `mergeConfigOrBase`.
+   */
+  async applyLayerOrBase(
+    base: RequestConfig,
+    layer: TransformableRequestConfig | undefined,
+    params?: Record<string, string>
+  ): Promise<RequestConfig> {
+    try {
+      return await this.applyLayer(base, layer, params)
+    } catch (e) {
+      console.error('Failed to apply transform function, using base config', e)
+      return base
+    }
+  },
+
+  /**
    * Applies an ordered list of layers onto a base via {@link applyLayer}, each
    * layer receiving the previous one's output. `undefined` layers are skipped.
-   * This is the single primitive for the `request → <kind> → route` chain —
-   * browse, search, and media all build a base and reduce their layers through
-   * it, so the ladder lives in exactly one place.
+   * The `request → <kind> → route` chain of browse and search; throws as
+   * {@link applyLayer} does.
    */
   async applyLayers(
     base: RequestConfig,
@@ -273,7 +308,8 @@ export const RequestConfigBuilder = {
    *
    * The resolved URL is returned in `path`, with `baseUrl` already folded into
    * it. Best-effort throughout, but at two levels: a throwing transform or
-   * resolver costs only its own layer (see {@link applyLayer}), and the catch
+   * resolver costs only its own layer (see {@link applyLayerOrBase} and
+   * {@link applyMediaResolve}), and the catch
    * here is the backstop for anything left — a malformed `baseUrl` reaching
    * `buildUrl`, say — which falls back to the bare `src`.
    *
@@ -298,8 +334,8 @@ export const RequestConfigBuilder = {
       // The layers are applied one at a time rather than through `applyLayers`
       // so the media layer's own header contribution stays visible; each
       // transform still runs exactly once.
-      const shared = await this.applyLayer({ path: src }, requestConfig)
-      const layered = await this.applyLayer(shared, mediaConfig)
+      const shared = await this.applyLayerOrBase({ path: src }, requestConfig)
+      const layered = await this.applyLayerOrBase(shared, mediaConfig)
       const config = await this.applyMediaResolve(layered, mediaConfig, track)
       // buildUrl folds in baseUrl *and* appends `query`; both are cleared on
       // the way out so the resolved url can't be rebuilt and double-applied.
@@ -326,7 +362,7 @@ export const RequestConfigBuilder = {
    *
    * Last, not first: native runs the media layer's transform and then lets the
    * per-track resolver win over the result (Android `applyMediaResolve`, iOS
-   * `applyMediaResolveLayer`), so a resolver minting a signed URL is not
+   * `RequestLayer.media`), so a resolver minting a signed URL is not
    * overwritten by the static layer that shaped the unsigned one. Override-wins
    * on every field, `path` included — replacing the URL outright is the point.
    *
@@ -364,7 +400,9 @@ export const RequestConfigBuilder = {
     track: Track
   ): Promise<RequestConfig | undefined> {
     let resolved: RequestConfig | undefined
-    if (config.resolve) resolved = await config.resolve(track)
+    if (config.resolve) {
+      resolved = await awaitAsyncConfig(config.resolve(track))
+    }
     if (config.resolveSync) {
       const sync = config.resolveSync(track)
       resolved = resolved ? this.mergeConfig(resolved, sync) : sync
@@ -433,7 +471,7 @@ export const RequestConfigBuilder = {
     try {
       // Step 0: Apply the shared request layer, with track.artwork as the path.
       // Its transform (if any) runs for artwork too — e.g. a dynamic baseUrl.
-      const baseConfig = await this.applyLayer(
+      const baseConfig = await this.applyLayerOrBase(
         { path: artworkUrl },
         requestConfig
       )
@@ -465,10 +503,12 @@ export const RequestConfigBuilder = {
 
       // Step 4: Apply transform — async first, then sync (pipeline)
       if (artworkConfig.transform) {
-        mergedConfig = await artworkConfig.transform({
-          request: mergedConfig,
-          context: imageContext
-        })
+        mergedConfig = await awaitAsyncConfig(
+          artworkConfig.transform({
+            request: mergedConfig,
+            context: imageContext
+          })
+        )
       }
       if (artworkConfig.transformSync) {
         mergedConfig = artworkConfig.transformSync({

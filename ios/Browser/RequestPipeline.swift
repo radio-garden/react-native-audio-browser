@@ -10,6 +10,7 @@ import os.log
 final class RequestPipeline {
   let logger = Logger(subsystem: "com.audiobrowser", category: "RequestPipeline")
   private let httpClient: HttpClient
+  private let callbackTimeout: Duration
   private let requestLayer = GenerationMemo<TransformableRequestConfig?>()
   private let browseLayer = GenerationMemo<TransformableRequestConfig?>()
 
@@ -17,8 +18,9 @@ final class RequestPipeline {
     didSet { invalidateLayers() }
   }
 
-  nonisolated init(httpClient: HttpClient = HttpClient()) {
+  nonisolated init(httpClient: HttpClient = HttpClient(), callbackTimeout: Duration = callbackFallbackTimeout) {
     self.httpClient = httpClient
+    self.callbackTimeout = callbackTimeout
   }
 
   /// Resolves the request and browse layers again on next use, as after a locale change.
@@ -160,19 +162,13 @@ final class RequestPipeline {
       let merged = try await RequestLayer.media(
         over: .base(path: originalUrl),
         requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
-        resolve: {
-          do {
-            return try await self.resolveMediaTrackConfig(track)
-          } catch {
-            self.logger.error("Media resolve callback failed: \(error.localizedDescription)")
-            return nil
-          }
-        },
+        resolve: { try await self.resolveMediaTrackConfig(track) },
         mediaLayer: { try await self.applyLayer(self.config.media, to: $0, params: nil) },
         onSkip: { layer, error in
           switch layer {
           case .request: self.logger.error("Media request layer failed: \(error.localizedDescription)")
           case .media: self.logger.error("Media layer failed: \(error.localizedDescription)")
+          case .resolve: self.logger.error("Media resolve callback failed: \(error.localizedDescription)")
           }
         },
       )
@@ -209,8 +205,8 @@ final class RequestPipeline {
   /// `asset:` image, which only CarPlay tabs draw; the artwork URL
   /// as is when no artwork config applies; else the request layer and the artwork config, in
   /// `RequestLayer.artwork`'s order. `perRouteConfig` replaces the global artwork config;
-  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or a
-  /// callback fails.
+  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or an
+  /// artwork callback fails.
   func resolveArtworkUrl(track: Track, perRouteConfig: ArtworkRequestConfig?, imageContext: ImageContext? = nil) async -> ImageSource? {
     let artworkUrl = track.artwork?.url
     if let artworkUrl, let local = LocalArtwork(artworkUrl) {
@@ -234,7 +230,6 @@ final class RequestPipeline {
     }
 
     do {
-      let base = try await applyLayer(resolvedRequestLayer(), to: .base(path: artworkUrl), params: [:])
       let resolve: (nonisolated(nonsending)() async throws -> RequestConfig?)? =
         if artworkConfig.resolve != nil || artworkConfig.resolveSync != nil {
           { try await self.resolved(artworkConfig.resolve, artworkConfig.resolveSync, for: track) }
@@ -250,12 +245,14 @@ final class RequestPipeline {
       }
       guard let request = try await RequestLayer.artwork(
         RequestConfig(fieldsOf: artworkConfig),
-        over: base,
+        over: .base(path: artworkUrl),
+        requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
         resolve: resolve,
         trackHasArtwork: track.artwork != nil,
         sizeQuery: RequestLayer.sizeQuery(artworkConfig.imageQueryParams, imageContext),
         transforms: transforms,
         id: track.id,
+        onSkip: { _, error in self.logger.error("Artwork request layer failed: \(error.localizedDescription)") },
       ) else { return nil }
 
       let uri = RequestLayer.buildUrl(request)
@@ -282,14 +279,15 @@ final class RequestPipeline {
 
   /// Awaits an async config callback, which crosses the bridge as `Promise<Promise<…>>` (the
   /// bridge hop, then the JS promise): a single await hands a `Promise` downstream. Copies the
-  /// result out.
+  /// result out. Throws `CallbackTimeoutError` after `callbackTimeout`.
   func awaitAsyncConfig(_ promise: Promise<Promise<RequestConfig>>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitNested())
+    try await extractConfig(promise.awaitNestedOrTimeout(callbackTimeout))
   }
 
-  /// Awaits a sync config callback (one bridge await) and copies the result out.
+  /// Awaits a sync config callback (one bridge await) and copies the result out, timing out as
+  /// `awaitAsyncConfig` does.
   func awaitSyncConfig(_ promise: Promise<RequestConfig>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitCancellable())
+    try await extractConfig(promise.awaitOrTimeout(callbackTimeout))
   }
 
   /// A copy of `config`, so nothing reads the Nitro bridge's value after its Promise is gone.

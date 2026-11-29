@@ -158,18 +158,17 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/8.jpg')
   })
 
-  it('shows no artwork when the request layer fails to resolve', async () => {
+  it('resolves the artwork without the request layer when that fails to resolve', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
       requestResolver: () => Promise.reject(new Error('token refresh failed')),
-      artwork: {}
+      artwork: { baseUrl: 'https://img.example.com' }
     }
 
     h.browser.load(relative)
     await h.flush()
 
-    expect(session.metadata).not.toBeNull()
-    expect(sessionArtwork()).toBeUndefined()
+    expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
   /** @canon spec-a-throwing-browse-resolver-leaves-the-request-layer-to-media-and-search */
@@ -188,8 +187,8 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
-  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-web */
-  it.fails('resolves an absolute artwork when the request resolver fails', async () => {
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
+  it('resolves an absolute artwork when the request resolver fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     h.browser.configuration = {
       requestResolver: () => Promise.reject(new Error('signed out')),

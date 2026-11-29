@@ -4,7 +4,6 @@ import com.audiobrowser.TestFixtures.artworkConfig
 import com.audiobrowser.TestFixtures.mediaConfig
 import com.audiobrowser.TestFixtures.track
 import com.audiobrowser.TestFixtures.transformableConfig
-import com.audiobrowser.knownBug
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.ImageContext
@@ -21,7 +20,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -85,7 +83,6 @@ class BrowserUrlResolutionTest {
         media =
           mediaConfig(
             resolveSync = { track ->
-              // Records the track and stops: a Nitro Promise cannot be returned off-device.
               resolvedFor.add(track)
               throw IllegalStateException("recorded")
             }
@@ -99,6 +96,34 @@ class BrowserUrlResolutionTest {
   }
 
   /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  @Test
+  fun `resolveMediaUrl runs media resolve after the media transform, and its config wins`() =
+    runTest {
+      val order = mutableListOf<String>()
+      fun answer(config: RequestConfig) =
+        JsPromise<RequestConfig>().apply { resolve(config) }.promise
+      bm.config =
+        BrowserConfig(
+          media =
+            mediaConfig(
+              resolveSync = { _ ->
+                order.add("resolve")
+                answer(RequestConfig(null, "/signed/1", null, null, null, null, null, null))
+              },
+              transformSync = { request, _ ->
+                order.add("transform")
+                answer(request.copy(baseUrl = "https://media.example.com", path = "/transformed/1"))
+              },
+            )
+        )
+
+      val resolved = bm.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
+
+      assertEquals(listOf("transform", "resolve"), order)
+      assertEquals("https://media.example.com", resolved?.baseUrl)
+      assertEquals("/signed/1", resolved?.path)
+    }
+
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
@@ -190,16 +215,31 @@ class BrowserUrlResolutionTest {
       assertEquals("key", source?.headers?.get("x-auth"))
     }
 
-  /** @canon bug-a-throwing-request-layer-takes-the-artwork-on-android */
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
   @Test
-  fun `resolveArtworkUrl applies the artwork layer when the requestResolver throws`() = runTest {
+  fun `a throwing requestResolver leaves the artwork config's headers to unattributed artwork`() =
+    runTest {
+      bm.config =
+        BrowserConfig(
+          requestResolver = { throw IllegalStateException("resolver failed") },
+          artwork = artworkConfig(headers = mapOf("x-token" to "abc")),
+        )
+      val source = bm.unattributedArtworkSource("https://img.example.com/a.png")
+      assertEquals("abc", source?.headers?.get("x-token"))
+    }
+
+  /** @canon spec-a-throwing-request-layer-leaves-the-artwork-layer */
+  @Test
+  fun `resolveArtworkUrl keeps the artwork config when the requestResolver throws`() = runTest {
     bm.config =
       BrowserConfig(
         requestResolver = { throw IllegalStateException("resolver failed") },
-        artwork = artworkConfig(headers = mapOf("x-token" to "abc")),
+        artwork =
+          artworkConfig(baseUrl = "https://img.example.com", headers = mapOf("x-token" to "abc")),
       )
-    val artwork = bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))
-    knownBug { assertNotNull(artwork) }
+    val source = bm.resolveArtworkUrl(track(artwork = "/a.png"))
+    assertEquals("https://img.example.com/a.png", source?.uri)
+    assertEquals("abc", source?.headers?.get("x-token"))
   }
 
   @Test
@@ -207,6 +247,26 @@ class BrowserUrlResolutionTest {
     runTest(timeout = 5.seconds) {
       val silent = JsPromise<RequestConfig>()
       bm.config = BrowserConfig(artwork = artworkConfig(resolveSync = { silent.promise }))
+      val source =
+        backgroundScope.async {
+          bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(source.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(source.isCompleted)
+      assertNull(source.await())
+    }
+
+  @Test
+  fun `resolveArtworkUrl gives no artwork when the artwork transformSync never answers`() =
+    runTest(timeout = 5.seconds) {
+      val silent = JsPromise<RequestConfig>()
+      bm.config = BrowserConfig(artwork = artworkConfig(transformSync = { silent.promise }))
       val source =
         backgroundScope.async {
           bm.resolveArtworkUrl(track(artwork = "https://img.example.com/a.png"))

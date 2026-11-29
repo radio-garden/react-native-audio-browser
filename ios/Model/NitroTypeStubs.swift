@@ -632,14 +632,15 @@
     case third(Promise<BrowseResult>)
   }
 
-  /// Nitro's `Promise`, settled from the start: only what `Promise+AwaitCallback` uses.
+  /// Nitro's `Promise`, settled from the start or never: only what `Promise+AwaitCallback` uses.
   final class Promise<T>: @unchecked Sendable {
-    private let result: Result<T, Error>
+    private let result: Result<T, Error>?
 
-    private init(_ result: Result<T, Error>) { self.result = result }
+    private init(_ result: Result<T, Error>?) { self.result = result }
 
     static func resolved(withResult result: T) -> Promise { Promise(.success(result)) }
     static func rejected(withError error: Error) -> Promise { Promise(.failure(error)) }
+    static func pending() -> Promise { Promise(nil) }
 
     @discardableResult
     func then(_ onResolvedListener: @escaping (T) -> Void) -> Promise {
