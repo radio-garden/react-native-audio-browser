@@ -42,6 +42,10 @@ struct RequestPipelineLayerTests {
     { .resolved(withResult: .rejected(withError: JSError(message))) }
   }
 
+  private static func pending() -> () -> Promise<Promise<TransformableRequestConfig>> {
+    { .resolved(withResult: .pending()) }
+  }
+
   private let pipeline: RequestPipeline
 
   init() {
@@ -89,6 +93,49 @@ struct RequestPipelineLayerTests {
     let params = SearchParams(query: "jazz", reference: .unknown)
 
     _ = try await pipeline.fetchSearch(TransformableRequestConfig(path: "/search"), params: params)
+
+    #expect(RecordingProtocol.urls.first?.hasPrefix("https://api.example.com/search") == true)
+  }
+
+  /// @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+  @Test func aSilentBrowseResolverDoesNotHoldARelativeMediaSrc() async throws {
+    pipeline.config.browseResolver = Self.pending()
+    let pipeline = pipeline
+
+    let url = try await withinTimeLimit(.seconds(1)) { @MainActor in
+      await pipeline.resolveMediaUrl("/stream/1", track: Track(src: "/stream/1", title: "One")).url
+    }
+
+    #expect(url == "https://api.example.com/stream/1")
+  }
+
+  /// @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+  @Test func aSilentBrowseResolverDoesNotHoldNowPlayingArtwork() async throws {
+    pipeline.config.browseResolver = Self.pending()
+    pipeline.config.nowPlayingArtwork = ArtworkRequestConfig()
+    let pipeline = pipeline
+
+    let uri = try await withinTimeLimit(.seconds(1)) { @MainActor in
+      await pipeline.resolveNowPlayingArtwork(
+        track: Track(artwork: .first("/art/1.png"), title: "One"),
+        imageContext: nil,
+      )?.uri
+    }
+
+    #expect(uri == "https://api.example.com/art/1.png")
+  }
+
+  /// @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+  @Test func aSilentBrowseResolverDoesNotHoldSearch() async throws {
+    pipeline.config.browseResolver = Self.pending()
+    let pipeline = pipeline
+
+    try await withinTimeLimit(.seconds(1)) { @MainActor in
+      _ = try await pipeline.fetchSearch(
+        TransformableRequestConfig(path: "/search"),
+        params: SearchParams(query: "jazz", reference: .unknown),
+      )
+    }
 
     #expect(RecordingProtocol.urls.first?.hasPrefix("https://api.example.com/search") == true)
   }

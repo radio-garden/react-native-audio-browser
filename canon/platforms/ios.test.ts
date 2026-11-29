@@ -340,6 +340,27 @@ ios('RequestPipelineLayerTests › aThrowingBrowseResolverLeavesTheRequestLayerT
 /**
  * ios/Tests/RequestPipelineLayerTests.swift
  *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+ios('RequestPipelineLayerTests › aSilentBrowseResolverDoesNotHoldARelativeMediaSrc', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+ios('RequestPipelineLayerTests › aSilentBrowseResolverDoesNotHoldNowPlayingArtwork', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
+ * @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search
+ */
+ios('RequestPipelineLayerTests › aSilentBrowseResolverDoesNotHoldSearch', () => {})
+
+/**
+ * ios/Tests/RequestPipelineLayerTests.swift
+ *
  * @canon spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error
  */
 ios('RequestPipelineLayerTests › aThrowingBrowseResolverStillFailsABrowse', () => {})

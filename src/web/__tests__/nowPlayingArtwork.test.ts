@@ -204,6 +204,7 @@ describe('now-playing artwork on the OS media controls', () => {
     expect(sessionArtwork()).toBe('https://img.example.com/art/7.jpg')
   })
 
+  /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
   it('resolves the artwork while the browse layer has yet to resolve', async () => {
     h.browser.configuration = {
       requestResolver: () =>
