@@ -81,7 +81,7 @@ Untested on: android, web
 
 This follows because the sync step can then adjust what the async one fetched.
 
-Untested on: android, ios
+Untested on: ios
 
 ### @spec an-artwork-layers-static-path-replaces-the-artworks-path
 
@@ -96,8 +96,6 @@ Untested on: android, web
 > A media request applies the request layer, then the media layer with its transform, then `media.resolve`. The config `media.resolve` returns wins each field it sets, `path` included, and its headers and query merge key by key.
 
 This follows because `media.resolve` sees the track itself, so it acts last and can sign the URL the layers built.
-
-Untested on: android
 
 ### @spec resolvesync-wins-over-resolve
 

@@ -78,10 +78,9 @@ suspend fun BrowserManager.resolveMediaUrl(originalUrl: String, track: Track): M
  * Resolves [track]'s artwork into an [ImageSource]: request layer, artwork config ([perRouteConfig]
  * replaces `config.artwork`, it does not merge), `resolve`, image query params from [imageContext],
  * transform, then `{id}`. With no artwork config the track's artwork URL is returned untouched.
- * Returns null when there is no artwork, when `resolve`/`resolveSync` yields nothing for a track
- * without an artwork URL (even if the config has a static path), or when an artwork callback
- * (`resolve`, `resolveSync`, `transform`, `transformSync`) throws or outruns `FALLBACK_TIMEOUT`. A
- * failing request layer is left out.
+ * Returns null when there is no artwork, or when an artwork callback (`resolve`, `resolveSync`,
+ * `transform`, `transformSync`) throws or outruns `FALLBACK_TIMEOUT`. A failing request layer is
+ * left out.
  */
 suspend fun BrowserManager.resolveArtworkUrl(
   track: Track,
@@ -116,23 +115,12 @@ suspend fun BrowserManager.resolveArtworkUrl(
       mergedConfig = mergedConfig.copy(path = trackArtwork)
     }
 
-    val asyncResolved =
-      effectiveArtworkConfig.resolve?.let {
-        RequestConfigBuilder.awaitAsyncConfig(it.invoke(track))
-      }
-    val syncResolved =
-      effectiveArtworkConfig.resolveSync?.let {
-        RequestConfigBuilder.awaitSyncConfig(it.invoke(track))
-      }
-    val resolvedConfig = RequestConfigBuilder.composeResolved(asyncResolved, syncResolved)
-
-    if (
-      (effectiveArtworkConfig.resolve != null || effectiveArtworkConfig.resolveSync != null) &&
-        resolvedConfig == null &&
-        trackArtwork == null
-    ) {
-      return null
-    }
+    val resolvedConfig =
+      RequestConfigBuilder.resolveConfig(
+        effectiveArtworkConfig.resolve,
+        effectiveArtworkConfig.resolveSync,
+        track,
+      )
 
     mergedConfig =
       RequestConfigBuilder.mergeConfig(
@@ -145,19 +133,16 @@ suspend fun BrowserManager.resolveArtworkUrl(
     mergedConfig =
       applyImageQueryParams(mergedConfig, effectiveArtworkConfig.imageQueryParams, imageContext)
 
-    var transformedConfig = mergedConfig
-    effectiveArtworkConfig.transform?.let {
-      transformedConfig =
-        RequestConfigBuilder.awaitAsyncConfig(
-          it.invoke(MediaTransformParams(transformedConfig, imageContext))
-        )
-    }
-    effectiveArtworkConfig.transformSync?.let {
-      transformedConfig =
-        RequestConfigBuilder.awaitSyncConfig(
-          it.invoke(MediaTransformParams(transformedConfig, imageContext))
-        )
-    }
+    var transformedConfig =
+      RequestConfigBuilder.applyTransforms(
+        mergedConfig,
+        effectiveArtworkConfig.transform?.let { t ->
+          { t(MediaTransformParams(it, imageContext)) }
+        },
+        effectiveArtworkConfig.transformSync?.let { t ->
+          { t(MediaTransformParams(it, imageContext)) }
+        },
+      )
 
     // A track without an id leaves `{id}` in the URL on purpose: the request then fails visibly,
     // and the warning below says why.

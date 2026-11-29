@@ -95,9 +95,23 @@ android('BrowserManagerTest › expandQueueFromContextualPath pins the tapped co
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
  *
- * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ * @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
  */
 android('BrowserUrlResolutionTest › resolveMediaUrl runs media resolve after the media transform, and its config wins', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
+ */
+android('BrowserUrlResolutionTest › resolveMediaUrl applies the request layer, then the media transform, then resolve', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('BrowserUrlResolutionTest › resolveMediaUrl falls back to the layered config when media resolveSync never answers', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
@@ -140,6 +154,20 @@ android('BrowserUrlResolutionTest › a throwing requestResolver leaves the artw
  * @canon spec-a-throwing-request-layer-leaves-the-artwork-layer
  */
 android('BrowserUrlResolutionTest › resolveArtworkUrl keeps the artwork config when the requestResolver throws', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('BrowserUrlResolutionTest › resolveArtworkUrl gives no artwork when artwork resolveSync never answers', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('BrowserUrlResolutionTest › resolveArtworkUrl gives no artwork when the artwork transformSync never answers', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/SectionScopeTest.kt
@@ -188,7 +216,28 @@ android('RequestConfigBuilderTest › mergeConfig should merge headers and query
  *
  * @canon spec-resolvesync-wins-over-resolve
  */
-android('RequestConfigBuilderTest › composeResolved merges async then sync with sync winning', () => {})
+android('RequestConfigBuilderTest › resolveConfig merges resolveSync\'s config over resolve\'s', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('RequestConfigBuilderTest › a resolve that never answers fails at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
+ * @canon spec-an-async-transform-runs-before-transformsync
+ */
+android('RequestConfigBuilderTest › applyTransforms hands transformSync the config transform returned', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('RequestConfigBuilderTest › a transform that never answers fails at FALLBACK_TIMEOUT', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt

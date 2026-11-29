@@ -95,7 +95,7 @@ class BrowserUrlResolutionTest {
     assertEquals(listOf(queued), resolvedFor)
   }
 
-  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  /** @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve */
   @Test
   fun `resolveMediaUrl runs media resolve after the media transform, and its config wins`() =
     runTest {
@@ -124,6 +124,66 @@ class BrowserUrlResolutionTest {
       assertEquals("/signed/1", resolved?.path)
     }
 
+  /** @canon spec-media-is-built-from-the-request-layer-then-the-media-layer-then-resolve */
+  @Test
+  fun `resolveMediaUrl applies the request layer, then the media transform, then resolve`() =
+    runTest {
+      var seenByTransform: RequestConfig? = null
+      fun answer(config: RequestConfig) =
+        JsPromise<RequestConfig>().apply { resolve(config) }.promise
+      bm.config =
+        BrowserConfig(
+          request =
+            transformableConfig(
+              baseUrl = "https://api.example.com",
+              headers = mapOf("x-request" to "1", "x-shared" to "request"),
+              query = mapOf("q-request" to "1", "q-shared" to "request"),
+            ),
+          media =
+            mediaConfig(
+              transformSync = { request, _ ->
+                seenByTransform = request
+                answer(
+                  request.copy(
+                    headers =
+                      request.headers.orEmpty() + mapOf("x-media" to "1", "x-shared" to "media")
+                  )
+                )
+              },
+              resolveSync = { _ ->
+                answer(
+                  RequestConfig(
+                    null,
+                    "/signed/1",
+                    null,
+                    mapOf("x-resolve" to "1", "x-shared" to "resolve"),
+                    mapOf("q-resolve" to "1", "q-shared" to "resolve"),
+                    null,
+                    null,
+                    null,
+                  )
+                )
+              },
+            ),
+        )
+
+      val resolved = bm.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
+
+      assertEquals("https://api.example.com", seenByTransform?.baseUrl)
+      assertEquals("/stream/1", seenByTransform?.path)
+      assertEquals("https://api.example.com", resolved?.baseUrl)
+      assertEquals("/signed/1", resolved?.path)
+      assertEquals(
+        mapOf("x-request" to "1", "x-media" to "1", "x-resolve" to "1", "x-shared" to "resolve"),
+        resolved?.headers,
+      )
+      assertEquals(
+        mapOf("q-request" to "1", "q-resolve" to "1", "q-shared" to "resolve"),
+        resolved?.query,
+      )
+    }
+
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
@@ -242,6 +302,7 @@ class BrowserUrlResolutionTest {
     assertEquals("abc", source?.headers?.get("x-token"))
   }
 
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveArtworkUrl gives no artwork when artwork resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
@@ -262,6 +323,7 @@ class BrowserUrlResolutionTest {
       assertNull(source.await())
     }
 
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
   @Test
   fun `resolveArtworkUrl gives no artwork when the artwork transformSync never answers`() =
     runTest(timeout = 5.seconds) {
