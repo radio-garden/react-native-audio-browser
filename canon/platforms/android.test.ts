@@ -46,9 +46,30 @@ android('BrowserManagerCallbackErrorTest › a browse resolver that throws fails
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
  *
- * @canon bug-a-silent-layer-resolver-holds-its-request-on-android
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
  */
-android.fails('BrowserManagerLayerResolutionTest › a request whose resolver never answers goes on after the timeout', () => {})
+android('BrowserManagerLayerResolutionTest › a requestResolver that never answers fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+android('BrowserManagerLayerResolutionTest › a browseResolver that never answers fails with callback-error at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+android('BrowserManagerLayerResolutionTest › resolveMediaUrl falls back to the media layer when requestResolver never answers', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
+ *
+ * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+ */
+android('BrowserManagerLayerResolutionTest › a timed-out layer resolver is not kept, so the next request retries', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt

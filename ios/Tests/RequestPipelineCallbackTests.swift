@@ -93,6 +93,64 @@ struct RequestPipelineCallbackTests {
     #expect(uri == nil)
   }
 
+  /// @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+  @Test func aRequestResolverThatNeverSettlesFailsTheBrowse() async throws {
+    pipeline.config.requestResolver = { .resolved(withResult: .pending()) }
+    let pipeline = pipeline
+
+    let error = await #expect(throws: BrowserError.self) {
+      try await withinTimeLimit { @MainActor in _ = try await pipeline.fetchPage(nil, path: "/a", params: [:]) }
+    }
+
+    #expect(error?.localizedDescription == "JS callback outran 50ms")
+  }
+
+  /// @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+  @Test func aBrowseResolverThatNeverSettlesFailsTheBrowse() async throws {
+    pipeline.config.browseResolver = { .resolved(withResult: .pending()) }
+    let pipeline = pipeline
+
+    let error = await #expect(throws: BrowserError.self) {
+      try await withinTimeLimit { @MainActor in _ = try await pipeline.fetchPage(nil, path: "/a", params: [:]) }
+    }
+
+    #expect(error?.localizedDescription == "JS callback outran 50ms")
+  }
+
+  /// @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+  @Test func aRequestResolverThatNeverSettlesLeavesMediaToTheMediaLayer() async throws {
+    let pipeline = pipeline
+    pipeline.config.requestResolver = { .resolved(withResult: .pending()) }
+    pipeline.config.media = MediaRequestConfig(headers: ["X-Media": "1"])
+
+    let resolved = try await withinTimeLimit { @MainActor in
+      await pipeline.resolveMediaUrl("/stream/1", track: Track(src: "/stream/1", title: "One"))
+    }
+
+    #expect(resolved.url == "/stream/1")
+    #expect(resolved.headers == ["X-Media": "1"])
+  }
+
+  /// @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
+  @Test func aTimedOutLayerResolverIsNotKeptSoTheNextRequestRetries() async throws {
+    let pipeline = pipeline
+    var calls = 0
+    pipeline.config.requestResolver = {
+      calls += 1
+      if calls == 1 { return .resolved(withResult: .pending()) }
+      return .resolved(withResult: .resolved(withResult: TransformableRequestConfig(baseUrl: "https://recovered.example.com")))
+    }
+
+    let error = await #expect(throws: BrowserError.self) {
+      try await withinTimeLimit { @MainActor in _ = try await pipeline.resolvedRequestLayer() }
+    }
+
+    #expect(error?.localizedDescription == "JS callback outran 50ms")
+    let recovered = try await pipeline.resolvedRequestLayer()
+    #expect(recovered?.baseUrl == "https://recovered.example.com")
+    #expect(calls == 2)
+  }
+
   // MARK: - A failing request layer
 
   @Test func artworkKeepsTheArtworkConfigWhenTheRequestLayerThrows() async throws {

@@ -14,7 +14,10 @@ import type { FavoriteManager } from './FavoriteManager'
 import type { NavigationErrorManager } from './NavigationErrorManager'
 import { getTrackIdentity } from '../../utils/getTrackIdentity'
 import { assertedNotNullish } from '../../utils/validation'
-import { RequestConfigBuilder } from '../http/RequestConfigBuilder'
+import {
+  awaitAsyncConfig,
+  RequestConfigBuilder
+} from '../http/RequestConfigBuilder'
 import { SimpleRouter } from '../SimpleRouter'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
 import { GenerationMemo } from '../util/GenerationMemo'
@@ -560,7 +563,9 @@ export class BrowserManager {
   > {
     return this.requestLayer.value(async () => {
       const { requestResolver, request } = this._configuration
-      return requestResolver ? fromCallback(requestResolver) : request
+      return requestResolver
+        ? fromCallback(() => awaitAsyncConfig(requestResolver()))
+        : request
     })
   }
 
@@ -608,7 +613,9 @@ export class BrowserManager {
   > {
     return this.browseLayer.value(async () => {
       const { browseResolver, browse } = this._configuration
-      return browseResolver ? fromCallback(browseResolver) : browse
+      return browseResolver
+        ? fromCallback(() => awaitAsyncConfig(browseResolver()))
+        : browse
     })
   }
 

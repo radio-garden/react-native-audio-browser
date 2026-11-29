@@ -53,7 +53,7 @@ final class RequestPipeline {
       // Read on every run: a retry after a config change must resolve the new config.
       let (value, resolver) = layer(config)
       guard let resolver else { return value }
-      return try await JSSources.nested(resolver)
+      return try await JSSources.nested(timeout: callbackTimeout, resolver)
     }
   }
 
@@ -281,7 +281,7 @@ final class RequestPipeline {
   /// bridge hop, then the JS promise): a single await hands a `Promise` downstream. Copies the
   /// result out. Throws `CallbackTimeoutError` after `callbackTimeout`.
   func awaitAsyncConfig(_ promise: Promise<Promise<RequestConfig>>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitNestedOrTimeout(callbackTimeout))
+    try await extractConfig(promise.awaitNested(timeout: callbackTimeout))
   }
 
   /// Awaits a sync config callback (one bridge await) and copies the result out, timing out as

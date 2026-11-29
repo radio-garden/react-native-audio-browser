@@ -736,9 +736,10 @@ export type BrowserConfiguration = {
    * `transform`.
    *
    * The resolver can be called more than once at a time. On Android each
-   * request that finds no kept answer calls it; on iOS and web a request joins
-   * a call already running while that call is younger than 10 seconds, and
-   * calls it again after that.
+   * request that finds no kept answer calls it; on iOS and web concurrent
+   * requests share the call already running. A call that has not settled
+   * within 10 seconds fails as a throw would, nothing is kept, and the next
+   * request calls it again.
    */
   request?: TransformableRequestConfig | RequestConfigResolver
 

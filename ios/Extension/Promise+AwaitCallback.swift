@@ -21,12 +21,9 @@ extension Promise {
     try await awaitCallback(subscribeJS)
   }
 
-  func awaitNested<U>() async throws -> U where T == Promise<U> {
-    try await awaitCallback(subscribeNested)
-  }
-
-  /// The timeout covers both promises.
-  func awaitNestedOrTimeout<U>(_ timeout: Duration = callbackFallbackTimeout) async throws -> U where T == Promise<U> {
+  /// Awaits a nested bridge promise (`Promise<Promise<U>>`); when `timeout` is set, covers both
+  /// promises and throws `CallbackTimeoutError` once it elapses.
+  func awaitNested<U>(timeout: Duration? = nil) async throws -> U where T == Promise<U> {
     try await awaitCallback(timeout: timeout, subscribeNested)
   }
 

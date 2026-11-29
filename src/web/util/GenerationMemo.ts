@@ -1,9 +1,5 @@
-/** How long a caller joins a running computation before starting another. */
-const SHARE_RUN_MS = 10_000
-
 type Run<T> = {
   generation: number
-  started: number
   settled: Promise<T>
   resolve: (value: T) => void
   reject: (error: unknown) => void
@@ -18,22 +14,14 @@ type Run<T> = {
  * result; `compute` must read the state it depends on when it runs. A failure
  * is not kept: the next caller tries again.
  *
- * A caller joins the newest run of its generation only while that run is
- * younger than `shareForMs`; past that it starts another, so one silent
- * computation does not hold every later caller. The current generation's first
- * value releases the callers of every run, earlier generations' included; a
- * run's failure releases only its own.
+ * The current generation's first value releases the callers of every run,
+ * earlier generations' included; a run's failure releases only its own.
  */
 export class GenerationMemo<T> {
   private generation = 0
   private kept?: { value: T }
   /** Runs of every generation still computing and not yet released, oldest first. */
   private running: Run<T>[] = []
-
-  constructor(
-    private readonly shareForMs = SHARE_RUN_MS,
-    private readonly now: () => number = () => performance.now()
-  ) {}
 
   invalidate(): void {
     this.generation += 1
@@ -44,13 +32,9 @@ export class GenerationMemo<T> {
     for (;;) {
       if (this.kept) return this.kept.value
       const generation = this.generation
-      const newest = this.running
-        .filter((run) => run.generation === generation)
-        .pop()
       const run =
-        newest && this.now() - newest.started < this.shareForMs
-          ? newest
-          : this.start(compute)
+        this.running.find((run) => run.generation === generation) ??
+        this.start(compute)
       try {
         const value = await run.settled
         if (generation === this.generation) return value
@@ -69,7 +53,6 @@ export class GenerationMemo<T> {
     })
     const run: Run<T> = {
       generation: this.generation,
-      started: this.now(),
       settled,
       resolve,
       reject
