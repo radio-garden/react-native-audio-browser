@@ -61,7 +61,7 @@ class PlayerCarRestoreTest {
   }
 
   private fun restore() {
-    player.restore(saved, expanded = null)
+    player.restore(saved, expanded = null, restoreRepeatMode = true, restoreShuffle = true)
     idle()
   }
 

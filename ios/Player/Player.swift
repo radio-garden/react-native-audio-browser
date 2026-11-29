@@ -165,9 +165,13 @@ final class Player {
   var currentTrack: Track? { queue.currentTrack }
   var nitroPlaybackError: PlaybackError? { errorStatus.nitroError }
 
+  private(set) var repeatModeVersion = 0
+  private(set) var shuffleVersion = 0
+
   var repeatMode: RepeatMode {
     get { queue.repeatMode }
     set {
+      repeatModeVersion += 1
       guard queue.repeatMode != newValue else { return }
       queue.repeatMode = newValue
       engine.updateRemoteRepeatMode(newValue)
@@ -183,6 +187,7 @@ final class Player {
   var shuffleEnabled: Bool {
     get { queue.shuffleEnabled }
     set {
+      shuffleVersion += 1
       guard queue.shuffleEnabled != newValue else { return }
       queue.shuffleEnabled = newValue
       engine.updateRemoteShuffleMode(newValue)
@@ -1286,19 +1291,24 @@ final class Player {
   /// Loads a persisted session: its settings, then its queue — `expanded`, the expansion of the
   /// track's contextual path, else the stored queue, else the track alone. `playWhenReady` true
   /// plays it (a cold-start resume); nil keeps the intent, so a paused restore opens no stream.
-  /// `repeatMode`, when set, replaces the stored one.
+  /// `restoreRepeatMode` / `restoreShuffle` are false when the caller moved them since setup.
   func restore(
     _ snapshot: PersistedPlaybackState,
     queue expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?,
     playWhenReady: Bool?,
-    repeatMode explicitRepeatMode: RepeatMode? = nil,
+    restoreRepeatMode: Bool = true,
+    restoreShuffle: Bool = true,
   ) {
     let track = snapshot.track.toNitro()
     logger.info("restore: loading the persisted session")
     // Settings first: `setQueue` builds the shuffle order, and the mode events then precede the
     // queue change, as on Android.
-    repeatMode = explicitRepeatMode ?? RepeatMode(fromString: snapshot.repeatMode) ?? .off
-    shuffleEnabled = snapshot.shuffleEnabled
+    if restoreRepeatMode {
+      repeatMode = RepeatMode(fromString: snapshot.repeatMode) ?? .off
+    }
+    if restoreShuffle {
+      shuffleEnabled = snapshot.shuffleEnabled
+    }
     rate = snapshot.playbackSpeed
     let startMs = track.live == true ? nil : snapshot.positionMs
     let stored = snapshot.storedQueue ?? ([track], 0)

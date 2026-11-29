@@ -184,14 +184,15 @@ struct PlaybackRestoreTests {
     _ player: Player,
     _ saved: PersistedPlaybackState,
     isCurrent: Bool = true,
-    since version: Int? = nil,
-    repeatMode: RepeatMode? = nil,
+    baseline: PlaybackRestore.Baseline? = nil,
     expand: @escaping @MainActor (String, Track, [Track]) async -> RestoreExpansion = { _, _, _ in .unavailable },
-    cleared: @escaping @MainActor () -> Bool = { false },
   ) async {
     await PlaybackRestore.run(
-      player, session: saved, since: version ?? player.queueVersion, repeatMode: repeatMode, expand: expand,
-      isCurrent: { isCurrent }, cleared: cleared,
+      player,
+      session: saved,
+      baseline: baseline ?? PlaybackRestore.Baseline.capture(from: player),
+      expand: expand,
+      isCurrent: { isCurrent },
     )
   }
 
@@ -204,16 +205,13 @@ struct PlaybackRestoreTests {
     let player = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
     var saved = station("b")
     saved.path = "/page?__trackId=b"
-    var cleared = false
 
     await run(
       player, session(saved, queue: [station("a"), saved], index: 1),
       expand: { _, _, _ in
         PlaybackPersistence.clear(defaults: defaults)
-        cleared = true
         return .unavailable
       },
-      cleared: { cleared },
     )
 
     #expect(player.tracks.isEmpty)
@@ -222,13 +220,18 @@ struct PlaybackRestoreTests {
   }
 
   @Test @MainActor
-  func aSessionClearedBeforeTheRestoreRunsIsNeverPreviewed() async {
+  func aSessionClearedBeforeTheRestoreRunsIsNeverPreviewed() async throws {
+    let suite = "PlaybackRestoreTests.clearBefore"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine)
     var saved = station("b")
     saved.path = "/page?__trackId=b"
+    let baseline = PlaybackRestore.Baseline.capture(from: player)
+    PlaybackPersistence.clear(defaults: defaults)
 
-    await run(player, session(saved, queue: [saved], index: 0), cleared: { true })
+    await run(player, session(saved, queue: [saved], index: 0), baseline: baseline)
 
     #expect(engine.loadNowPlayingMetadataCalls.isEmpty)
     #expect(player.tracks.isEmpty)
@@ -242,11 +245,34 @@ struct PlaybackRestoreTests {
   }
 
   @Test @MainActor
-  func aRepeatModeTheSetupAskedForWinsOverTheStoredOne() async {
-    let player = makePlayer()
+  func aRepeatModeTheSetupAskedForWinsOverTheStoredOne() async throws {
+    let suite = "PlaybackRestoreTests.repeatSetup"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let saved = session(station("a"), queue: [station("a")], index: 0)
+    PlaybackPersistence(defaults: defaults) { saved }.save()
+    let engine = MockPlayerEngine()
+    let player = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    let staged = StagedPlayerState(
+      currentPlayer: { player }, onRepeatModeChanged: { _ in }, onPlayWhenReadyChanged: { _ in },
+    )
 
-    await run(player, session(station("a"), queue: [station("a")], index: 0), repeatMode: .track)
+    PlaybackRestore.beginSetup(
+      staged: staged,
+      restore: true,
+      repeatMode: .track,
+      playWhenReady: false,
+      persistence: PlaybackPersistence(defaults: defaults) { nil },
+    )
+    await PlaybackRestore.finishSetup(
+      staged: staged,
+      player: player,
+      restore: true,
+      expand: { _, _, _ in .unavailable },
+      isCurrent: { true },
+    )?.value
 
+    #expect(player.tracks.map(\.id) == ["a"])
     #expect(player.repeatMode == .track)
   }
 
@@ -263,11 +289,11 @@ struct PlaybackRestoreTests {
   @Test @MainActor
   func aQueueSetAndClearedSinceSetupIsLeftCleared() async throws {
     let player = makePlayer()
-    let atSetup = player.queueVersion
+    let baseline = PlaybackRestore.Baseline.capture(from: player)
     try player.setQueue([station("picked")])
     player.clear()
 
-    await run(player, session(station("a"), queue: [station("a")], index: 0), since: atSetup)
+    await run(player, session(station("a"), queue: [station("a")], index: 0), baseline: baseline)
 
     #expect(player.tracks.isEmpty)
   }
@@ -305,10 +331,13 @@ struct PlaybackRestoreTests {
       playWhenReady: true,
       persistence: PlaybackPersistence(defaults: defaults) { nil },
     )
-    staged.setupFinished(player: player)
-    if let loaded = player.persistence.loadSession() {
-      await run(player, loaded, repeatMode: staged.stagedRepeatMode)
-    }
+    await PlaybackRestore.finishSetup(
+      staged: staged,
+      player: player,
+      restore: true,
+      expand: { _, _, _ in .unavailable },
+      isCurrent: { true },
+    )?.value
 
     #expect(!heardIntents.contains(true))
     #expect(!player.playWhenReady)
@@ -340,14 +369,52 @@ struct PlaybackRestoreTests {
       playWhenReady: true,
       persistence: PlaybackPersistence(defaults: defaults) { nil },
     )
-    staged.setupFinished(player: player)
-    if let loaded = player.persistence.loadSession() {
-      await run(player, loaded, repeatMode: staged.stagedRepeatMode)
-    }
+    await PlaybackRestore.finishSetup(
+      staged: staged,
+      player: player,
+      restore: true,
+      expand: { _, _, _ in .unavailable },
+      isCurrent: { true },
+    )?.value
 
     #expect(player.playWhenReady)
     #expect(heardIntents == [true])
     #expect(player.tracks.isEmpty)
+  }
+
+  @Test @MainActor
+  func aSupersededSetupDoesNotRestore() async throws {
+    let suite = "PlaybackRestoreTests.superseded"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defaults.removePersistentDomain(forName: suite)
+    let saved = session(station("a"), queue: [station("a")], index: 0)
+    PlaybackPersistence(defaults: defaults) { saved }.save()
+    let engine = MockPlayerEngine()
+    let first = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    let second = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    var current = first
+    let staged = StagedPlayerState(
+      currentPlayer: { current }, onRepeatModeChanged: { _ in }, onPlayWhenReadyChanged: { _ in },
+    )
+    let persistence = PlaybackPersistence(defaults: defaults) { nil }
+
+    PlaybackRestore.beginSetup(
+      staged: staged, restore: true, repeatMode: nil, playWhenReady: false, persistence: persistence,
+    )
+    PlaybackRestore.beginSetup(
+      staged: staged, restore: false, repeatMode: nil, playWhenReady: false, persistence: persistence,
+    )
+    let firstTask = PlaybackRestore.finishSetup(
+      staged: staged, player: first, restore: true, expand: { _, _, _ in .unavailable }, isCurrent: { true },
+    )
+    #expect(firstTask == nil)
+    #expect(first.tracks.isEmpty)
+
+    current = second
+    await PlaybackRestore.finishSetup(
+      staged: staged, player: second, restore: false, expand: { _, _, _ in .unavailable }, isCurrent: { true },
+    )?.value
+    #expect(second.tracks.isEmpty)
   }
 
   @Test @MainActor
@@ -456,5 +523,65 @@ struct PlaybackRestoreTests {
     await run(player, session(station("a"), queue: [station("a")], index: 0), isCurrent: false)
 
     #expect(player.tracks.isEmpty)
+  }
+
+  @Test @MainActor
+  func aRepeatModeChangedDuringExpansionIsKept() async {
+    let player = makePlayer()
+    var saved = station("b")
+    saved.path = "/page?__trackId=b"
+
+    await run(player, session(saved, queue: [saved], index: 0)) { _, _, _ in
+      player.repeatMode = .track
+      return .unavailable
+    }
+
+    #expect(player.repeatMode == .track)
+  }
+
+  @Test @MainActor
+  func aRepeatModeSetToOffDuringExpansionIsKept() async {
+    let player = makePlayer()
+    var saved = station("b")
+    saved.path = "/page?__trackId=b"
+
+    await run(player, session(saved, queue: [saved], index: 0)) { _, _, _ in
+      player.repeatMode = .off
+      return .unavailable
+    }
+
+    #expect(player.repeatMode == .off)
+  }
+
+  @Test @MainActor
+  func aShuffleChangedDuringExpansionIsKept() async {
+    let player = makePlayer()
+    var saved = station("b")
+    saved.path = "/page?__trackId=b"
+
+    await run(player, session(saved, queue: [saved], index: 0)) { _, _, _ in
+      player.shuffleEnabled = true
+      return .unavailable
+    }
+
+    #expect(player.shuffleEnabled)
+  }
+
+  @Test @MainActor
+  func aShuffleSetToFalseDuringExpansionIsKept() async {
+    let player = makePlayer()
+    var saved = station("b")
+    saved.path = "/page?__trackId=b"
+    let persisted = PersistedPlaybackState(
+      track: JsonTrack(from: saved), positionMs: nil, repeatMode: "queue", shuffleEnabled: true,
+      playbackSpeed: 1, queue: [JsonTrack(from: saved)], queueIndex: 0,
+    )
+
+    await run(player, persisted) { _, _, _ in
+      player.shuffleEnabled = false
+      return .unavailable
+    }
+
+    #expect(!player.shuffleEnabled)
   }
 }

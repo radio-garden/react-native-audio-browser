@@ -17,6 +17,27 @@ internal object PlaybackRestore {
   /** [sourcePath] is the page an expansion came from; null for the stored queue or the track. */
   data class Queue(val tracks: Array<Track>, val startIndex: Int, val sourcePath: String?)
 
+  /**
+   * What a launch restore captures before setup applies staged options so it won't undo a later
+   * write or restore a cleared session.
+   */
+  data class Baseline(
+    val queueVersion: Int,
+    val clearGeneration: Int,
+    val repeatModeVersion: Int,
+    val shuffleVersion: Int,
+  ) {
+    companion object {
+      fun capture(player: Player) =
+        Baseline(
+          queueVersion = player.queueVersion,
+          clearGeneration = PlaybackStateStore.clearGeneration,
+          repeatModeVersion = player.repeatModeVersion,
+          shuffleVersion = player.shuffleVersion,
+        )
+    }
+  }
+
   /** [expanded], else the stored queue at [state]'s track, else the track alone. */
   fun queue(state: PlaybackStateStore.PersistedState, expanded: ExpandedQueue?): Queue {
     if (expanded != null) return Queue(expanded.tracks, expanded.startIndex, expanded.sourcePath)
@@ -41,16 +62,11 @@ internal object PlaybackRestore {
 
   /**
    * The session a setup restores into [player]: the persisted one when [restore] asks and the queue
-   * is empty, else null. A [repeatMode] the setup sets explicitly replaces the stored one.
+   * is empty, else null.
    */
-  fun sessionForSetup(
-    player: Player,
-    restore: Boolean,
-    repeatMode: RepeatMode?,
-  ): PlaybackStateStore.PersistedState? {
+  fun sessionForSetup(player: Player, restore: Boolean): PlaybackStateStore.PersistedState? {
     if (!restore || !player.isEmpty) return null
-    val session = player.playbackStateStore.session() ?: return null
-    return repeatMode?.let { session.copy(repeatMode = it) } ?: session
+    return player.playbackStateStore.session()
   }
 
   /**
@@ -61,33 +77,37 @@ internal object PlaybackRestore {
     if (session == null) requested else false
 
   /**
-   * Starts restoring [session] into [player] in [scope], after setup returns: [run] from the
-   * player's queue version now and [clearGeneration], the store's clear generation read before
-   * [session] was.
+   * Applies staged setup options to [player], restoring the persisted session paused when [restore]
+   * asks and [player] has no queue. Captures [Baseline] before staged options apply so a setup
+   * repeat mode wins over the persisted one.
    */
-  fun start(
+  fun applySetup(
     player: Player,
-    session: PlaybackStateStore.PersistedState,
-    clearGeneration: Int,
+    restore: Boolean,
+    repeatMode: RepeatMode?,
+    playWhenReady: Boolean?,
     scope: CoroutineScope,
     expand: suspend (PlaybackStateStore.PersistedState) -> RestoreExpansion,
     isCurrent: () -> Boolean,
   ) {
-    val queueVersion = player.queueVersion
-    scope.launch { run(player, session, queueVersion, clearGeneration, expand, isCurrent) }
+    val baseline = Baseline.capture(player)
+    val session = sessionForSetup(player, restore)
+    val intent = setupIntent(playWhenReady, session)
+    repeatMode?.let { player.repeatMode = it }
+    intent?.let { player.applySetupPlayWhenReady(it) }
+    session?.let { scope.launch { run(player, it, baseline, expand, isCurrent) } }
   }
 
   /**
-   * Restores [session] into [player], keeping the current intent, so a play or pause sent while
-   * [expand] runs is the one the queue keeps. Leaves the player alone when its queue moved from
-   * [queueVersion], the session was cleared since [clearGeneration], it is no longer [isCurrent],
-   * or the page now disables the track.
+   * Restores [session] into [player], keeping the current intent and any repeat-mode or shuffle
+   * write since [baseline], so a play, pause, repeat or shuffle sent while [expand] runs is the one
+   * the queue keeps. Leaves the player alone when its queue moved, the session was cleared, it is
+   * no longer [isCurrent], or the page now disables the track.
    */
   suspend fun run(
     player: Player,
     session: PlaybackStateStore.PersistedState,
-    queueVersion: Int,
-    clearGeneration: Int,
+    baseline: Baseline,
     expand: suspend (PlaybackStateStore.PersistedState) -> RestoreExpansion,
     isCurrent: () -> Boolean,
   ) {
@@ -97,8 +117,13 @@ internal object PlaybackRestore {
         RestoreExpansion.Refused -> return
         RestoreExpansion.Unavailable -> null
       }
-    if (!isCurrent() || player.queueVersion != queueVersion) return
-    if (PlaybackStateStore.clearGeneration != clearGeneration) return
-    player.restore(session, expanded)
+    if (!isCurrent() || player.queueVersion != baseline.queueVersion) return
+    if (PlaybackStateStore.clearGeneration != baseline.clearGeneration) return
+    player.restore(
+      session,
+      expanded,
+      restoreRepeatMode = player.repeatModeVersion == baseline.repeatModeVersion,
+      restoreShuffle = player.shuffleVersion == baseline.shuffleVersion,
+    )
   }
 }

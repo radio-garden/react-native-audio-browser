@@ -263,7 +263,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private var connectionReady = CompletableDeferred<Unit>()
 
   // Staged by setup options or by setters called before the player exists; last write wins, and
-  // [applyPendingPlayerState] consumes them.
+  // [applySetupState] consumes them.
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
@@ -1230,22 +1230,19 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   /**
-   * [applyPendingPlayerState], restoring the last session when the setup asks to and [player] has
+   * Consumes staged setup state, restoring the last session when the setup asks to and [player] has
    * no queue. The restore overrides the staged intent and runs after setup returns, so setup never
    * waits on its expansion.
    */
   private fun applySetupState(player: Player) {
-    val clearGeneration = PlaybackStateStore.clearGeneration
-    val session =
-      PlaybackRestore.sessionForSetup(player, setupOptions?.restore == true, pendingRepeatMode)
-    pendingPlayWhenReady = PlaybackRestore.setupIntent(pendingPlayWhenReady, session)
-    applyPendingPlayerState(player)
-    if (session == null) return
-    PlaybackRestore.start(
+    val repeatMode = pendingRepeatMode.also { pendingRepeatMode = null }
+    val playWhenReady = pendingPlayWhenReady.also { pendingPlayWhenReady = null }
+    PlaybackRestore.applySetup(
       player,
-      session,
-      clearGeneration,
-      mainScope,
+      restore = setupOptions?.restore == true,
+      repeatMode = repeatMode,
+      playWhenReady = playWhenReady,
+      scope = mainScope,
       expand = { state ->
         try {
           PlaybackRestore.expand(state) { player.awaitBrowser(null).browserManager }
@@ -1255,18 +1252,6 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       },
       isCurrent = { connectedService?.player === player },
     )
-  }
-
-  // Consumes what it applies, so a later re-setup does not replay stale state.
-  private fun applyPendingPlayerState(player: Player) {
-    pendingRepeatMode?.let {
-      player.repeatMode = it
-      pendingRepeatMode = null
-    }
-    pendingPlayWhenReady?.let {
-      player.applySetupPlayWhenReady(it)
-      pendingPlayWhenReady = null
-    }
   }
 
   override fun onServiceDisconnected(name: ComponentName) {

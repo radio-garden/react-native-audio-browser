@@ -91,7 +91,7 @@ class ServiceCarRestoreTest {
   }
 
   private fun restore() {
-    player.restore(saved, expanded = null)
+    player.restore(saved, expanded = null, restoreRepeatMode = true, restoreShuffle = true)
     shadowOf(Looper.getMainLooper()).idle()
   }
 

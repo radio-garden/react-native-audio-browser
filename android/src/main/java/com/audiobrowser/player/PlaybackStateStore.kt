@@ -159,9 +159,13 @@ class PlaybackStateStore(private val player: Player) {
    * Applies [state]'s repeat mode, shuffle and speed to the player, which emits option-change
    * events. Main thread only. The caller sets up the queue.
    */
-  fun restore(state: PersistedState) {
-    player.repeatMode = state.repeatMode
-    player.shuffleMode = state.shuffleEnabled
+  fun restore(
+    state: PersistedState,
+    restoreRepeatMode: Boolean = true,
+    restoreShuffle: Boolean = true,
+  ) {
+    if (restoreRepeatMode) player.repeatMode = state.repeatMode
+    if (restoreShuffle) player.shuffleMode = state.shuffleEnabled
     // ExoPlayer throws on a non-positive speed; a corrupted prefs file holding one would fail
     // every resume for good, since the value stays persisted.
     if (state.playbackSpeed > 0f) player.playbackSpeed = state.playbackSpeed

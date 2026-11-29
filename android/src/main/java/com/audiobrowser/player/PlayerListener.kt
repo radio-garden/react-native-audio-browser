@@ -342,14 +342,11 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onRepeatModeChanged(repeatMode: Int) {
-    val mode = RepeatModeFactory.fromMedia3(repeatMode)
-    player.callbacks?.onPlaybackRepeatModeChanged(mode)
-    player.playbackStateStore.repeatMode = mode
+    player.callbacks?.onPlaybackRepeatModeChanged(RepeatModeFactory.fromMedia3(repeatMode))
   }
 
   override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
     player.callbacks?.onPlaybackShuffleModeChanged(shuffleModeEnabled)
-    player.playbackStateStore.shuffleEnabled = shuffleModeEnabled
   }
 
   override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {

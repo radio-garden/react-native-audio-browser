@@ -12,6 +12,25 @@ enum RestoreExpansion {
 
 /// Loads the persisted session as the queue at setup, paused (`SetupPlayerOptions.restore`).
 enum PlaybackRestore {
+  /// What a launch restore captures before setup applies staged options so it won't undo a later
+  /// write or restore a cleared session.
+  struct Baseline: Equatable {
+    let queueVersion: Int
+    let clearGeneration: Int
+    let repeatModeVersion: Int
+    let shuffleVersion: Int
+
+    @MainActor
+    static func capture(from player: Player) -> Baseline {
+      Baseline(
+        queueVersion: player.queueVersion,
+        clearGeneration: PlaybackPersistence.clearGeneration,
+        repeatModeVersion: player.repeatModeVersion,
+        shuffleVersion: player.shuffleVersion,
+      )
+    }
+  }
+
   /// The intent a setup applies: paused when it restores `session`, whatever it asked for, so a
   /// play arriving after setup is the one the restored queue keeps.
   static func setupIntent(requested: Bool?, session: PersistedPlaybackState?) -> Bool? {
@@ -35,21 +54,43 @@ enum PlaybackRestore {
     )
   }
 
-  /// Restores `session` into `player`, keeping the play intent: a play or pause sent since setup is
-  /// the one the queue keeps. `repeatMode` is the setup's, which wins over the stored one. A queue
-  /// set since `version` (the player's `queueVersion` at setup), a player no longer `isCurrent`, a
-  /// session `cleared` meanwhile, or a track its page refuses, is left alone.
+  /// Closes `staged`'s setup window, capturing `player`'s baseline before staged options apply, and
+  /// starts the restore when this closed the last queued setup and `restore` finds a session.
+  @MainActor
+  @discardableResult
+  static func finishSetup(
+    staged: StagedPlayerState,
+    player: Player?,
+    restore shouldRestore: Bool,
+    expand: @escaping @MainActor (_ path: String, _ track: Track, _ stored: [Track]) async -> RestoreExpansion,
+    isCurrent: @escaping @MainActor () -> Bool,
+  ) -> Task<Void, Never>? {
+    let baseline = player.map { Baseline.capture(from: $0) }
+    let closed = staged.setupFinished(player: player)
+    guard closed, let player, let baseline, shouldRestore,
+          let session = player.persistence.loadSession()
+    else { return nil }
+    return Task { @MainActor in
+      await run(player, session: session, baseline: baseline, expand: expand, isCurrent: isCurrent)
+    }
+  }
+
+  /// Restores `session` into `player`, keeping the play intent and any repeat-mode or shuffle
+  /// write since `baseline`, so a play, pause, repeat or shuffle sent while `expand` runs is the
+  /// one the queue keeps. A queue set since `baseline`, a player no longer `isCurrent`, a session
+  /// cleared since `baseline`, or a track its page refuses, is left alone.
   @MainActor
   static func run(
     _ player: Player,
     session: PersistedPlaybackState,
-    since version: Int,
-    repeatMode: RepeatMode?,
+    baseline: Baseline,
     expand: @MainActor (_ path: String, _ track: Track, _ stored: [Track]) async -> RestoreExpansion,
     isCurrent: @MainActor () -> Bool,
-    cleared: @MainActor () -> Bool,
   ) async {
-    guard player.currentTrack == nil, player.queueVersion == version, !cleared() else { return }
+    guard player.currentTrack == nil,
+          player.queueVersion == baseline.queueVersion,
+          PlaybackPersistence.clearGeneration == baseline.clearGeneration
+    else { return }
     let track = session.track.toNitro()
     player.previewNowPlaying(track)
     var expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?
@@ -57,16 +98,22 @@ enum PlaybackRestore {
       switch await expand(path, track, session.storedQueue?.tracks ?? []) {
       case let .queue(tracks, selectedIndex, sourcePath): expanded = (tracks, selectedIndex, sourcePath)
       case .refused:
-        if isCurrent(), player.queueVersion == version { player.endNowPlayingPreview() }
+        if isCurrent(), player.queueVersion == baseline.queueVersion { player.endNowPlayingPreview() }
         return
       case .unavailable: break
       }
     }
-    guard isCurrent(), player.queueVersion == version else { return }
-    guard !cleared() else {
+    guard isCurrent(), player.queueVersion == baseline.queueVersion else { return }
+    guard PlaybackPersistence.clearGeneration == baseline.clearGeneration else {
       player.endNowPlayingPreview()
       return
     }
-    player.restore(session, queue: expanded, playWhenReady: nil, repeatMode: repeatMode)
+    player.restore(
+      session,
+      queue: expanded,
+      playWhenReady: nil,
+      restoreRepeatMode: player.repeatModeVersion == baseline.repeatModeVersion,
+      restoreShuffle: player.shuffleVersion == baseline.shuffleVersion,
+    )
   }
 }
