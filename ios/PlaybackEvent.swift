@@ -14,6 +14,8 @@ enum PlaybackEvent {
   case errorOccurred(TrackPlayerError.PlaybackError)
   /// A pause cancelled a pending retry.
   case retryCancelled
+  /// A deferred load parked immediately without entering `.loading`.
+  case trackParked
 }
 
 extension PlaybackEvent {
@@ -32,6 +34,7 @@ extension PlaybackEvent {
     case .bufferingSufficient: "bufferingSufficient"
     case .errorOccurred: "errorOccurred"
     case .retryCancelled: "retryCancelled"
+    case .trackParked: "trackParked"
     }
   }
 }

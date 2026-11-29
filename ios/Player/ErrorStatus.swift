@@ -34,6 +34,7 @@ enum ErrorStatus: Equatable {
       return .terminal(error, report: terminalReport &+ 1)
     }
     if case .retryCancelled = event { return .none }
+    if case .trackParked = event { return .none }
     if old == .error || (isRetrying && !new.carriesAdvisoryError) { return .none }
     return self
   }

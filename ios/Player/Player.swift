@@ -795,7 +795,7 @@ final class Player {
     beginLoad()
     if let start { deferredSeek.capture(start) }
 
-    // Published by the .trackLoading or .trackUnloaded transition below, even when it is a no-op.
+    // Published by the transition below (.trackLoading, .trackParked, .errorOccurred, or .trackUnloaded).
     errorStatus = .none
 
     let shouldContinuePlayback = playWhenReady
@@ -804,15 +804,22 @@ final class Player {
       engine.stopObservingItem()
       engine.pause()
 
-      // Loading first, so the setter does not play the item that is gone.
-      transition(.trackLoading)
+      let parkImmediately = loadingOnPlay && !toPlay && currentTrack.src != nil
+      if !parkImmediately {
+        // Loading first, so the setter does not play the item that is gone.
+        transition(.trackLoading)
+      }
       setPlayWhenReady(shouldContinuePlayback)
 
       engine.loadNowPlayingMetadata(for: currentTrack)
       persistence.save()
 
-      if let src = currentTrack.src {
-        connect(src: src, track: currentTrack, loadingOnPlay: loadingOnPlay)
+      if parkImmediately {
+        resetPlayedSinceConnect()
+        if currentTrack.live == true { engine.replaceItemWithNowPlayingCarrier() }
+        parkForReloadOnPlay(event: .trackParked)
+      } else if let src = currentTrack.src {
+        connect(src: src, track: currentTrack)
       } else {
         logger.error("No src for track \(currentTrack.path ?? currentTrack.title)")
         engine.clearItem()
@@ -987,10 +994,9 @@ final class Player {
 
   private var connectionItemPrepared = false
 
-  private func connect(src: String, track: Track, shortStartBuffer: Bool = false, loadingOnPlay: Bool = false) {
+  private func connect(src: String, track: Track, shortStartBuffer: Bool = false) {
     resetPlayedSinceConnect()
     if track.live == true, !toPlay { return deferIdleLivePark() }
-    if loadingOnPlay, !toPlay { return parkForReloadOnPlay() }
     connectionItemPrepared = false
     retry.connectionStarted()
     engine.resolveAndLoad(src: src, track: track, shortStartBuffer: shortStartBuffer)
@@ -1004,11 +1010,11 @@ final class Player {
     reloadResolving(startFromCurrentTime: true)
   }
 
-  private func parkForReloadOnPlay() {
+  private func parkForReloadOnPlay(event: PlaybackEvent = .retryCancelled) {
     retry.cancel()
     if let position = reloadPosition { deferredSeek.capture(position) }
     load?.reloadOnPlay = true
-    transition(.retryCancelled)
+    transition(event)
   }
 
   /// A live stream holds a connection only while it is to play: a paused AVPlayer goes on reading

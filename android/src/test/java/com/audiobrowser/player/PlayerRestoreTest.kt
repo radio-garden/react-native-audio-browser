@@ -105,10 +105,15 @@ class PlayerRestoreTest {
 
   @Test
   fun `a paused restore reports paused`() {
+    val callbacks = mock(Callbacks::class.java)
+    player.setCallbacks(callbacks)
+
     player.restore(session(station("a"), listOf(station("a")), 0), expanded = null)
     idle()
 
     assertEquals(PlaybackState.PAUSED, player.playbackState)
+    verify(callbacks, times(1)).onPlaybackChanged(Playback(PlaybackState.PAUSED, null))
+    verify(callbacks, never()).onPlaybackChanged(Playback(PlaybackState.LOADING, null))
   }
 
   @Test

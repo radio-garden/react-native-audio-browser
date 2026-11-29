@@ -15,6 +15,7 @@ func nextPlaybackState(from current: PlaybackState, on event: PlaybackEvent) -> 
   case .retryCancelled:
     guard !current.isTerminal else { return nil }
     return .paused
+  case .trackParked: return .paused
   case .loadSeekCompleted:
     guard current == .loading else { return nil }
     return .ready

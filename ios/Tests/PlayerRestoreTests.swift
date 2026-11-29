@@ -48,16 +48,38 @@ struct PlayerRestoreTests {
     let queue = [station("a"), station("b")]
 
     player.restore(session(queue[0], queue: queue, index: 0), queue: nil, playWhenReady: nil)
-    clock.advance(to: Player.idleLiveParkDelaySeconds + 1)
 
+    #expect(player.state == .paused)
+    clock.advance(to: Player.idleLiveParkDelaySeconds + 1)
     #expect(engine.resolveAndLoadCalls.isEmpty)
     #expect(engine.activateCount == 0)
     #expect(!player.playingState.playing && !player.playingState.buffering)
   }
 
   @Test @MainActor
+  func aPausedRestoreOfALiveTrackReportsPausedAtOnceWithoutLoading() {
+    let (player, engine, _) = pausedPlayer()
+    let callbacks = MockPlayerCallbacks()
+    player.callbacks = callbacks
+
+    player.restore(session(station("a"), queue: [station("a")], index: 0), queue: nil, playWhenReady: nil)
+
+    #expect(player.state == .paused)
+    #expect(callbacks.playbackChanges.map(\.state) == [.paused])
+    #expect(engine.resolveAndLoadCalls.isEmpty)
+    #expect(engine.activateCount == 0)
+    #expect(engine.carrierCount == 1)
+
+    player.play()
+
+    #expect(engine.resolveAndLoadCalls == ["https://example.com/a.mp3"])
+  }
+
+  @Test @MainActor
   func aPausedRestoreOfAnOnDemandTrackLoadsNothingUntilPlay() {
     let (player, engine, _) = pausedPlayer()
+    let callbacks = MockPlayerCallbacks()
+    player.callbacks = callbacks
     let episode = Track(id: "e", src: "https://example.com/e.mp3", title: "e")
     let saved = PersistedPlaybackState(
       track: JsonTrack(from: episode), positionMs: 30000, repeatMode: "off", shuffleEnabled: false,
@@ -68,6 +90,7 @@ struct PlayerRestoreTests {
 
     #expect(engine.resolveAndLoadCalls.isEmpty)
     #expect(player.state == .paused)
+    #expect(callbacks.playbackChanges.map(\.state) == [.paused])
     #expect(player.currentTime == 30)
 
     player.play()
@@ -77,9 +100,8 @@ struct PlayerRestoreTests {
 
   @Test @MainActor
   func playAfterARestoreConnectsTheStation() {
-    let (player, engine, clock) = pausedPlayer()
+    let (player, engine, _) = pausedPlayer()
     player.restore(session(station("a"), queue: [station("a")], index: 0), queue: nil, playWhenReady: nil)
-    clock.advance(to: Player.idleLiveParkDelaySeconds + 1)
 
     player.play()
 
