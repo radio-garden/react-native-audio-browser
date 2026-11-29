@@ -10,6 +10,7 @@ What the `nowPlaying` formatter receives and what its result publishes. The axio
 - [`@spec the-now-playing-formatter-drives-the-published-lines`](#spec-the-now-playing-formatter-drives-the-published-lines) — The `nowPlaying` formatter receives the active track and playback snapshot, and each line it leaves unset falls back to the override or the track.
   - [`@spec the-formatter-receives-the-playback-state-with-stall-and-error`](#spec-the-formatter-receives-the-playback-state-with-stall-and-error) — Each call to the `nowPlaying` formatter carries `state`, taken from the same playback snapshot as `playWhenReady`, `stalled` and `error`.
   - [`@spec an-empty-formatter-result-restores-the-tracks-own-lines`](#spec-an-empty-formatter-result-restores-the-tracks-own-lines) — When the `nowPlaying` formatter returns `{}` (or `undefined`, which the JS wrapper turns into `{}`), every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
+  - [`@spec a-throwing-formatter-restores-the-tracks-own-lines`](#spec-a-throwing-formatter-restores-the-tracks-own-lines) — When the `nowPlaying` formatter throws, every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
 <!-- toc:end -->
   <!-- prettier-ignore-end -->
 
@@ -36,3 +37,9 @@ This follows because a formatter that renders loading, buffering or error lines 
 > When the `nowPlaying` formatter returns `{}` (or `undefined`, which the JS wrapper turns into `{}`), every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
 
 This follows because `undefined` and `{}` share the contract to keep the track's own lines, so returning either after a custom line must clear that line rather than leaving it on screen.
+
+### @spec a-throwing-formatter-restores-the-tracks-own-lines
+
+> When the `nowPlaying` formatter throws, every line falls back to the override or the track's own title, artist and album, replacing any earlier formatted line.
+
+This follows because a failing formatter must not leave stale custom metadata on the lock screen or in the car.

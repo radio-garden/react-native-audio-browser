@@ -159,6 +159,47 @@ struct NowPlayingUpdaterTests {
     #expect(updater.nowPlaying?.artist == "Show")
   }
 
+  /// @canon spec-a-throwing-formatter-restores-the-tracks-own-lines
+  @Test func rejectedFormatterPromiseRestoresDefaultLines() async {
+    let info = FakeNowPlayingInfoController()
+    let source = FakeNowPlayingSource()
+    source.currentTrack = Track(src: "https://s/a.mp3", title: "Station", artist: "Place")
+
+    var fail = false
+    let updater = NowPlayingUpdater(
+      nowPlayingInfoController: info,
+      networkStatus: nil,
+      enabled: true,
+      artworkLoader: { _ in nil },
+    ) { _ in
+      if fail {
+        return .rejected(withError: FormatterFailure())
+      }
+      return .resolved(withResult: NowPlayingUpdate(title: nil, artist: "Song - Artist", album: nil))
+    }
+    updater.source = source
+
+    var emitted: [String?] = []
+    updater.onChanged = { emitted.append($0.artist) }
+
+    updater.render()
+    await drainMainActor()
+    #expect(info.info[MPMediaItemPropertyArtist] as? String == "Song - Artist")
+
+    fail = true
+    updater.render()
+    await drainMainActor()
+
+    #expect(info.info[MPMediaItemPropertyArtist] as? String == "Place")
+    #expect(updater.nowPlaying?.artist == "Place")
+    #expect(emitted.last == "Place")
+
+    updater.setOverride(NowPlayingUpdate(title: nil, artist: "Show", album: nil))
+    await drainMainActor()
+    #expect(info.info[MPMediaItemPropertyArtist] as? String == "Show")
+    #expect(updater.nowPlaying?.artist == "Show")
+  }
+
   @Test func staleFormatterResultIsDroppedAfterANewerRender() async {
     let info = FakeNowPlayingInfoController()
     let source = FakeNowPlayingSource()

@@ -326,6 +326,13 @@ android('NowPlayingUpdaterTest › a formatter that stops customizing restores t
 /**
  * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
  *
+ * @canon spec-a-throwing-formatter-restores-the-tracks-own-lines
+ */
+android('NowPlayingUpdaterTest › a throwing formatter after a result restores the default', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/NowPlayingUpdaterTest.kt
+ *
  * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
  */
 android('NowPlayingUpdaterTest › formatter params carry surface state', () => {})

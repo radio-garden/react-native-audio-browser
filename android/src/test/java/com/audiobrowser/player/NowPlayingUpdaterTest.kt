@@ -294,6 +294,7 @@ class NowPlayingUpdaterTest {
     assertEquals("Show", updater.getNowPlaying()?.artist)
   }
 
+  /** @canon spec-a-throwing-formatter-restores-the-tracks-own-lines */
   @Test
   fun `a throwing formatter after a result restores the default`() = runTest {
     val surface = FakeSurface().apply { currentTrack = track("Station", artist = "Place") }
@@ -308,7 +309,13 @@ class NowPlayingUpdaterTest {
     runCurrent()
 
     assertEquals("Place", surface.stamps.last().secondary)
+    assertEquals("Place", surface.emitted.last().artist)
     assertEquals("Place", updater.getNowPlaying()?.artist)
+
+    updater.updateNowPlaying(update(artist = "Show"))
+    runCurrent()
+    assertEquals("Show", surface.stamps.last().secondary)
+    assertEquals("Show", updater.getNowPlaying()?.artist)
   }
 
   @Test

@@ -180,7 +180,11 @@ final class NowPlayingUpdater {
       .catch { @Sendable [weak self] error in
         let message = error.localizedDescription
         Task { @MainActor in
-          self?.logger.error("nowPlayingMetadataFormatter failed: \(message)")
+          guard let self else { return }
+          self.logger.error("nowPlayingMetadataFormatter failed: \(message)")
+          guard self.renderGeneration == generation else { return }
+          self.apply(.resolve(track: track, override: override), for: track)
+          self.formattedTrackId = nil
         }
       }
   }
