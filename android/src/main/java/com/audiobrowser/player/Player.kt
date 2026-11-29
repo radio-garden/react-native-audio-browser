@@ -101,11 +101,6 @@ import timber.log.Timber
 private const val PAUSABLE_LIVE_WINDOW_MS = 30_000L
 
 /**
- * How near its end an on-demand item's buffering counts as waiting on the next item, not a stall.
- */
-private const val ITEM_END_TOLERANCE_MS = 1_000L
-
-/**
  * STOPPED stays out: stop() idles the engine itself, and [Player.stopRetrying] would make it
  * PAUSED.
  */
@@ -996,36 +991,24 @@ internal constructor(
 
   // MARK: - Now Playing Metadata
 
-  private var playedSinceConnect = false
+  private val stallTracker = StallTracker()
 
   /** Call where a connect starts: the engine leaving idle, a seek, a track change, a rebuild. */
   internal fun resetPlayedSinceConnect() {
     val wasStalled = isStalled
-    playedSinceConnect = false
+    stallTracker.reset()
     if (wasStalled) nowPlaying.render()
   }
 
-  /**
-   * Playback that had started waits for data. As iOS's `isStalled`, except that waiting at an
-   * on-demand item's end for the next, which ExoPlayer reports before the transition, isn't a
-   * stall.
-   */
   internal val isStalled: Boolean
     get() =
-      playbackState == PlaybackState.BUFFERING &&
-        shouldPlayWhenReady &&
-        playedSinceConnect &&
-        !isAwaitingNextItem
-
-  // ExoPlayer reports that BUFFERING once the old item's audio has drained, its position at the
-  // end. A live item's duration is its window, whose end a stalled stream also plays out to.
-  private val isAwaitingNextItem: Boolean
-    get() {
-      val durationMs = sessionPlayer.duration
-      return !isCurrentItemLive &&
-        durationMs != C.TIME_UNSET &&
-        sessionPlayer.currentPosition >= durationMs - ITEM_END_TOLERANCE_MS
-    }
+      stallTracker.isStalled(
+        state = playbackState,
+        playWhenReady = shouldPlayWhenReady,
+        positionMs = sessionPlayer.currentPosition,
+        durationMs = sessionPlayer.duration,
+        isLive = isCurrentItemLive,
+      )
 
   /** [NowPlayingUpdater] does the rendering; this is its platform surface. */
   val nowPlaying: NowPlayingUpdater =
@@ -1651,7 +1634,7 @@ internal constructor(
         playbackError = null
       }
 
-      if (state == PlaybackState.PLAYING) playedSinceConnect = true
+      if (state == PlaybackState.PLAYING) stallTracker.played()
 
       val playback = Playback(state, playbackError)
       callbacks?.onPlaybackChanged(playback)
