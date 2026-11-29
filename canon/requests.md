@@ -81,7 +81,7 @@ Untested on: android, web
 
 This follows because the sync step can then adjust what the async one fetched.
 
-Untested on: android, ios
+Untested on: ios
 
 ### @spec an-artwork-layers-static-path-replaces-the-artworks-path
 

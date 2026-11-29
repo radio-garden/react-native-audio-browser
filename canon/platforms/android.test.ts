@@ -193,6 +193,27 @@ android('RequestConfigBuilderTest › resolveConfig merges resolveSync\'s config
 /**
  * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
  *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('RequestConfigBuilderTest › a resolve that never answers fails at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
+ * @canon spec-an-async-transform-runs-before-transformsync
+ */
+android('RequestConfigBuilderTest › applyTransforms hands transformSync the config transform returned', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
+ * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
+ */
+android('RequestConfigBuilderTest › a transform that never answers fails at FALLBACK_TIMEOUT', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/http/RequestConfigBuilderTest.kt
+ *
  * @canon spec-a-layers-static-path-keeps-the-base-path
  */
 android('RequestConfigBuilderTest › mergeConfig TransformableRequestConfig carries the base path over a static layer path', () => {})

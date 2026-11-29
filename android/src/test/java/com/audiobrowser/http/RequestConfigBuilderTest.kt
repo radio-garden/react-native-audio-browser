@@ -6,13 +6,17 @@ import com.audiobrowser.TestFixtures.throwingTransform
 import com.audiobrowser.TestFixtures.throwingTransformSync
 import com.audiobrowser.TestFixtures.transformableConfig
 import com.audiobrowser.browser.CallbackException
+import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_RequestConfig_____RequestConfig_std__optional_std__unordered_map_std__string__std__string__
 import com.margelo.nitro.audiobrowser.HttpMethod
 import com.margelo.nitro.audiobrowser.RequestConfig
 import com.margelo.nitro.core.Promise
+import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -25,6 +29,11 @@ class RequestConfigBuilderTest {
 
   private fun nested(config: RequestConfig): Promise<Promise<RequestConfig>> =
     JsPromise<Promise<RequestConfig>>().apply { resolve(answer(config)) }.promise
+
+  private fun silentNested(): Promise<Promise<RequestConfig>> =
+    JsPromise<Promise<RequestConfig>>()
+      .apply { resolve(JsPromise<RequestConfig>().promise) }
+      .promise
 
   @Test
   fun `buildHttpRequest should use defaults when config fields are null`() = runTest {
@@ -314,6 +323,66 @@ class RequestConfigBuilderTest {
     assertEquals("SYNC", resolved?.userAgent)
     assertEquals("https://async.example.com", resolved?.baseUrl)
   }
+
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  @Test
+  fun `a resolve that never answers fails at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      val resolved =
+        backgroundScope.async {
+          runCatching {
+            RequestConfigBuilder.resolveConfig({ silentNested() }, null, TestFixtures.track())
+          }
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(resolved.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(resolved.await().exceptionOrNull() is TimeoutException)
+    }
+
+  /** @canon spec-an-async-transform-runs-before-transformsync */
+  @Test
+  fun `applyTransforms hands transformSync the config transform returned`() = runTest {
+    val base = RequestConfig(null, "/base", null, null, null, null, null, null)
+    var seenBySync: RequestConfig? = null
+
+    val transformed =
+      RequestConfigBuilder.applyTransforms(
+        base,
+        { nested(it.copy(path = "/async")) },
+        {
+          seenBySync = it
+          answer(it.copy(userAgent = "SYNC"))
+        },
+      )
+
+    assertEquals("/async", seenBySync?.path)
+    assertEquals("/async", transformed.path)
+    assertEquals("SYNC", transformed.userAgent)
+  }
+
+  /** @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s */
+  @Test
+  fun `a transform that never answers fails at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      val base = RequestConfig(null, "/base", null, null, null, null, null, null)
+      val transformed =
+        backgroundScope.async {
+          runCatching { RequestConfigBuilder.applyTransforms(base, { silentNested() }, null) }
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(transformed.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      assertTrue(transformed.await().exceptionOrNull() is TimeoutException)
+    }
 
   @Test
   fun `resolveConfig gives the one callback's config, or null with neither`() = runTest {
