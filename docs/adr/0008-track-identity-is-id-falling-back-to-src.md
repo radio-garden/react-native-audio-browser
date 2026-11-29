@@ -2,7 +2,7 @@
 
 **Status:** accepted
 
-A Track's **identity** — what makes two Tracks the same item — is its `id` when set (non-blank), falling back to its `src`. One rule, applied at every comparison site: favorites matching, the CarPlay / Android Auto now-playing row indicator, section scoping and skip-in-place, and the contextual `__trackId` queue re-expansion.
+A Track's **identity** — what makes two Tracks the same item — is its `id` when set (non-blank), falling back to its `src`. One rule, applied at every comparison site: favorites matching, the CarPlay now-playing row indicator (Android browse rows carry contextual `mediaId`s as of ADR 0016), section scoping and skip-in-place, and the contextual `__trackId` queue re-expansion.
 
 The fallback is per-Track, not per-comparison: a Track carrying an `id` compares by that id alone.
 
@@ -36,3 +36,5 @@ Second, the docs claimed that server-supplied `favorited` populates the favorite
 - **[#43](https://github.com/radio-garden/react-native-audio-browser/issues/43) is obsoleted** (no extractor needed once identity is uniform) and **[#42](https://github.com/radio-garden/react-native-audio-browser/issues/42) is fixed** — a caller-set `favorited` wins on all platforms.
 
 **Since then (November 2026):** the platforms disagree on a whitespace-only `id`. TS (`getTrackIdentity`) and iOS (`Track.identity`) treat only an empty `id` as unset, so `"  "` is the identity there. Android (`Track.identity` in `TrackIdentity.kt`) treats a blank `id` as unset and falls back to `src`.
+
+_Amended by ADR 0016: Android playable browse rows carry their contextual path as `mediaId` instead of the bare `id`, while queue items keep the stable `id`._

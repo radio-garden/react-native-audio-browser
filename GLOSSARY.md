@@ -129,7 +129,7 @@ _Avoid_: Leaf, Song, Media.
 
 What makes two Tracks the same item: the Track's `id` when set (non-empty), falling back to its `src`. Android also treats a whitespace-only `id` as unset, while JS and iOS don't, so never send one.
 
-The single comparison rule everywhere Tracks are compared — favorites matching, the CarPlay / Android Auto now-playing row indicator, section scoping and skip-in-place, and contextual queue re-expansion. Compared whole: never a substring, never parsed out of a URL. A Browsable-only Track has no Identity — it is addressed by its **Path**.
+The single comparison rule everywhere Tracks are compared — favorites matching, the CarPlay now-playing row indicator, section scoping and skip-in-place, and contextual queue re-expansion. Compared whole: never a substring, never parsed out of a URL. A Browsable-only Track has no Identity — it is addressed by its **Path**.
 
 _Avoid_: key, uid (a consumer-side concept).
 
@@ -451,7 +451,7 @@ _Avoid_: Browse Gate (its former name, still on the internal iOS type `BrowseGat
 
   A Track may carry both, but surfaces currently treat that as playable — `src` wins; see **Playable**. When in doubt: ask "do I navigate into this or stream this?"
 
-- _`id` is the Playable Track's Identity when present._ A Track's **Identity** is its `id` when set (non-empty), falling back to its `src` — one rule, applied at every comparison site (favorites, the now-playing row indicator, section scoping, skip-in-place, contextual queue re-expansion).
+- _`id` is the Playable Track's Identity when present._ A Track's **Identity** is its `id` when set (non-empty), falling back to its `src` — one rule, applied at every comparison site (favorites, the CarPlay now-playing row indicator, section scoping, skip-in-place, contextual queue re-expansion).
 
   The fallback is per-Track, not per-comparison: a Track carrying an `id` compares by that id alone, so a row with an `id` never matches a track that only has a `src` — mixed id-presence never matches. Assign ids consistently, everywhere or nowhere.
 
