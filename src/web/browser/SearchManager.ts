@@ -16,50 +16,16 @@ export class SearchManager {
    * @param params Search parameters (query is required, other fields optional)
    * @returns Array of matching tracks — empty only when the source found none
    * @throws The failure itself: an `Error` carrying a `NavigationErrorType`
-   *   `code` from `HttpClient`, `callback-error` when a `searchConfig` or
-   *   request transform fails, or whatever a `searchCallback` rejected with
+   *   `code` from `HttpClient`, or `callback-error` when `searchCallback`,
+   *   `searchConfig`, or the request transform fails or times out
    */
   async search(params: SearchParams): Promise<Track[]> {
-    // Find __search__ route entry
-    const searchRoute = this.browserManager.configuration.routes?.find(
-      (r) => r.path === '__search__'
-    )
-    if (!searchRoute) {
-      return []
-    }
-
-    let results: Track[] = []
-
-    // Handle callback-based search - pass full SearchParams
-    if (searchRoute.searchCallback) {
-      results = await searchRoute.searchCallback(params)
-    }
-    // Handle request config-based search
-    else if (searchRoute.searchConfig) {
-      // Build query parameters from SearchParams (matches Android's executeSearchApiRequest)
-      const searchQueryParams: Record<string, string> = {
-        q: params.query
-      }
-      if (params.mode) searchQueryParams.mode = params.mode
-      if (params.reference === 'my') searchQueryParams.reference = 'my'
-      if (params.genre) searchQueryParams.genre = params.genre
-      if (params.artist) searchQueryParams.artist = params.artist
-      if (params.album) searchQueryParams.album = params.album
-      if (params.title) searchQueryParams.title = params.title
-      if (params.playlist) searchQueryParams.playlist = params.playlist
-
-      // Delegate to the shared layered fetch (request → search) on BrowserManager
-      // so the ladder lives in one place.
-      results = await this.browserManager.fetchSearchResults(
-        searchRoute.searchConfig,
-        searchQueryParams
-      )
-    }
+    const results = (await this.browserManager.executeSearch(params)) ?? []
 
     // Transform artwork URLs on search results using async method with full Track access
     // Gated per track inside the resolver, as on Android — a result carrying a
     // plain `artwork` URL resolves even with no `artwork` config.
-    results = await Promise.all(
+    return Promise.all(
       results.map(async (track) => {
         const artworkSource =
           await this.browserManager.resolveArtworkSource(track)
@@ -69,7 +35,5 @@ export class SearchManager {
         return track
       })
     )
-
-    return results
   }
 }

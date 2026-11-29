@@ -65,6 +65,48 @@ ios('NowPlayingUpdaterTests › emptyFormatterResultRestoresTrackAndOverrideLine
 ios('NowPlayingUpdaterTests › rejectedFormatterPromiseRestoresDefaultLines', () => {})
 
 /**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+ios('PageResolverCallbackTests › aBrowseCallbackWhoseJSPromiseNeverSettlesFailsWithCallbackError', () => {})
+
+/**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+ios('PageResolverCallbackTests › aBrowseCallbackWhoseBridgePromiseNeverSettlesFailsWithCallbackError', () => {})
+
+/**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+ios('PageResolverCallbackTests › aTabsBrowseCallbackThatNeverSettlesFailsWithCallbackError', () => {})
+
+/**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+ios('PageResolverCallbackTests › aSearchCallbackThatNeverSettlesFailsWithCallbackError', () => {})
+
+/**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-a-browse-or-search-callback-that-never-answers-fails-after-10-s
+ */
+ios('PageResolverCallbackTests › aSearchCallbackWhoseBridgePromiseNeverSettlesFailsWithCallbackError', () => {})
+
+/**
+ * ios/Tests/PageResolverCallbackTests.swift
+ *
+ * @canon spec-siris-voice-search-callback-has-no-timeout-of-its-own
+ */
+ios('PageResolverCallbackTests › sirisVoiceSearchCallbackDoesNotTimeOutBeforeItsIntentDeadline', () => {})
+
+/**
  * ios/Tests/PlayerProgressTests.swift
  *
  * @canon spec-a-recovery-of-on-demand-audio-resumes-where-it-failed

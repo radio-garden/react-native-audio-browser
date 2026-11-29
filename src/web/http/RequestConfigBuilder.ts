@@ -10,37 +10,7 @@ import type {
 } from '../../types'
 import { artworkUrl as resolveArtworkUrl } from '../../utils/artwork'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
-
-const CALLBACK_FALLBACK_TIMEOUT_MS = 10_000
-
-/**
- * What an async config callback (`transform`, `resolve`, `requestResolver`,
- * `browseResolver`) settles with; rejects once it outruns 10 s. Every async
- * config callback goes through this, as through native's `awaitAsyncConfig`.
- */
-export async function awaitAsyncConfig<T extends RequestConfig>(
-  promise: Promise<T>
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new Error(
-                `JS callback outran ${CALLBACK_FALLBACK_TIMEOUT_MS / 1000}s`
-              )
-            ),
-          CALLBACK_FALLBACK_TIMEOUT_MS
-        )
-      })
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
+import { awaitCallback } from '../util/callback'
 
 /**
  * Appends query parameters to a URL, handling existing query strings. A
@@ -220,7 +190,7 @@ export const RequestConfigBuilder = {
     if (layer.transform || layer.transformSync) {
       let cfg = base
       if (layer.transform) {
-        cfg = await awaitAsyncConfig(layer.transform(cfg, params))
+        cfg = await awaitCallback(layer.transform(cfg, params))
       }
       if (layer.transformSync) cfg = layer.transformSync(cfg, params)
       return cfg
@@ -401,7 +371,7 @@ export const RequestConfigBuilder = {
   ): Promise<RequestConfig | undefined> {
     let resolved: RequestConfig | undefined
     if (config.resolve) {
-      resolved = await awaitAsyncConfig(config.resolve(track))
+      resolved = await awaitCallback(config.resolve(track))
     }
     if (config.resolveSync) {
       const sync = config.resolveSync(track)
@@ -503,7 +473,7 @@ export const RequestConfigBuilder = {
 
       // Step 4: Apply transform — async first, then sync (pipeline)
       if (artworkConfig.transform) {
-        mergedConfig = await awaitAsyncConfig(
+        mergedConfig = await awaitCallback(
           artworkConfig.transform({
             request: mergedConfig,
             context: imageContext

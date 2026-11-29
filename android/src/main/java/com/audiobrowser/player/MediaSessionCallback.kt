@@ -380,15 +380,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       Timber.e(e, "Error getting children for parentId: $parentId")
       // A tile, not ofError(): see createErrorMediaItem and
       // https://github.com/androidx/media/issues/2901
-      sendBrowseError(session, browser, offline = false)
-      LibraryResult.ofItemList(
-        ImmutableList.of(
-          createBrowseErrorMediaItem(
-            audioBrowser.resolveFormattedError(navigationErrorFor(e), parentId)
-          )
-        ),
-        params,
-      )
+      browseErrorResult(session, browser, audioBrowser, navigationErrorFor(e), parentId, params)
     }
   }
 
@@ -856,13 +848,12 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
 
       // The search failed: the same tile and SessionError as a failed browse, not the empty page.
       failedSearch.errorFor(query)?.let { error ->
-        sendBrowseError(session, browser, offline = false)
-        return@future LibraryResult.ofItemList(
-          ImmutableList.of(
-            createBrowseErrorMediaItem(
-              audioBrowser.resolveFormattedError(error, BrowserPathHelper.createSearchPath(query))
-            )
-          ),
+        return@future browseErrorResult(
+          session,
+          browser,
+          audioBrowser,
+          error,
+          BrowserPathHelper.createSearchPath(query),
           params,
         )
       }
@@ -892,9 +883,31 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       } catch (e: Exception) {
         if (e is CancellationException) throw e
         Timber.e(e, "Error getting search results for query: $query")
-        LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
+        browseErrorResult(
+          session,
+          browser,
+          audioBrowser,
+          navigationErrorFor(e),
+          BrowserPathHelper.createSearchPath(query),
+          params,
+        )
       }
     }
+  }
+
+  private suspend fun browseErrorResult(
+    session: MediaLibraryService.MediaLibrarySession,
+    browser: MediaSession.ControllerInfo,
+    audioBrowser: AudioBrowser,
+    error: NavigationError,
+    path: String,
+    params: MediaLibraryService.LibraryParams?,
+  ): LibraryResult<ImmutableList<MediaItem>> {
+    sendBrowseError(session, browser, offline = false)
+    return LibraryResult.ofItemList(
+      ImmutableList.of(createBrowseErrorMediaItem(audioBrowser.resolveFormattedError(error, path))),
+      params,
+    )
   }
 
   override fun onSetMediaItems(

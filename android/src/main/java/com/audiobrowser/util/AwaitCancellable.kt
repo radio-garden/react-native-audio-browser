@@ -31,12 +31,18 @@ internal suspend fun <T> Promise<Promise<T>>.awaitNested(): T = settled().awaitJ
  * [awaitCancellable], failing with a [TimeoutException], which is not a cancellation, after
  * [FALLBACK_TIMEOUT].
  */
-internal suspend fun <T> Promise<T>.awaitOrTimeout(): T =
-  withTimeoutAsFailure(FALLBACK_TIMEOUT, "JS callback") { settled() }
+internal suspend fun <T> Promise<T>.awaitOrTimeout(): T = withCallbackTimeout { settled() }
 
 /** [awaitNested], failing as [awaitOrTimeout] does; the timeout covers both promises. */
-internal suspend fun <T> Promise<Promise<T>>.awaitNestedOrTimeout(): T =
-  withTimeoutAsFailure(FALLBACK_TIMEOUT, "JS callback") { awaitNested() }
+internal suspend fun <T> Promise<Promise<T>>.awaitNestedOrTimeout(): T = withCallbackTimeout {
+  awaitNested()
+}
+
+/**
+ * Runs [block], failing with a [TimeoutException] (not a cancellation) after [FALLBACK_TIMEOUT].
+ */
+internal suspend fun <T> withCallbackTimeout(block: suspend () -> T): T =
+  withTimeoutAsFailure(FALLBACK_TIMEOUT, "JS callback", block)
 
 /**
  * [withTimeout], failing with a [TimeoutException] rather than cancelling: a caller's `future` then
