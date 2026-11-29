@@ -66,6 +66,7 @@ final class MockPlayerEngine: PlayerEngine {
   var carrierCount = 0
   var stopObservingItemCount = 0
   var recreateCount = 0
+  var audioTapTransitions: [AudioTapStreamTransition] = []
   enum ItemCall { case pause, carrier }
   /// Pauses and carrier swaps, in the order the Player called them.
   var pauseAndCarrierOrder: [ItemCall] = []
@@ -209,6 +210,10 @@ final class MockPlayerEngine: PlayerEngine {
   func reactivateNowPlayingSession() {
     reactivateNowPlayingSessionCount += 1
     onSeamCall?("reactivateNowPlayingSession")
+  }
+
+  func updateAudioTap(_ transition: AudioTapStreamTransition) {
+    audioTapTransitions.append(transition)
   }
 }
 

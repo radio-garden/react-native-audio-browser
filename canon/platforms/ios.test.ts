@@ -2,6 +2,27 @@
 import { ios } from './runners'
 
 /**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change
+ */
+ios('AVPlayerAudioTapTests › playerDerivesTapTransitionsOnSeekStopEndSwitchReloadAndErrorNotPause', () => {})
+
+/**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-a-tap-attaches-only-while-a-consumer-is-subscribed
+ */
+ios('AVPlayerAudioTapTests › avPlayerAudioTapAttachesThroughSeamOnlyWhileSubscribedAndDestroysCleanly', () => {})
+
+/**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-tapped-pcm-is-independent-of-player-volume
+ */
+ios('AVPlayerAudioTapTests › processAudioCapturesFullScalePCMIntoRingBeforeApplyingOutputGain', () => {})
+
+/**
  * ios/Tests/AudioTapHubTests.swift
  *
  * @canon spec-a-tap-attaches-only-while-a-consumer-is-subscribed

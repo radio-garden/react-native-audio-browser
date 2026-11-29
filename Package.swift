@@ -48,6 +48,8 @@ let package = Package(
         "Player/AudioTap.swift",
         "Player/AudioTapRingBuffer.swift",
         "Player/AudioTapHub.swift",
+        "AudioTap/RNABAudioTapBridge.swift",
+        "AVPlayerAudioTap.swift",
         "Player/PlayerEngine.swift",
         "Player/PlayerCallbacks.swift",
         "Player/Player.swift",

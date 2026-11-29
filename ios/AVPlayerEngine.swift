@@ -4,6 +4,9 @@ import MediaPlayer
 import NitroModules
 import os.log
 
+/// Distinguishes placeholder carrier items used solely to hold now-playing info from real playable items.
+private final class NowPlayingCarrierItem: AVPlayerItem {}
+
 /// Carries out what the `Player` decides; holds no playback policy.
 @MainActor
 final class AVPlayerEngine: PlayerEngine {
@@ -17,10 +20,12 @@ final class AVPlayerEngine: PlayerEngine {
   let remoteCommandController: RemoteCommandController
   private let mediaLoader: MediaLoader
   private let silentAudioPrimer = SilentAudioPrimer()
+  private let audioTap: (any AudioTapDriver)?
 
   private var avPlayer = AVPlayer()
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
+  private var desiredVolume: Float = 1
   private var rate: Float = 1
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
@@ -40,6 +45,11 @@ final class AVPlayerEngine: PlayerEngine {
   ) {
     self.callbacks = callbacks
     self.bufferDuration = bufferDuration
+    if #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) {
+      audioTap = AVPlayerAudioTap()
+    } else {
+      audioTap = nil
+    }
     self.nowPlayingInfoController = nowPlayingInfoController
     nowPlayingUpdater = NowPlayingUpdater(
       nowPlayingInfoController: nowPlayingInfoController,
@@ -68,6 +78,7 @@ final class AVPlayerEngine: PlayerEngine {
 
   /// Releases the player for good, with its now-playing session, observers and remote commands.
   func destroy() {
+    audioTap?.destroy()
     remoteCommandController.disableAll()
     nowPlayingInfoController.unlinkPlayer()
     playerObserver?.invalidate()
@@ -147,8 +158,15 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   var volume: Float {
-    get { avPlayer.volume }
-    set { avPlayer.volume = newValue }
+    get { desiredVolume }
+    set {
+      desiredVolume = newValue
+      if let audioTap {
+        audioTap.setVolume(newValue)
+      } else {
+        avPlayer.volume = newValue
+      }
+    }
   }
 
   // MARK: - Loading
@@ -174,7 +192,7 @@ final class AVPlayerEngine: PlayerEngine {
 
   func replaceItemWithNowPlayingCarrier() {
     dropAsset()
-    let carrier = AVPlayerItem(asset: AVMutableComposition())
+    let carrier = NowPlayingCarrierItem(asset: AVMutableComposition())
     nowPlayingInfoController.prepareItem(carrier)
     avPlayer.replaceCurrentItem(with: carrier)
   }
@@ -189,9 +207,7 @@ final class AVPlayerEngine: PlayerEngine {
   func recreate() {
     playerObserver?.invalidate()
     nowPlayingInfoController.unlinkPlayer()
-    let volume = avPlayer.volume
     avPlayer = AVPlayer()
-    avPlayer.volume = volume
     setUpAVPlayer()
   }
 
@@ -201,6 +217,11 @@ final class AVPlayerEngine: PlayerEngine {
     playerObserver = PlayerObserver(player: avPlayer) { [weak self] in self?.playerDidEmit($0) }
     remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
     avPlayer.defaultRate = rate
+    if let audioTap {
+      audioTap.observe(avPlayer) { $0 is NowPlayingCarrierItem }
+    } else {
+      avPlayer.volume = desiredVolume
+    }
   }
 
   // MARK: - Transport
@@ -283,6 +304,10 @@ final class AVPlayerEngine: PlayerEngine {
 
   func reactivateNowPlayingSession() {
     nowPlayingInfoController.reactivateSessionIfNeeded()
+  }
+
+  func updateAudioTap(_ transition: AudioTapStreamTransition) {
+    audioTap?.handleStreamTransition(transition)
   }
 
   // MARK: - Observed Events
@@ -371,7 +396,7 @@ final class AVPlayerEngine: PlayerEngine {
   private func attachPublishingCarrierItemIfNeeded() {
     guard avPlayer.currentItem == nil, let asset = mediaLoader.asset else { return }
     logger.notice("Attaching publishing-carrier item for failed load")
-    let item = AVPlayerItem(asset: asset)
+    let item = NowPlayingCarrierItem(asset: asset)
     nowPlayingInfoController.prepareItem(item)
     avPlayer.replaceCurrentItem(with: item)
   }
