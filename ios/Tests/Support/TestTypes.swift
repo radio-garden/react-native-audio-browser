@@ -71,8 +71,11 @@ final class MockPlayerEngine: PlayerEngine {
   /// Pauses and carrier swaps, in the order the Player called them.
   var pauseAndCarrierOrder: [ItemCall] = []
 
+  /// The Channel Mode the engine held at each load, in order: the mode that load plays.
+  var loadChannelModes: [ChannelMode] = []
   func resolveAndLoad(src: String, track _: Track, shortStartBuffer: Bool) {
     resolveAndLoadCalls.append(src)
+    loadChannelModes.append(channelMode)
     shortStartBufferRequests.append(shortStartBuffer)
     carrierAtLoad.append(itemIsCarrier)
   }
@@ -129,6 +132,14 @@ final class MockPlayerEngine: PlayerEngine {
   }
 
   func setRate(_ rate: Float, playing: Bool) { rates.append((rate, playing)) }
+  /// The mode the engine plays: what the last `setChannelMode` gave it.
+  private(set) var channelMode: ChannelMode = .stereo
+  var channelModeCalls: [ChannelMode] = []
+  func setChannelMode(_ mode: ChannelMode) {
+    channelMode = mode
+    channelModeCalls.append(mode)
+  }
+
   private var seeksInFlight: [@MainActor (Bool) -> Void] = []
 
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
@@ -255,10 +266,12 @@ func makePlayer(
   retry: RetryLoop = makeRetryLoop(),
   sleepTimerScheduler: any SleepTimerScheduling = ManualSleepTimerScheduler(),
   saveInterval: Duration = .seconds(5),
+  channelMode: ChannelMode = .stereo,
 ) -> Player {
   let player = Player(
     engine: engine, audioSession: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
     persistenceDefaults: UserDefaults(suiteName: "PlayerTests")!, persistenceSaveInterval: saveInterval,
+    channelMode: channelMode,
   )
   // The Player reports its play intent to the loop from here on, starting from none.
   retry.playIntentChanged(false)
@@ -279,6 +292,7 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   var queueAndTrackOrder: [String] = []
   var repeatModeChanges: [RepeatModeChangedEvent] = []
   var shuffleEnabledChanges: [Bool] = []
+  var channelModeChanges: [ChannelModeChangedEvent] = []
   var errorEvents: [PlaybackErrorEvent] = []
   var playbackIntervalFiredCount = 0
   var timedMetadata: [TimedMetadata] = []
@@ -332,6 +346,10 @@ final class MockPlayerCallbacks: PlayerCallbacks {
 
   func playerDidChangeShuffleEnabled(_ enabled: Bool) {
     shuffleEnabledChanges.append(enabled)
+  }
+
+  func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent) {
+    channelModeChanges.append(event)
   }
 
   func playerDidError(_ event: PlaybackErrorEvent) {

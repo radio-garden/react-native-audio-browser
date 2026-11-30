@@ -73,6 +73,7 @@ end
 subgraph Loaders["Media Loading"]
   ML["MediaLoader<br/>@MainActor<br/>URL resolution, AVURLAsset<br/>Metadata + playable loading"]
   NPU["NowPlayingUpdater<br/>@MainActor<br/>Track metadata + artwork (Kingfisher)<br/>lines ranked by NowPlayingLines"]
+  CMT["ChannelModeTap<br/>MTAudioProcessingTap on each item's audio mix<br/>plays the engine's ChannelModeSwitch (ADR 0017)"]
 end
 
 subgraph CarPlay["CarPlay"]
@@ -128,6 +129,8 @@ TP -.->|"onEvent: EngineEvent"| PC
 TP -->|Controls| AVP
 TP -->|Owns| ML
 TP -->|Owns| NPU
+TP -->|"Channel Mode: a tap per item"| CMT
+CMT -->|"Mixes item audio"| AVP
 TP -->|Owns| RCC
 TP -->|Owns| NPIC
 TP -->|"activate, release"| ASC
@@ -233,5 +236,5 @@ class NM,EM,OV,AIF,SFR,SVG util
 class CPC,CPS,CPIL,CPAR,CPLF,CPNPM carplay
 class SCN,RNAB,MIH,MAH,MAFH objc
 class QM,SO queue
-class ML,NPU loader
+class ML,NPU,CMT loader
 ```

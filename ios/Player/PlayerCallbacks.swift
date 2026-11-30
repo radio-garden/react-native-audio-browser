@@ -14,6 +14,7 @@
   func playerDidChangeQueue(_ tracks: [Track])
   func playerDidChangeRepeatMode(_ event: RepeatModeChangedEvent)
   func playerDidChangeShuffleEnabled(_ enabled: Bool)
+  func playerDidChangeChannelMode(_ event: ChannelModeChangedEvent)
   func playerDidError(_ event: PlaybackErrorEvent)
   func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata)
   func playerDidChangeSleepTimer(_ state: SleepTimerState?)

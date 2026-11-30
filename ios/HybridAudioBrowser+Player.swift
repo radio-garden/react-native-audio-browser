@@ -79,6 +79,23 @@ public extension HybridAudioBrowser {
     onMainActor { Double(engine?.volume ?? 1.0) }
   }
 
+  /// Kept before setup too: the player that setup builds starts in it.
+  func setChannelMode(mode: ChannelMode) throws {
+    onMainActor {
+      if let player {
+        // The player reports the change, and playerDidChangeChannelMode keeps channelMode with it.
+        player.channelMode = mode
+      } else if mode != channelMode {
+        channelMode = mode
+        onChannelModeChanged(ChannelModeChangedEvent(mode: mode))
+      }
+    }
+  }
+
+  func getChannelMode() throws -> ChannelMode {
+    onMainActor { channelMode }
+  }
+
   func setRate(rate: Double) throws {
     onMainActor { player?.rate = Float(rate) }
   }

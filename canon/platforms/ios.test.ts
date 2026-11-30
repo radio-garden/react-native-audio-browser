@@ -72,6 +72,34 @@ ios('AudioTapHubTests › buffersDeliverOffTheAudioThreadInOrder', () => {})
 ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingWrites', () => {})
 
 /**
+ * ios/Tests/ChannelModeTapTests.swift
+ *
+ * @canon spec-stereo-plays-the-source-unchanged
+ */
+ios('ChannelModeTapTests › stereoPlaysTheSourceUnchanged', () => {})
+
+/**
+ * ios/Tests/ChannelModeTapTests.swift
+ *
+ * @canon spec-left-and-right-play-one-channel-in-both-ears
+ */
+ios('ChannelModeTapTests › leftAndRightPlayTheChosenChannelInBoth', () => {})
+
+/**
+ * ios/Tests/ChannelModeTapTests.swift
+ *
+ * @canon spec-a-wider-source-plays-its-first-two-channels
+ */
+ios('ChannelModeTapTests › aSourceWithMoreThanTwoChannelsPlaysOnlyTheChosenOneOfItsFirstTwo', () => {})
+
+/**
+ * ios/Tests/ChannelModeTapTests.swift
+ *
+ * @canon spec-a-mono-source-plays-the-same-in-every-mode
+ */
+ios('ChannelModeTapTests › aMonoSourcePlaysUnchanged', () => {})
+
+/**
  * ios/Tests/GenerationMemoTests.swift
  *
  * @canon spec-requests-during-a-run-share-it
@@ -217,6 +245,62 @@ ios('PageResolverCallbackTests › aSearchCallbackWhoseBridgePromiseNeverSettles
  * @canon spec-siris-voice-search-callback-has-no-timeout-of-its-own
  */
 ios('PageResolverCallbackTests › sirisVoiceSearchCallbackDoesNotTimeOutBeforeItsIntentDeadline', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+ios('PlayerChannelModeTests › startsInStereo', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+ios('PlayerChannelModeTests › reportsAndEmitsEachModeItIsSetTo', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+ios('PlayerChannelModeTests › doesNotEmitWhenTheModeDoesNotChange', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-the-mode-stays-through-track-queue-stop-and-reset
+ */
+ios('PlayerChannelModeTests › keepsTheModeThroughTrackAndQueueChangesStopAndReset', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-a-launch-restore-leaves-the-mode-alone
+ */
+ios('PlayerChannelModeTests › restoreLeavesTheModeAlone', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-left-and-right-play-one-channel-in-both-ears
+ */
+ios('PlayerChannelModeTests › handsEachChangeToTheEngine', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-a-mode-set-before-setup-applies-from-setup
+ */
+ios('PlayerChannelModeTests › aPlayerMadeWithAModeHandsItToTheEngineWithoutAnEvent', () => {})
+
+/**
+ * ios/Tests/PlayerChannelModeTests.swift
+ *
+ * @canon spec-the-mode-stays-through-track-queue-stop-and-reset
+ */
+ios('PlayerChannelModeTests › everyLoadPlaysTheCurrentMode', () => {})
 
 /**
  * ios/Tests/PlayerProgressTests.swift

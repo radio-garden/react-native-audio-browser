@@ -55,6 +55,9 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   let browserManager = BrowserManager()
   let browseGate = BrowseGate()
   let trackSelector: TrackSelector
+  /// The Channel Mode the app chose. Kept here, not only on the player, so a mode set before setup
+  /// is reported and reaches the player that setup builds, and a re-setup's new player keeps it.
+  @MainActor var channelMode: ChannelMode = .stereo
   @MainActor private(set) var initialNavigation: Task<Void, Never>?
   /// Cancelled on a JS reload: the controller outlives this instance.
   @MainActor private var audioSessionListeners: [Subscription] = []
@@ -187,6 +190,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   public var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
   public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
   public var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
+  public var onChannelModeChanged: (ChannelModeChangedEvent) -> Void = { _ in }
   public var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
   public var onPlaybackChanged: (Playback) -> Void = { _ in }
 

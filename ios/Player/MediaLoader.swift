@@ -32,7 +32,9 @@ final class MediaLoader {
   var bufferDuration: Double = 0
 
   enum Event {
-    case prepared(AVPlayerItem)
+    /// `audioTrack` is the asset's first audio track: nil for HLS, whose tracks AVFoundation
+    /// does not expose, or when it could not load.
+    case prepared(AVPlayerItem, audioTrack: AVAssetTrack?)
     /// The retry loop decides whether another attempt could help.
     case failed(Error)
     /// The asset loaded but cannot play.
@@ -132,11 +134,14 @@ final class MediaLoader {
           onEvent?(.unplayable)
           return
         }
+        // Before the item exists, so its audio mix is in place before it first plays.
+        let audioTrack = try? await pendingAsset.loadTracks(withMediaType: .audio).first
+        guard isCurrent(pendingAsset) else { return }
         let avItem = AVPlayerItem(asset: pendingAsset)
         avItem.preferredForwardBufferDuration = shortStartBuffer
           ? min(1, bufferDuration > 0 ? bufferDuration / 1000 : 1)
           : bufferDuration / 1000
-        onEvent?(.prepared(avItem))
+        onEvent?(.prepared(avItem, audioTrack: audioTrack))
       } catch {
         guard isCurrent(pendingAsset) else { return }
         onEvent?(.failed(error))

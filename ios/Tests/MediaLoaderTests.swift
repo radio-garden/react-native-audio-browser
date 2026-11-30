@@ -14,7 +14,7 @@ private final class MediaLoaderSpy {
 
   func record(_ event: MediaLoader.Event) {
     switch event {
-    case let .prepared(item): preparedItems.append(item)
+    case let .prepared(item, _): preparedItems.append(item)
     case .unplayable: unplayableCount += 1
     case let .failed(error): retryableErrors.append(error)
     case let .invalidSource(url): playbackErrors.append(.invalidSourceUrl(url))

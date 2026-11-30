@@ -139,6 +139,16 @@
     }
   }
 
+  enum ChannelMode {
+    case stereo
+    case left
+    case right
+  }
+
+  struct ChannelModeChangedEvent {
+    var mode: ChannelMode
+  }
+
   enum CarPlaySiriListButtonPosition {
     case top
     case bottom

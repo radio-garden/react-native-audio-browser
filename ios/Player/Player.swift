@@ -232,6 +232,17 @@ final class Player {
     }
   }
 
+  /// The Channel Mode. Held here, not on the engine, so it stays through track and queue changes,
+  /// stop and clear. The engine gets it at init and on each change, and applies it to every item
+  /// that loads and to the current one (ADR 0017).
+  var channelMode: ChannelMode = .stereo {
+    didSet {
+      guard channelMode != oldValue else { return }
+      engine.setChannelMode(channelMode)
+      callbacks?.playerDidChangeChannelMode(ChannelModeChangedEvent(mode: channelMode))
+    }
+  }
+
   private func pushSkipAvailability() {
     engine.updateSkipAvailability(canNext: queue.canNext, canPrevious: queue.canPrevious)
   }
@@ -330,6 +341,8 @@ final class Player {
   /// - Parameters:
   ///   - persistenceDefaults: Where the resume snapshot is kept.
   ///   - persistenceSaveInterval: How often the snapshot is saved while the play intent is active.
+  ///   - channelMode: The Channel Mode to start in, handed to the engine without an event: the
+  ///     bridge's, which outlives each Player.
   init(
     engine: any PlayerEngine,
     audioSession: any AudioSessionControlling,
@@ -338,8 +351,11 @@ final class Player {
     sleepTimerScheduler: any SleepTimerScheduling = MainQueueSleepTimerScheduler(),
     persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
     persistenceSaveInterval: Duration = .seconds(5),
+    channelMode: ChannelMode = .stereo,
   ) {
     self.engine = engine
+    self.channelMode = channelMode
+    engine.setChannelMode(channelMode)
     self.audioSession = audioSession
     self.callbacks = callbacks
     self.retry = retry
