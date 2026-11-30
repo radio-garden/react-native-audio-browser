@@ -177,6 +177,7 @@ export class QueuePlayer extends Player {
         this.goToIndex(outcome.index)
         break
       case 'emptied':
+        this.clearLoopRange()
         this.current = undefined
         this.stop()
         break
@@ -191,6 +192,7 @@ export class QueuePlayer extends Player {
     // Clear queue state synchronously so subsequent add()/load() calls
     // see a clean slate. The async player.unload() in stop() can finish
     // in the background — it only releases the Shaka source.
+    this.clearLoopRange()
     this.queue.clear()
     this.current = undefined
     this.stop()

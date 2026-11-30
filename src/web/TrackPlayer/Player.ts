@@ -6,6 +6,7 @@ import type {
   PlaybackError,
   PlaybackState
 } from '../../features'
+import type { LoopRange, LoopRangeChangedEvent } from '../../features/loopRange'
 import type { Track } from '../../types'
 import type { PlaybackEvent } from './PlaybackStateMachine'
 import { playbackErrorKind } from '../playbackErrorKind'
@@ -76,6 +77,11 @@ interface ShakaBufferingEvent extends CustomEvent {
 }
 
 export class Player {
+  private loopRange?: LoopRange
+  private loopRangeFrame?: number
+  private loopRangePosition = 0
+  private loopRangePausedAtEnd = false
+  onLoopRangeChanged: (event: LoopRangeChangedEvent) => void = () => {}
   protected hasInitialized = false
   protected element?: HTMLMediaElement
   protected player?: shaka.Player
@@ -185,12 +191,23 @@ export class Player {
       this.onError(errorEvent.detail)
     })
 
-    element.addEventListener('ended', () =>
-      this.dispatch({ type: 'trackEndedNaturally' })
-    )
+    element.addEventListener('ended', () => {
+      if (!this.checkLoopRange()) this.dispatch({ type: 'trackEndedNaturally' })
+    })
     element.addEventListener('playing', () =>
       this.dispatch({ type: 'playing' })
     )
+    // Frames turn the loop between the element's coarser position events;
+    // timeupdate still observes playback when the browser suspends frames.
+    element.addEventListener('timeupdate', () => this.checkLoopRange())
+    element.addEventListener('seeked', () => {
+      this.loopRangePausedAtEnd = false
+      this.loopRangePosition = element.currentTime
+    })
+    element.addEventListener('playing', () => {
+      this.loopRangePausedAtEnd = false
+      this.startLoopRangeFrames()
+    })
     element.addEventListener('pause', () => {
       // A track playing out fires `pause` and then `ended`. Only the `ended`
       // is meaningful — reporting `paused` first flashes a state Android never
@@ -366,6 +383,7 @@ export class Player {
     // from the queue, so a failed load is still the active track there and its
     // error has somewhere to show. `getActiveTrackIndex()` already reported the
     // queue's index either way; this makes the pair agree.
+    if (this.current !== track) this.clearLoopRange()
     this.current = track
     // Only a re-prepare carries the remembered position, and `reprepare()`
     // has already read it by now.
@@ -419,6 +437,7 @@ export class Player {
 
   public stop(onComplete?: () => void): void {
     const player = this.requirePlayer()
+    this.cancelLoopRangeFrame()
 
     // Whatever was loading no longer owns the player: its continuations, at
     // either boundary, must not revive it.
@@ -516,6 +535,7 @@ export class Player {
     if (this.reprepare()) return
 
     element.play().catch((err: unknown) => this.onPlayRejected(err))
+    this.startLoopRangeFrames()
   }
 
   /**
@@ -593,6 +613,7 @@ export class Player {
   public pause(): void {
     const element = this.requireElement()
     this.playWhenReady = false
+    this.cancelLoopRangeFrame()
     element.pause()
   }
 
@@ -623,6 +644,8 @@ export class Player {
     }
     const element = this.requireElement()
     element.currentTime += offset
+    this.loopRangePausedAtEnd = false
+    this.loopRangePosition = element.currentTime
   }
 
   public seekTo(seconds: number): void {
@@ -632,6 +655,94 @@ export class Player {
     }
     const element = this.requireElement()
     element.currentTime = seconds
+    this.loopRangePausedAtEnd = false
+    this.loopRangePosition = seconds
+  }
+
+  public setLoopRange(range: LoopRange): void {
+    if (range.start < 0 || range.end < 0) {
+      throw new Error('Loop Range positions must not be negative')
+    }
+    if (!(range.start < range.end)) {
+      throw new Error('Loop Range start must be less than end')
+    }
+    if (!this.current) throw new Error('Loop Range requires an Active Track')
+    if (this.current.live) {
+      throw new Error('Loop Range is not available for a live Active Track')
+    }
+    this.loopRangePausedAtEnd = false
+    this.loopRange = { ...range }
+    this.loopRangePosition = this.element?.currentTime ?? 0
+    this.onLoopRangeChanged({ range: this.getLoopRange() })
+    this.startLoopRangeFrames()
+  }
+
+  public getLoopRange(): LoopRange | undefined {
+    return this.loopRange && { ...this.loopRange }
+  }
+
+  public clearLoopRange(): boolean {
+    if (!this.loopRange) return false
+    this.loopRangePausedAtEnd = false
+    this.loopRange = undefined
+    this.cancelLoopRangeFrame()
+    this.onLoopRangeChanged({ range: undefined })
+    return true
+  }
+
+  private checkLoopRange(): boolean {
+    const element = this.element
+    const range = this.loopRange
+    if (this.loopRangePausedAtEnd) return true
+    if (!element || !range || !this.playWhenReady || this._isStopped)
+      return false
+    const end =
+      Number.isFinite(element.duration) && element.duration > 0
+        ? Math.min(range.end, element.duration)
+        : range.end
+    const position = element.currentTime
+    if (
+      !element.seeking &&
+      range.start < end &&
+      this.loopRangePosition < end &&
+      position >= end
+    ) {
+      this.onLoopRangeEnd()
+      this.loopRangePausedAtEnd = !this.playWhenReady
+      if (this.playWhenReady) {
+        const ended = element.ended
+        this.seekTo(range.start)
+        if (ended) this.play()
+      }
+      return true
+    } else {
+      this.loopRangePosition = position
+    }
+    return false
+  }
+
+  protected onLoopRangeEnd(): void {}
+
+  private startLoopRangeFrames(): void {
+    if (
+      !this.loopRange ||
+      !this.playWhenReady ||
+      this._isStopped ||
+      this.loopRangeFrame !== undefined ||
+      typeof requestAnimationFrame === 'undefined'
+    )
+      return
+    this.loopRangeFrame = requestAnimationFrame(() => {
+      this.loopRangeFrame = undefined
+      this.checkLoopRange()
+      this.startLoopRangeFrames()
+    })
+  }
+
+  private cancelLoopRangeFrame(): void {
+    if (this.loopRangeFrame === undefined) return
+    cancelAnimationFrame(this.loopRangeFrame)
+    this.loopRangeFrame = undefined
   }
 
   public seekToLiveEdge(): void {

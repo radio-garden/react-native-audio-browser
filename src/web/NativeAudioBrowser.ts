@@ -20,6 +20,7 @@ import type {
   RemotePlaySearchEvent,
   RemoteSeekEvent,
   RemoteSkipEvent,
+  LoopRangeChangedEvent,
   SleepTimer,
   SleepTimerChangedEvent,
   FavoriteChangedEvent,
@@ -189,6 +190,7 @@ export class NativeAudioBrowser
   onPlaybackQueueChanged: (queue: Track[]) => void = () => {}
   onPlaybackRepeatModeChanged: (data: RepeatModeChangedEvent) => void = () => {}
   onPlaybackShuffleModeChanged: (enabled: boolean) => void = () => {}
+  onLoopRangeChanged: (event: LoopRangeChangedEvent) => void = () => {}
   onSleepTimerChanged: (data: SleepTimerChangedEvent) => void = () => {}
   onPlaybackChanged: (data: Playback) => void = () => {}
   onRemoteJumpBackward: (event: RemoteJumpBackwardEvent) => void = () => {}
@@ -737,6 +739,7 @@ export class NativeAudioBrowser
     // resets on a track change would have its UI wiped by every retry. The
     // `lastTrack === track` payload was the tell.
     const isTransition = this.current !== track
+    if (isTransition) this.clearLoopRange()
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
     // a handler and so `getNowPlaying()` publishes the new track's metadata. It
@@ -1073,6 +1076,14 @@ export class NativeAudioBrowser
     return wasRunning
   }
 
+  protected onLoopRangeEnd(): void {
+    if (this.sleepTimer.sleepWhenPlayedToEnd) {
+      this.sleepTimer.clear()
+      this.pause()
+      this.onSleepTimerChanged(null)
+    }
+  }
+
   /**
    * Override to check for sleep timer when track ends
    */
@@ -1094,6 +1105,7 @@ export class NativeAudioBrowser
 
   // MARK: Queue management
   setQueue(tracks: Track[], startIndex?: number, startPosition?: number): void {
+    this.clearLoopRange()
     this.stop()
     // Clear stale references from previous queue
     this.current = undefined
