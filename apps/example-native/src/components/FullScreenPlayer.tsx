@@ -1,4 +1,4 @@
-import type { RepeatMode } from 'react-native-audio-browser'
+import type { ChannelMode, RepeatMode } from 'react-native-audio-browser'
 import Icon from '@react-native-vector-icons/fontawesome6'
 import React, { useRef, useState } from 'react'
 import {
@@ -14,10 +14,12 @@ import {
   type ViewInstance
 } from 'react-native'
 import {
+  getChannelMode,
   getRate,
   getRepeatMode,
   openOutputPicker,
   seekTo,
+  setChannelMode,
   setRate,
   setRepeatMode,
   skipToNext,
@@ -27,6 +29,7 @@ import {
   togglePlayback,
   toggleShuffle,
   useActiveTrack,
+  useChannelMode,
   useEqualizerSettings,
   useOutput,
   useNowPlaying,
@@ -54,6 +57,18 @@ function cycleRepeatMode() {
   setRepeatMode(modes[nextIndex])
 }
 
+const CHANNEL_MODE_LABELS: Record<ChannelMode, string> = {
+  stereo: 'LR',
+  left: 'L',
+  right: 'R'
+}
+
+function cycleChannelMode() {
+  const modes: ChannelMode[] = ['stereo', 'left', 'right']
+  const nextIndex = (modes.indexOf(getChannelMode()) + 1) % modes.length
+  setChannelMode(modes[nextIndex])
+}
+
 function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60)
   const secs = Math.floor(seconds % 60)
@@ -70,6 +85,7 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
   const shuffleEnabled = useShuffle()
   const repeatMode = useRepeatMode()
   const sleepTimerActive = useSleepTimerActive()
+  const channelMode = useChannelMode()
   const equalizerSettings = useEqualizerSettings()
   const output = useOutput()
   const { width: screenWidth } = useWindowDimensions()
@@ -270,6 +286,23 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
                 ]}
               >
                 {rateState}x
+              </Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                { opacity: pressed ? 0.5 : 1 }
+              ]}
+              onPress={cycleChannelMode}
+              accessibilityLabel={`Channel Mode: ${channelMode}`}
+            >
+              <Text
+                style={[
+                  styles.rateLabel,
+                  channelMode !== 'stereo' && styles.rateLabelActive
+                ]}
+              >
+                {CHANNEL_MODE_LABELS[channelMode]}
               </Text>
             </Pressable>
             <Pressable

@@ -15,6 +15,7 @@ export const streamServerSection: Section = {
   title: 'Stream server',
   children: [
     track('File', '/file.mp3'),
+    track('Channel test: low left, high right', '/channels.mp3'),
     track('Live', '/live.mp3'),
     track('Live, ICY titles', '/live.mp3?icy=5'),
     track('Clean close', '/live.mp3?close=10'),
