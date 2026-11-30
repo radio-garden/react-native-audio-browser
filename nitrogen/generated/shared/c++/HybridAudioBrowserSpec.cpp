@@ -64,6 +64,8 @@ namespace margelo::nitro::audiobrowser {
       prototype.registerHybridSetter("onPlaybackShuffleModeChanged", &HybridAudioBrowserSpec::setOnPlaybackShuffleModeChanged);
       prototype.registerHybridGetter("onSleepTimerChanged", &HybridAudioBrowserSpec::getOnSleepTimerChanged);
       prototype.registerHybridSetter("onSleepTimerChanged", &HybridAudioBrowserSpec::setOnSleepTimerChanged);
+      prototype.registerHybridGetter("onChannelModeChanged", &HybridAudioBrowserSpec::getOnChannelModeChanged);
+      prototype.registerHybridSetter("onChannelModeChanged", &HybridAudioBrowserSpec::setOnChannelModeChanged);
       prototype.registerHybridGetter("onPlaybackChanged", &HybridAudioBrowserSpec::getOnPlaybackChanged);
       prototype.registerHybridSetter("onPlaybackChanged", &HybridAudioBrowserSpec::setOnPlaybackChanged);
       prototype.registerHybridGetter("onRemoteJumpBackward", &HybridAudioBrowserSpec::getOnRemoteJumpBackward);
@@ -158,6 +160,8 @@ namespace margelo::nitro::audiobrowser {
       prototype.registerHybridMethod("seekToLiveEdge", &HybridAudioBrowserSpec::seekToLiveEdge);
       prototype.registerHybridMethod("setVolume", &HybridAudioBrowserSpec::setVolume);
       prototype.registerHybridMethod("getVolume", &HybridAudioBrowserSpec::getVolume);
+      prototype.registerHybridMethod("setChannelMode", &HybridAudioBrowserSpec::setChannelMode);
+      prototype.registerHybridMethod("getChannelMode", &HybridAudioBrowserSpec::getChannelMode);
       prototype.registerHybridMethod("setRate", &HybridAudioBrowserSpec::setRate);
       prototype.registerHybridMethod("getRate", &HybridAudioBrowserSpec::getRate);
       prototype.registerHybridMethod("getProgress", &HybridAudioBrowserSpec::getProgress);

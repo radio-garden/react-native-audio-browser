@@ -439,6 +439,14 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     };
   }
   
+  // pragma MARK: std::function<void(const ChannelModeChangedEvent& /* data */)>
+  Func_void_ChannelModeChangedEvent create_Func_void_ChannelModeChangedEvent(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = AudioBrowser::Func_void_ChannelModeChangedEvent::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const ChannelModeChangedEvent& data) mutable -> void {
+      swiftClosure.call(data);
+    };
+  }
+  
   // pragma MARK: std::function<void(const Playback& /* data */)>
   Func_void_Playback create_Func_void_Playback(void* NON_NULL swiftClosureWrapper) noexcept {
     auto swiftClosure = AudioBrowser::Func_void_Playback::fromUnsafe(swiftClosureWrapper);

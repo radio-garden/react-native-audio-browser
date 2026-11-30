@@ -93,6 +93,18 @@ describe('setupPlayer wire regrouping', () => {
     })
   })
 
+  it('forwards the web bag as given', async () => {
+    await setupPlayer({ web: { audioProcessing: true } })
+
+    expect(payload()).toMatchObject({ web: { audioProcessing: true } })
+  })
+
+  it('omits an empty web bag', async () => {
+    await setupPlayer({ web: { audioProcessing: undefined } })
+
+    expect(payload()).not.toHaveProperty('web')
+  })
+
   it('omits a platform bag that only carried runtime fields', async () => {
     await setupPlayer({ android: { skipSilence: true } })
 

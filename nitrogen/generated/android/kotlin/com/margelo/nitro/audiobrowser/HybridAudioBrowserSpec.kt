@@ -354,6 +354,20 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
       onSleepTimerChanged = value
     }
   
+  abstract var onChannelModeChanged: (data: ChannelModeChangedEvent) -> Unit
+  
+  private var onChannelModeChanged_cxx: Func_void_ChannelModeChangedEvent
+    @Keep
+    @DoNotStrip
+    get() {
+      return Func_void_ChannelModeChangedEvent_java(onChannelModeChanged)
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onChannelModeChanged = value
+    }
+  
   abstract var onPlaybackChanged: (data: Playback) -> Unit
   
   private var onPlaybackChanged_cxx: Func_void_Playback
@@ -922,6 +936,14 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   @DoNotStrip
   @Keep
   abstract fun getVolume(): Double
+  
+  @DoNotStrip
+  @Keep
+  abstract fun setChannelMode(mode: ChannelMode): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun getChannelMode(): ChannelMode
   
   @DoNotStrip
   @Keep

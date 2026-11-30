@@ -123,6 +123,10 @@ namespace margelo::nitro::audiobrowser { enum class RepeatMode; }
 namespace margelo::nitro::audiobrowser { struct SleepTimerTime; }
 // Forward declaration of `SleepTimerEndOfTrack` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SleepTimerEndOfTrack; }
+// Forward declaration of `ChannelModeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct ChannelModeChangedEvent; }
+// Forward declaration of `ChannelMode` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 // Forward declaration of `Playback` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Playback; }
 // Forward declaration of `PlaybackState` to properly resolve imports.
@@ -199,6 +203,8 @@ namespace margelo::nitro::audiobrowser { enum class IOSCategoryMode; }
 namespace margelo::nitro::audiobrowser { enum class IOSCategoryOptions; }
 // Forward declaration of `IOSCategoryPolicy` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class IOSCategoryPolicy; }
+// Forward declaration of `WebSetupOptions` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 // Forward declaration of `NativeUpdateOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeUpdateOptions; }
 // Forward declaration of `NitroAndroidUpdateOptions` to properly resolve imports.
@@ -386,6 +392,11 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include <NitroModules/JNull.hpp>
 #include "JSleepTimerTime.hpp"
 #include "JSleepTimerEndOfTrack.hpp"
+#include "ChannelModeChangedEvent.hpp"
+#include "JFunc_void_ChannelModeChangedEvent.hpp"
+#include "JChannelModeChangedEvent.hpp"
+#include "ChannelMode.hpp"
+#include "JChannelMode.hpp"
 #include "Playback.hpp"
 #include "JFunc_void_Playback.hpp"
 #include "JPlayback.hpp"
@@ -480,6 +491,8 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JIOSCategoryOptions.hpp"
 #include "IOSCategoryPolicy.hpp"
 #include "JIOSCategoryPolicy.hpp"
+#include "WebSetupOptions.hpp"
+#include "JWebSetupOptions.hpp"
 #include "NativeUpdateOptions.hpp"
 #include "JNativeUpdateOptions.hpp"
 #include "NitroAndroidUpdateOptions.hpp"
@@ -947,6 +960,23 @@ namespace margelo::nitro::audiobrowser {
   void JHybridAudioBrowserSpec::setOnSleepTimerChanged(const std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)>& onSleepTimerChanged) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack__::javaobject> /* onSleepTimerChanged */)>("setOnSleepTimerChanged_cxx");
     method(_javaPart, JFunc_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack___cxx::fromCpp(onSleepTimerChanged));
+  }
+  std::function<void(const ChannelModeChangedEvent& /* data */)> JHybridAudioBrowserSpec::getOnChannelModeChanged() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_ChannelModeChangedEvent::javaobject>()>("getOnChannelModeChanged_cxx");
+    auto __result = method(_javaPart);
+    return [&]() -> std::function<void(const ChannelModeChangedEvent& /* data */)> {
+      if (__result->isInstanceOf(JFunc_void_ChannelModeChangedEvent_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_ChannelModeChangedEvent_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_ChannelModeChangedEvent, void(ChannelModeChangedEvent)>(std::move(__resultRef));
+      }
+    }();
+  }
+  void JHybridAudioBrowserSpec::setOnChannelModeChanged(const std::function<void(const ChannelModeChangedEvent& /* data */)>& onChannelModeChanged) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_ChannelModeChangedEvent::javaobject> /* onChannelModeChanged */)>("setOnChannelModeChanged_cxx");
+    method(_javaPart, JFunc_void_ChannelModeChangedEvent_cxx::fromCpp(onChannelModeChanged));
   }
   std::function<void(const Playback& /* data */)> JHybridAudioBrowserSpec::getOnPlaybackChanged() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_Playback::javaobject>()>("getOnPlaybackChanged_cxx");
@@ -1669,6 +1699,15 @@ namespace margelo::nitro::audiobrowser {
     static const auto method = _javaPart->javaClassStatic()->getMethod<double()>("getVolume");
     auto __result = method(_javaPart);
     return __result;
+  }
+  void JHybridAudioBrowserSpec::setChannelMode(ChannelMode mode) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JChannelMode> /* mode */)>("setChannelMode");
+    method(_javaPart, JChannelMode::fromCpp(mode));
+  }
+  ChannelMode JHybridAudioBrowserSpec::getChannelMode() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JChannelMode>()>("getChannelMode");
+    auto __result = method(_javaPart);
+    return __result->toCpp();
   }
   void JHybridAudioBrowserSpec::setRate(double rate) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(double /* rate */)>("setRate");

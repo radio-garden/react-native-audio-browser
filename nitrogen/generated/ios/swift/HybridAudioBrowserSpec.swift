@@ -35,6 +35,7 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   var onPlaybackRepeatModeChanged: (_ data: RepeatModeChangedEvent) -> Void { get set }
   var onPlaybackShuffleModeChanged: (_ enabled: Bool) -> Void { get set }
   var onSleepTimerChanged: (_ data: SleepTimer?) -> Void { get set }
+  var onChannelModeChanged: (_ data: ChannelModeChangedEvent) -> Void { get set }
   var onPlaybackChanged: (_ data: Playback) -> Void { get set }
   var onRemoteJumpBackward: (_ event: RemoteJumpBackwardEvent) -> Void { get set }
   var onRemoteJumpForward: (_ event: RemoteJumpForwardEvent) -> Void { get set }
@@ -99,6 +100,8 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   func seekToLiveEdge() throws -> Void
   func setVolume(level: Double) throws -> Void
   func getVolume() throws -> Double
+  func setChannelMode(mode: ChannelMode) throws -> Void
+  func getChannelMode() throws -> ChannelMode
   func setRate(rate: Double) throws -> Void
   func getRate() throws -> Double
   func getProgress() throws -> Progress

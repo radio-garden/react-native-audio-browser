@@ -53,6 +53,8 @@ namespace margelo::nitro::audiobrowser { struct RepeatModeChangedEvent; }
 namespace margelo::nitro::audiobrowser { struct SleepTimerTime; }
 // Forward declaration of `SleepTimerEndOfTrack` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SleepTimerEndOfTrack; }
+// Forward declaration of `ChannelModeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct ChannelModeChangedEvent; }
 // Forward declaration of `Playback` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Playback; }
 // Forward declaration of `RemoteJumpBackwardEvent` to properly resolve imports.
@@ -91,6 +93,8 @@ namespace margelo::nitro::audiobrowser { struct Gate; }
 namespace margelo::nitro::audiobrowser { struct NativeSetupPlayerOptions; }
 // Forward declaration of `NativeUpdateOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeUpdateOptions; }
+// Forward declaration of `ChannelMode` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 // Forward declaration of `Progress` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Progress; }
 // Forward declaration of `RepeatMode` to properly resolve imports.
@@ -129,6 +133,7 @@ namespace margelo::nitro::audiobrowser { enum class BatteryOptimizationStatus; }
 #include "SleepTimerTime.hpp"
 #include "SleepTimerEndOfTrack.hpp"
 #include <variant>
+#include "ChannelModeChangedEvent.hpp"
 #include "Playback.hpp"
 #include "RemoteJumpBackwardEvent.hpp"
 #include "RemoteJumpForwardEvent.hpp"
@@ -148,6 +153,7 @@ namespace margelo::nitro::audiobrowser { enum class BatteryOptimizationStatus; }
 #include "Gate.hpp"
 #include "NativeSetupPlayerOptions.hpp"
 #include "NativeUpdateOptions.hpp"
+#include "ChannelMode.hpp"
 #include "Progress.hpp"
 #include "RepeatMode.hpp"
 #include "PlaybackError.hpp"
@@ -231,6 +237,8 @@ namespace margelo::nitro::audiobrowser {
       virtual void setOnPlaybackShuffleModeChanged(const std::function<void(bool /* enabled */)>& onPlaybackShuffleModeChanged) = 0;
       virtual std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)> getOnSleepTimerChanged() = 0;
       virtual void setOnSleepTimerChanged(const std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)>& onSleepTimerChanged) = 0;
+      virtual std::function<void(const ChannelModeChangedEvent& /* data */)> getOnChannelModeChanged() = 0;
+      virtual void setOnChannelModeChanged(const std::function<void(const ChannelModeChangedEvent& /* data */)>& onChannelModeChanged) = 0;
       virtual std::function<void(const Playback& /* data */)> getOnPlaybackChanged() = 0;
       virtual void setOnPlaybackChanged(const std::function<void(const Playback& /* data */)>& onPlaybackChanged) = 0;
       virtual std::function<void(const RemoteJumpBackwardEvent& /* event */)> getOnRemoteJumpBackward() = 0;
@@ -328,6 +336,8 @@ namespace margelo::nitro::audiobrowser {
       virtual void seekToLiveEdge() = 0;
       virtual void setVolume(double level) = 0;
       virtual double getVolume() = 0;
+      virtual void setChannelMode(ChannelMode mode) = 0;
+      virtual ChannelMode getChannelMode() = 0;
       virtual void setRate(double rate) = 0;
       virtual double getRate() = 0;
       virtual Progress getProgress() = 0;

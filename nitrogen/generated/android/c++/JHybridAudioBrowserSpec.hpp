@@ -100,6 +100,8 @@ namespace margelo::nitro::audiobrowser {
     void setOnPlaybackShuffleModeChanged(const std::function<void(bool /* enabled */)>& onPlaybackShuffleModeChanged) override;
     std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)> getOnSleepTimerChanged() override;
     void setOnSleepTimerChanged(const std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)>& onSleepTimerChanged) override;
+    std::function<void(const ChannelModeChangedEvent& /* data */)> getOnChannelModeChanged() override;
+    void setOnChannelModeChanged(const std::function<void(const ChannelModeChangedEvent& /* data */)>& onChannelModeChanged) override;
     std::function<void(const Playback& /* data */)> getOnPlaybackChanged() override;
     void setOnPlaybackChanged(const std::function<void(const Playback& /* data */)>& onPlaybackChanged) override;
     std::function<void(const RemoteJumpBackwardEvent& /* event */)> getOnRemoteJumpBackward() override;
@@ -197,6 +199,8 @@ namespace margelo::nitro::audiobrowser {
     void seekToLiveEdge() override;
     void setVolume(double level) override;
     double getVolume() override;
+    void setChannelMode(ChannelMode mode) override;
+    ChannelMode getChannelMode() override;
     void setRate(double rate) override;
     double getRate() override;
     Progress getProgress() override;

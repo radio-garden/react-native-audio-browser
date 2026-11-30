@@ -670,6 +670,25 @@ open class HybridAudioBrowserSpec_cxx {
     }
   }
   
+  public final var onChannelModeChanged: bridge.Func_void_ChannelModeChangedEvent {
+    @inline(__always)
+    get {
+      return { () -> bridge.Func_void_ChannelModeChangedEvent in
+        let __closureWrapper = Func_void_ChannelModeChangedEvent(self.__implementation.onChannelModeChanged)
+        return bridge.create_Func_void_ChannelModeChangedEvent(__closureWrapper.toUnsafe())
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onChannelModeChanged = { () -> (ChannelModeChangedEvent) -> Void in
+        let __wrappedFunction = bridge.wrap_Func_void_ChannelModeChangedEvent(newValue)
+        return { (__data: ChannelModeChangedEvent) -> Void in
+          __wrappedFunction.call(__data)
+        }
+      }()
+    }
+  }
+  
   public final var onPlaybackChanged: bridge.Func_void_Playback {
     @inline(__always)
     get {
@@ -1803,6 +1822,29 @@ open class HybridAudioBrowserSpec_cxx {
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()
       return bridge.create_Result_double_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func setChannelMode(mode: Int32) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.setChannelMode(mode: margelo.nitro.audiobrowser.ChannelMode(rawValue: mode)!)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func getChannelMode() -> bridge.Result_ChannelMode_ {
+    do {
+      let __result = try self.__implementation.getChannelMode()
+      let __resultCpp = __result
+      return bridge.create_Result_ChannelMode_(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_ChannelMode_(__exceptionPtr)
     }
   }
   

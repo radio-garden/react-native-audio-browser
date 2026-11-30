@@ -128,6 +128,10 @@ namespace margelo::nitro::audiobrowser { enum class RepeatMode; }
 namespace margelo::nitro::audiobrowser { struct SleepTimerTime; }
 // Forward declaration of `SleepTimerEndOfTrack` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SleepTimerEndOfTrack; }
+// Forward declaration of `ChannelModeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct ChannelModeChangedEvent; }
+// Forward declaration of `ChannelMode` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class ChannelMode; }
 // Forward declaration of `Playback` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Playback; }
 // Forward declaration of `PlaybackState` to properly resolve imports.
@@ -202,6 +206,8 @@ namespace margelo::nitro::audiobrowser { enum class IOSCategoryMode; }
 namespace margelo::nitro::audiobrowser { enum class IOSCategoryOptions; }
 // Forward declaration of `IOSCategoryPolicy` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class IOSCategoryPolicy; }
+// Forward declaration of `WebSetupOptions` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct WebSetupOptions; }
 // Forward declaration of `NativeUpdateOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeUpdateOptions; }
 // Forward declaration of `NitroAndroidUpdateOptions` to properly resolve imports.
@@ -287,6 +293,8 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include <NitroModules/Null.hpp>
 #include "SleepTimerTime.hpp"
 #include "SleepTimerEndOfTrack.hpp"
+#include "ChannelModeChangedEvent.hpp"
+#include "ChannelMode.hpp"
 #include "Playback.hpp"
 #include "PlaybackState.hpp"
 #include "RemoteJumpBackwardEvent.hpp"
@@ -324,6 +332,7 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include "IOSCategoryMode.hpp"
 #include "IOSCategoryOptions.hpp"
 #include "IOSCategoryPolicy.hpp"
+#include "WebSetupOptions.hpp"
 #include "NativeUpdateOptions.hpp"
 #include "NitroAndroidUpdateOptions.hpp"
 #include "NitroIOSUpdateOptions.hpp"
@@ -553,6 +562,13 @@ namespace margelo::nitro::audiobrowser {
     }
     inline void setOnSleepTimerChanged(const std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)>& onSleepTimerChanged) noexcept override {
       _swiftPart.setOnSleepTimerChanged(onSleepTimerChanged);
+    }
+    inline std::function<void(const ChannelModeChangedEvent& /* data */)> getOnChannelModeChanged() noexcept override {
+      auto __result = _swiftPart.getOnChannelModeChanged();
+      return __result;
+    }
+    inline void setOnChannelModeChanged(const std::function<void(const ChannelModeChangedEvent& /* data */)>& onChannelModeChanged) noexcept override {
+      _swiftPart.setOnChannelModeChanged(onChannelModeChanged);
     }
     inline std::function<void(const Playback& /* data */)> getOnPlaybackChanged() noexcept override {
       auto __result = _swiftPart.getOnPlaybackChanged();
@@ -975,6 +991,20 @@ namespace margelo::nitro::audiobrowser {
     }
     inline double getVolume() override {
       auto __result = _swiftPart.getVolume();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline void setChannelMode(ChannelMode mode) override {
+      auto __result = _swiftPart.setChannelMode(static_cast<int>(mode));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline ChannelMode getChannelMode() override {
+      auto __result = _swiftPart.getChannelMode();
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

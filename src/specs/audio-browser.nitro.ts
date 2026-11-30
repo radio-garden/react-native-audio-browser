@@ -26,6 +26,10 @@ import type {
   TimedMetadata,
   TrackMetadata
 } from '../features/metadata'
+import type {
+  ChannelMode,
+  ChannelModeChangedEvent
+} from '../features/playback/channelMode'
 import type { PlayingState } from '../features/playback/playing'
 import type { PlaybackPlayWhenReadyChangedEvent } from '../features/playback/playWhenReady'
 import type {
@@ -194,6 +198,7 @@ export interface AudioBrowser extends HybridObject<{
   onPlaybackRepeatModeChanged: (data: RepeatModeChangedEvent) => void
   onPlaybackShuffleModeChanged: (enabled: boolean) => void
   onSleepTimerChanged: (data: SleepTimerChangedEvent) => void
+  onChannelModeChanged: (data: ChannelModeChangedEvent) => void
   onPlaybackChanged: (data: Playback) => void
   onRemoteJumpBackward: (event: RemoteJumpBackwardEvent) => void
   onRemoteJumpForward: (event: RemoteJumpForwardEvent) => void
@@ -245,6 +250,8 @@ export interface AudioBrowser extends HybridObject<{
   seekToLiveEdge(): void
   setVolume(level: number): void
   getVolume(): number
+  setChannelMode(mode: ChannelMode): void
+  getChannelMode(): ChannelMode
   setRate(rate: number): void
   getRate(): number
   getProgress(): Progress
