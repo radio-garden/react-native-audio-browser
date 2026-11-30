@@ -25,6 +25,7 @@ final class AVPlayerAudioTap: AudioTapDriver {
   #endif
 
   private let hub: AudioTapHub
+  private let channelMode: ChannelModeSwitch?
   private let attachMix: @MainActor (AVPlayerItem, TapContext) -> Bool
   private nonisolated let engineToken = Atomic<UInt64>(0)
 
@@ -35,6 +36,9 @@ final class AVPlayerAudioTap: AudioTapDriver {
 
   private weak var currentItem: AVPlayerItem?
   private weak var attachedItem: AVPlayerItem?
+  /// The audio mix `attachedItem` had before the tap's mix replaced it: the engine's Channel Mode
+  /// mix, or nil. Put back when the tap detaches from an item that keeps playing.
+  private var replacedMix: AVAudioMix?
   private nonisolated(unsafe) var deinitContext: TapContext?
   private var activeContext: TapContext? {
     didSet { deinitContext = activeContext }
@@ -45,11 +49,15 @@ final class AVPlayerAudioTap: AudioTapDriver {
   private var hasDemand = false
   private var isDestroyed = false
 
+  /// - Parameter channelMode: The engine's Channel Mode. An item has one audio mix, so while the
+  ///   tap's mix replaces the engine's Channel Mode mix, the tap plays the mode itself (ADR 0017).
   init(
     hub: AudioTapHub = .shared,
+    channelMode: ChannelModeSwitch? = nil,
     attachMix: (@MainActor (AVPlayerItem, TapContext) -> Bool)? = nil,
   ) {
     self.hub = hub
+    self.channelMode = channelMode
     if let attachMix {
       self.attachMix = attachMix
     } else {
@@ -211,7 +219,11 @@ final class AVPlayerAudioTap: AudioTapDriver {
     guard attachedItem !== item else { return }
     detachCurrentTap(clearMix: false)
 
-    let context = TapContext(hub: hub) { [weak self] preparedContext in
+    // The engine gives an item an audio mix only to carry Channel Mode, and gives none to an item
+    // whose audio it cannot tap that way (HLS). So the tap plays the mode for exactly the items that
+    // had it, and an HLS item stays stereo whether or not a consumer is subscribed (ADR 0017).
+    let itemMix = item.audioMix
+    let context = TapContext(hub: hub, channelMode: itemMix == nil ? nil : channelMode) { [weak self] preparedContext in
       Self.runOnMainActor {
         self?.handleContextRenderStateChanged(preparedContext)
       }
@@ -220,6 +232,7 @@ final class AVPlayerAudioTap: AudioTapDriver {
     guard attachMix(item, context) else { return }
 
     attachedItem = item
+    replacedMix = itemMix
     activeContext = context
     let prepared = context.canControlOutputGain
     tapControlsOutputGain = prepared
@@ -234,10 +247,11 @@ final class AVPlayerAudioTap: AudioTapDriver {
     }
     if let attachedItem {
       if clearMix {
-        attachedItem.audioMix = nil
+        attachedItem.audioMix = replacedMix
       }
       self.attachedItem = nil
     }
+    replacedMix = nil
     observedPlayer?.volume = desiredVolume
   }
 
@@ -371,6 +385,7 @@ final class AVPlayerAudioTap: AudioTapDriver {
 @available(macOS 15.0, iOS 18.0, visionOS 2.0, *)
 final class TapContext: @unchecked Sendable {
   private let hub: AudioTapHub
+  private let channelMode: ChannelModeSwitch?
   private let onRenderStateChanged: (@Sendable (TapContext) -> Void)?
   // Synchronizes off-render-thread control calls (prepare/unprepare/deactivate/session transitions); never acquired on render thread.
   private let controlLock = NSLock()
@@ -378,6 +393,11 @@ final class TapContext: @unchecked Sendable {
   private let outputGainBits = Atomic<UInt32>(Float(1).bitPattern)
   // Unretained pointer bits to `ring`, written/cleared only outside processAudio() concurrency window.
   private let renderRingRaw = Atomic<UInt>(0)
+  /// Whether the prepared format is one `ChannelModeTap.apply` can process: Float32, one buffer
+  /// per channel, at least two channels.
+  private let channelModeFormat = Atomic<Bool>(false)
+  /// Render thread only: the mode last read, played while the main actor holds the switch's lock.
+  private var lastChannelMode = ChannelMode.stereo
 
   private var sessionID: UInt64?
   private var preparedFormat: AVAudioFormat?
@@ -395,8 +415,14 @@ final class TapContext: @unchecked Sendable {
     Float(bitPattern: outputGainBits.load(ordering: .relaxed))
   }
 
-  init(hub: AudioTapHub = .shared, onRenderStateChanged: (@Sendable (TapContext) -> Void)? = nil) {
+  /// - Parameter channelMode: The Channel Mode to play after capture; nil plays the audio as tapped.
+  init(
+    hub: AudioTapHub = .shared,
+    channelMode: ChannelModeSwitch? = nil,
+    onRenderStateChanged: (@Sendable (TapContext) -> Void)? = nil,
+  ) {
     self.hub = hub
+    self.channelMode = channelMode
     self.onRenderStateChanged = onRenderStateChanged
   }
 
@@ -409,6 +435,10 @@ final class TapContext: @unchecked Sendable {
   }
 
   func prepare(format: AVAudioFormat, maxFrames: AVAudioFrameCount) {
+    channelModeFormat.store(
+      format.commonFormat == .pcmFormatFloat32 && !format.isInterleaved && format.channelCount >= 2,
+      ordering: .releasing,
+    )
     controlLock.withLock {
       renderRingRaw.store(0, ordering: .releasing)
       ring?.invalidate()
@@ -442,6 +472,7 @@ final class TapContext: @unchecked Sendable {
   }
 
   func unprepare() {
+    channelModeFormat.store(false, ordering: .releasing)
     controlLock.withLock {
       renderRingRaw.store(0, ordering: .releasing)
       ring?.invalidate()
@@ -499,17 +530,34 @@ final class TapContext: @unchecked Sendable {
     }
   }
 
-  /// Real-time audio path: captures full-scale PCM into the lock-free ring BEFORE applying speaker attenuation.
+  /// Real-time audio path: captures full-scale PCM into the lock-free ring BEFORE applying Channel
+  /// Mode and speaker attenuation, so consumers get the decoded audio whatever the speaker plays.
   func processAudio(
     bufferList: UnsafeMutablePointer<AudioBufferList>,
     frameCount: AVAudioFrameCount,
     presentationTime: CMTime,
   ) {
     let raw = renderRingRaw.load(ordering: .acquiring)
-    guard raw != 0, let ptr = UnsafeMutableRawPointer(bitPattern: raw) else { return }
-    let targetRing = Unmanaged<AudioTapRingBuffer>.fromOpaque(ptr).takeUnretainedValue()
-    targetRing.write(bufferList: bufferList, frameCount: frameCount, presentationTime: presentationTime)
-    Self.applyOutputGain(outputGain, to: bufferList, frameCount: frameCount)
+    let targetRing = UnsafeMutableRawPointer(bitPattern: raw).map {
+      Unmanaged<AudioTapRingBuffer>.fromOpaque($0).takeUnretainedValue()
+    }
+    targetRing?.write(bufferList: bufferList, frameCount: frameCount, presentationTime: presentationTime)
+    // Channel Mode applies even without a ring: this tap replaced the item's Channel Mode tap.
+    applyChannelMode(to: bufferList, frameCount: frameCount)
+    // Output gain only with a ring: without one, player.volume carries the volume.
+    if targetRing != nil {
+      Self.applyOutputGain(outputGain, to: bufferList, frameCount: frameCount)
+    }
+  }
+
+  private func applyChannelMode(to bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: AVAudioFrameCount) {
+    guard let channelMode, channelModeFormat.load(ordering: .acquiring) else { return }
+    if let mode = channelMode.readIfAvailable() { lastChannelMode = mode }
+    ChannelModeTap.apply(
+      lastChannelMode,
+      to: UnsafeMutableAudioBufferListPointer(bufferList),
+      frames: Int(frameCount),
+    )
   }
 
   static func applyOutputGain(

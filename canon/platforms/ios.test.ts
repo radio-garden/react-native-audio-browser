@@ -23,6 +23,27 @@ ios('AVPlayerAudioTapTests › avPlayerAudioTapAttachesThroughSeamOnlyWhileSubsc
 ios('AVPlayerAudioTapTests › processAudioCapturesFullScalePCMIntoRingBeforeApplyingOutputGain', () => {})
 
 /**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-tapped-pcm-precedes-channel-mode
+ */
+ios('AVPlayerAudioTapTests › processAudioCapturesThePCMBeforeChannelModeAndPlaysTheModeAfter', () => {})
+
+/**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-tapped-pcm-precedes-channel-mode
+ */
+ios('AVPlayerAudioTapTests › tapContextPlaysChannelModeWithoutARingAndOnlyOnFloatNonInterleavedAudio', () => {})
+
+/**
+ * ios/Tests/AVPlayerAudioTapTests.swift
+ *
+ * @canon spec-tapped-pcm-precedes-channel-mode
+ */
+ios('AVPlayerAudioTapTests › theTapTakesOverAnItemsChannelModeMixAndPutsItBackOnDetach', () => {})
+
+/**
  * ios/Tests/AudioTapHubTests.swift
  *
  * @canon spec-a-tap-attaches-only-while-a-consumer-is-subscribed

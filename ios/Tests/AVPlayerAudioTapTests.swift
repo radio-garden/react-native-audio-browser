@@ -179,6 +179,138 @@ struct AVPlayerAudioTapTests {
     ))
   }
 
+  /// @canon spec-tapped-pcm-precedes-channel-mode
+  @Test @MainActor func processAudioCapturesThePCMBeforeChannelModeAndPlaysTheModeAfter() async throws {
+    guard #available(macOS 15.0, iOS 18.0, *) else { return }
+    let hub = AudioTapHub(isSupported: true)
+    _ = hub.registerEngine { _ in }
+    let consumer = RecordingConsumer()
+    let sub = hub.subscribe(consumer)
+    defer { sub.cancel() }
+
+    let modeSwitch = ChannelModeSwitch()
+    modeSwitch.mode = .left
+    let context = TapContext(hub: hub, channelMode: modeSwitch)
+    let format = standardFloatFormat()
+    context.prepare(format: format, maxFrames: 256)
+    try await consumer.waitForEventCount(1)
+
+    let left = makePCMBuffer(format: format, frames: 32, leftValue: 0.8, rightValue: -0.4)
+    context.processAudio(bufferList: left.mutableAudioBufferList, frameCount: 32, presentationTime: CMTime(value: 1, timescale: 48_000))
+    #expect(left.floatChannelData?[0][0] == 0.8)
+    #expect(left.floatChannelData?[1][0] == 0.8)
+
+    modeSwitch.mode = .right
+    let right = makePCMBuffer(format: format, frames: 32, leftValue: 0.8, rightValue: -0.4)
+    context.processAudio(bufferList: right.mutableAudioBufferList, frameCount: 32, presentationTime: CMTime(value: 2, timescale: 48_000))
+    #expect(right.floatChannelData?[0][0] == -0.4)
+    #expect(right.floatChannelData?[1][0] == -0.4)
+
+    try await consumer.waitForEventCount(3)
+    #expect(consumer.events[1] == .buffer(frameLength: 32, ptsValue: 1, ptsTimescale: 48_000, firstSampleL: 0.8, firstSampleR: -0.4))
+    #expect(consumer.events[2] == .buffer(frameLength: 32, ptsValue: 2, ptsTimescale: 48_000, firstSampleL: 0.8, firstSampleR: -0.4))
+  }
+
+  /// @canon spec-tapped-pcm-precedes-channel-mode
+  @Test @MainActor func tapContextPlaysChannelModeWithoutARingAndOnlyOnFloatNonInterleavedAudio() throws {
+    guard #available(macOS 15.0, iOS 18.0, *) else { return }
+    let hub = AudioTapHub(isSupported: true)
+    let modeSwitch = ChannelModeSwitch()
+    modeSwitch.mode = .right
+
+    // No consumer, so prepare leaves no ring: the item's Channel Mode still plays.
+    let context = TapContext(hub: hub, channelMode: modeSwitch)
+    let format = standardFloatFormat()
+    context.prepare(format: format, maxFrames: 256)
+    #expect(context.currentRing() == nil)
+    let pcm = makePCMBuffer(format: format, frames: 8, leftValue: 0.5, rightValue: -0.5)
+    context.processAudio(bufferList: pcm.mutableAudioBufferList, frameCount: 8, presentationTime: .zero)
+    #expect(pcm.floatChannelData?[0][0] == -0.5)
+
+    // A context made without the switch plays the audio as tapped.
+    let plain = TapContext(hub: hub)
+    plain.prepare(format: format, maxFrames: 256)
+    let untouched = makePCMBuffer(format: format, frames: 8, leftValue: 0.5, rightValue: -0.5)
+    plain.processAudio(bufferList: untouched.mutableAudioBufferList, frameCount: 8, presentationTime: .zero)
+    #expect(untouched.floatChannelData?[0][0] == 0.5)
+    #expect(untouched.floatChannelData?[1][0] == -0.5)
+
+    // After unprepare the format is unknown, so the mode no longer applies.
+    context.unprepare()
+    let afterUnprepare = makePCMBuffer(format: format, frames: 8, leftValue: 0.5, rightValue: -0.5)
+    context.processAudio(bufferList: afterUnprepare.mutableAudioBufferList, frameCount: 8, presentationTime: .zero)
+    #expect(afterUnprepare.floatChannelData?[0][0] == 0.5)
+  }
+
+  /// @canon spec-tapped-pcm-precedes-channel-mode
+  @Test @MainActor func theTapTakesOverAnItemsChannelModeMixAndPutsItBackOnDetach() async throws {
+    guard #available(macOS 15.0, iOS 18.0, *) else { return }
+    let hub = AudioTapHub(isSupported: true)
+    let modeSwitch = ChannelModeSwitch()
+    modeSwitch.mode = .left
+
+    var attached: [(item: AVPlayerItem, context: TapContext)] = []
+    let attachLog = EventLog<Int>()
+    let player = AVPlayer()
+    // AVPlayerItem copies the mix it is given, so each mix is told apart by its input's track ID.
+    func mix(trackID: CMPersistentTrackID) -> AVAudioMix {
+      let parameters = AVMutableAudioMixInputParameters()
+      parameters.trackID = trackID
+      let mix = AVMutableAudioMix()
+      mix.inputParameters = [parameters]
+      return mix
+    }
+    func trackID(of item: AVPlayerItem) -> CMPersistentTrackID? {
+      item.audioMix?.inputParameters.first?.trackID
+    }
+    let tapMix = mix(trackID: 2)
+    let tap = AVPlayerAudioTap(hub: hub, channelMode: modeSwitch) { item, context in
+      item.audioMix = tapMix
+      attached.append((item, context))
+      context.prepare(format: standardFloatFormat(), maxFrames: 256)
+      attachLog.append(attached.count)
+      return true
+    }
+    tap.observe(player) { _ in false }
+
+    // A progressive item carries the engine's Channel Mode mix; an HLS item carries none.
+    let channelModeMix = mix(trackID: 1)
+    let progressive = AVPlayerItem(asset: AVMutableComposition())
+    progressive.audioMix = channelModeMix
+    player.replaceCurrentItem(with: progressive)
+
+    let consumer = RecordingConsumer()
+    let sub = hub.subscribe(consumer)
+    try await attachLog.waitForCount(1)
+    #expect(trackID(of: progressive) == 2)
+    let format = standardFloatFormat()
+    let pcm = makePCMBuffer(format: format, frames: 8, leftValue: 0.5, rightValue: -0.5)
+    attached[0].context.processAudio(bufferList: pcm.mutableAudioBufferList, frameCount: 8, presentationTime: .zero)
+    #expect(pcm.floatChannelData?[1][0] == 0.5)
+
+    sub.cancel()
+    for _ in 0 ..< 1000 where trackID(of: progressive) != 1 {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(trackID(of: progressive) == 1)
+
+    let hls = AVPlayerItem(asset: AVMutableComposition())
+    player.replaceCurrentItem(with: hls)
+    let consumer2 = RecordingConsumer()
+    let sub2 = hub.subscribe(consumer2)
+    try await attachLog.waitForCount(2)
+    let hlsPCM = makePCMBuffer(format: format, frames: 8, leftValue: 0.5, rightValue: -0.5)
+    attached[1].context.processAudio(bufferList: hlsPCM.mutableAudioBufferList, frameCount: 8, presentationTime: .zero)
+    #expect(hlsPCM.floatChannelData?[1][0] == -0.5)
+
+    sub2.cancel()
+    for _ in 0 ..< 1000 where hls.audioMix != nil {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    #expect(hls.audioMix == nil)
+    tap.destroy()
+  }
+
   @Test @MainActor func reprepareFailureAndUnprepareRestorePlayerVolumeToDesiredVolume() async throws {
     guard #available(macOS 15.0, iOS 18.0, *) else { return }
     let hub = AudioTapHub(isSupported: true)

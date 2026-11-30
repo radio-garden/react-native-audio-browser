@@ -27,8 +27,9 @@ final class AVPlayerEngine: PlayerEngine {
   private var itemObserver: ItemObserver?
   private var desiredVolume: Float = 1
   private var rate: Float = 1
-  /// Shared by every item's tap, so a change reaches the playing item without a new audio mix.
-  private let channelModeSwitch = ChannelModeSwitch()
+  /// Shared by every item's tap and by the audio tap, so a change reaches the playing item without
+  /// a new audio mix.
+  private let channelModeSwitch: ChannelModeSwitch
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
   private let bufferDuration: Double
@@ -47,8 +48,10 @@ final class AVPlayerEngine: PlayerEngine {
   ) {
     self.callbacks = callbacks
     self.bufferDuration = bufferDuration
+    let channelModeSwitch = ChannelModeSwitch()
+    self.channelModeSwitch = channelModeSwitch
     if #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) {
-      audioTap = AVPlayerAudioTap()
+      audioTap = AVPlayerAudioTap(channelMode: channelModeSwitch)
     } else {
       audioTap = nil
     }

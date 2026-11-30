@@ -2,7 +2,8 @@ import AVFoundation
 import MediaToolbox
 import os
 
-/// The Channel Mode the engine's taps play. The engine writes it on the main actor; each tap reads
+/// The Channel Mode the engine's taps play: each item's `ChannelModeTap`, and the audio tap's
+/// `TapContext` while it replaces that tap. The engine writes it on the main actor; each tap reads
 /// it on the audio thread, so a change reaches the current item at its next render (ADR 0017).
 final class ChannelModeSwitch: @unchecked Sendable {
   private let lock = OSAllocatedUnfairLock(initialState: ChannelMode.stereo)
@@ -13,7 +14,7 @@ final class ChannelModeSwitch: @unchecked Sendable {
   }
 
   /// For the audio thread: never blocks. Nil while the main actor holds the lock.
-  fileprivate func readIfAvailable() -> ChannelMode? {
+  func readIfAvailable() -> ChannelMode? {
     lock.withLockIfAvailable { $0 }
   }
 }
