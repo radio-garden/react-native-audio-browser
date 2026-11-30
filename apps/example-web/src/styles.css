@@ -355,6 +355,10 @@ body {
 .ctrl:hover {
   color: var(--text);
 }
+.ctrl.channel {
+  font-size: 12px;
+  font-weight: 600;
+}
 .ctrl-svg {
   width: 22px;
   height: 22px;

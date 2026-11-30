@@ -1,21 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 import AudioBrowser, {
+  getChannelMode,
   navigate,
+  setChannelMode,
   seekTo,
   setPlayWhenReady,
   setQueue,
   skipToNext,
   skipToPrevious,
   useActiveTrack,
+  useChannelMode,
   useContent,
   usePath,
   usePlayingState,
   usePolledProgress,
   useTabs,
+  type ChannelMode,
   type Section,
   type Track
 } from 'react-native-audio-browser'
 import { archiveRoutes, fetchItem, searchArchive } from './archive'
+
+const CHANNEL_MODES: ChannelMode[] = ['stereo', 'left', 'right']
+const CHANNEL_MODE_LABELS: Record<ChannelMode, string> = {
+  stereo: 'LR',
+  left: 'L',
+  right: 'R'
+}
+const cycleChannelMode = () =>
+  setChannelMode(
+    CHANNEL_MODES[(CHANNEL_MODES.indexOf(getChannelMode()) + 1) % 3]
+  )
 
 const QUEUE_ITEM_KEY = 'demo.queue.item'
 const QUEUE_TRACK_KEY = 'demo.queue.track'
@@ -29,7 +44,9 @@ let started: Promise<void> | undefined
 function setup() {
   if (!started) {
     started = (async () => {
-      await AudioBrowser.setupPlayer({})
+      // archive.org sends CORS headers, so the demo can route playback through
+      // Web Audio and offer Channel Mode.
+      await AudioBrowser.setupPlayer({ web: { audioProcessing: true } })
       // Selecting a track should start it immediately.
       setPlayWhenReady(true)
       AudioBrowser.configureBrowser({
@@ -123,6 +140,7 @@ export default function App() {
   const tabs = useTabs()
   const active = useActiveTrack()
   const playing = usePlayingState()
+  const channelMode = useChannelMode()
   const progress = usePolledProgress(250)
   const [hoverFrac, setHoverFrac] = useState<number | null>(null)
 
@@ -366,6 +384,14 @@ export default function App() {
                 onClick={() => skipToNext()}
               >
                 <SkipIcon dir="next" />
+              </button>
+              <button
+                className="ctrl channel"
+                aria-label={`Channel Mode: ${channelMode}`}
+                title="Channel Mode: stereo, left only, right only"
+                onClick={cycleChannelMode}
+              >
+                {CHANNEL_MODE_LABELS[channelMode]}
               </button>
             </div>
           </div>
