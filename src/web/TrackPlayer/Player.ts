@@ -1,5 +1,6 @@
 import type shaka from 'shaka-player/dist/shaka-player.compiled'
 import type {
+  ChannelMode,
   Progress,
   NativeSetupPlayerOptions,
   Playback,
@@ -9,6 +10,7 @@ import type {
 import type { Track } from '../../types'
 import type { PlaybackEvent } from './PlaybackStateMachine'
 import { playbackErrorKind } from '../playbackErrorKind'
+import { ChannelRouter } from './ChannelRouter'
 import { LoadAttempt } from './LoadAttempt'
 import { nextPlaybackState } from './PlaybackStateMachine'
 import { derivePlayingState } from './PlayingStateFactory'
@@ -91,6 +93,18 @@ export class Player {
    * manifest, its segments and any key requests all carry them.
    */
   protected mediaHeaders?: Record<string, string>
+  /**
+   * The Channel Mode. Owned here, beside the element, and kept through track
+   * and queue changes, stop and reset. Applied to the audio only through
+   * `channelRouter`; without it, stored and reported only.
+   */
+  protected _channelMode: ChannelMode = 'stereo'
+  /**
+   * The Web Audio graph that applies the Channel Mode. Exists only when setup
+   * opted in with `web.audioProcessing`, because it needs CORS from every
+   * source.
+   */
+  private channelRouter?: ChannelRouter
 
   // current getter/setter
   public get current(): Track | undefined {
@@ -132,12 +146,12 @@ export class Player {
     return this.player
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async setupPlayer(_options: NativeSetupPlayerOptions = {}): Promise<void> {
+  async setupPlayer(options: NativeSetupPlayerOptions = {}): Promise<void> {
     // shaka only runs in a browser
     if (typeof window === 'undefined') return
-    // Re-setup reconfigures: web has no construction-bound engine options, so
-    // there's nothing to rebuild — the caller re-applies options/state on top.
+    // Re-setup reconfigures: the caller re-applies options/state on top. The
+    // one construction-bound option, `web.audioProcessing`, keeps its first
+    // value: the element's audio graph cannot be taken down again.
     if (this.hasInitialized === true) return
 
     const shaka = (await import('shaka-player/dist/shaka-player.compiled'))
@@ -161,8 +175,15 @@ export class Player {
     // build dom element and attach shaka-player
     const element = document.createElement('audio')
     element.setAttribute('id', 'react-native-audio-browser')
+    const audioProcessing = options.web?.audioProcessing === true
+    // Before any load: the element fetches progressive sources itself, and a
+    // graph only hears a cross-origin source the element fetched with CORS.
+    if (audioProcessing) element.crossOrigin = 'anonymous'
     document.body.appendChild(element)
     this.element = element
+    if (audioProcessing) {
+      this.channelRouter = new ChannelRouter(element, this._channelMode)
+    }
 
     const player = new shaka.Player()
     await player.attach(element)
@@ -509,6 +530,9 @@ export class Player {
 
   public play(): void {
     const element = this.requireElement()
+    // First, while still inside the user's gesture: the browser lets a
+    // suspended context start only with user activation.
+    this.channelRouter?.resume()
     this.playWhenReady = true
 
     // Matches Android's play(): set the intent, then prepare — which does
@@ -656,6 +680,15 @@ export class Player {
   public getVolume(): number {
     const element = this.requireElement()
     return element.volume
+  }
+
+  public setChannelMode(mode: ChannelMode): void {
+    this._channelMode = mode
+    this.channelRouter?.setMode(mode)
+  }
+
+  public getChannelMode(): ChannelMode {
+    return this._channelMode
   }
 
   public getProgress(): Progress {
