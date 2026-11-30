@@ -10,6 +10,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes, and how CarPlay's Now Playing button row updates.
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
+- [`canon/channel-mode.md`](canon/channel-mode.md): what Channel Mode plays, how long the Player keeps it, and where it does not apply.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 
@@ -35,6 +36,8 @@ The rest of the library has no units yet. The words the units use are the ones [
 A difference between platforms is a defect, or a fact of a platform that forces it. Either way, the canon names it. [ADR 0003](docs/adr/0003-players-converge-on-contracts-not-structure.md) states the same choice for the code: the platforms converge on contracts, not on structure.
 
 **Named gap — native audio tapping:** [`canon/audio-tap.md`](canon/audio-tap.md) is implemented on iOS only (`Platforms: ios`); Android (`TeeAudioProcessor` via ExoPlayer) is not implemented yet.
+
+**Named gap — Channel Mode on HLS on iOS:** [`canon/channel-mode.md`](canon/channel-mode.md) plays an HLS source in stereo on iOS in every mode, because AVPlayer gives an app no way to process HLS audio ([ADR 0017](docs/adr/0017-channel-mode-rides-a-tap-on-the-ios-player.md)).
 
 ## @axiom the-apps-callbacks-cannot-stall-the-library
 
