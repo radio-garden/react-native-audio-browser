@@ -16,17 +16,7 @@ final class CarPlayNowPlayingManager {
   private var subscriptions: [Subscription] = []
   private var nowPlayingObserver: NowPlayingObserver?
   private weak var upNextTemplate: CPListTemplate?
-  /// A rebuild is skipped while this is unchanged: every `updateNowPlayingButtons` re-renders
-  /// all buttons. Shuffle and repeat carry `isSelected` because CarPlay draws a re-render from
-  /// the serialized state first: a button built unselected while its mode is on flashes off.
-  private struct BuiltButtonRow: Equatable {
-    let types: [CarPlayNowPlayingButton]
-    let favorited: Bool?
-    let shuffleSelected: Bool?
-    let repeatSelected: Bool?
-  }
-
-  private var builtRow: BuiltButtonRow?
+  private var buttonRow = NowPlayingButtonRow<CPNowPlayingButton>()
 
   /// An open list is rebuilt only when this changes: a rebuild reloads every row's artwork.
   private struct BuiltUpNext: Equatable {
@@ -82,11 +72,9 @@ final class CarPlayNowPlayingManager {
       browserManager.favoritesChanged.subscribeOnMain { [weak self] in self?.refreshButtons() },
       audioBrowser.favoriteChangedEmitter.subscribeOnMain { [weak self] _ in self?.refreshButtons() },
       audioBrowser.repeatModeChangedEmitter.subscribeOnMain { [weak self] _ in
-        self?.refreshButtons()
         self?.refreshUpNext()
       },
       audioBrowser.shuffleChangedEmitter.subscribeOnMain { [weak self] _ in
-        self?.refreshButtons()
         self?.refreshUpNext()
       },
       audioBrowser.queueChangedEmitter.subscribeOnMain { [weak self] _ in self?.refreshUpNext() },
@@ -104,6 +92,7 @@ final class CarPlayNowPlayingManager {
     if let nowPlayingObserver { CPNowPlayingTemplate.shared.remove(nowPlayingObserver) }
     nowPlayingObserver = nil
     subscriptions = []
+    buttonRow.reset()
     pendingAlbumArtistTrack = nil
     // A resolve in flight must not set the shared template for the next session.
     albumPathResolution.cancel()
@@ -126,62 +115,39 @@ final class CarPlayNowPlayingManager {
 
   private func refreshButtons() {
     // A gate hides the custom buttons; the transport controls stay, as a gate never blocks playback.
-    let buttons = NowPlayingButtonRules.buttons(
-      audioBrowser.browseGate.isActive ? [] : audioBrowser.playerOptions.carPlayNowPlayingButtons,
-    )
-    let row = BuiltButtonRow(
-      types: buttons,
-      favorited: buttons.contains(.favorite) ? audioBrowser.isActiveTrackFavorited() : nil,
-      shuffleSelected: buttons.contains(.shuffle) ? player?.shuffleEnabled ?? false : nil,
-      repeatSelected: buttons.contains(.repeat) ? audioBrowser.stagedPlayerState.repeatMode() != .off : nil,
-    )
-    guard row != builtRow else { return }
-    builtRow = row
-    logger.info("Setting up Now Playing buttons: \(buttons.map(\.stringValue))")
-
-    guard !buttons.isEmpty else {
-      CPNowPlayingTemplate.shared.updateNowPlayingButtons([])
+    let configured = audioBrowser.browseGate.isActive ? [] : audioBrowser.playerOptions.carPlayNowPlayingButtons
+    guard let updated = buttonRow.sync(
+      types: configured,
+      favorited: audioBrowser.isActiveTrackFavorited(),
+      makeButton: makeNowPlayingButton,
+    ) else {
       return
     }
+    CPNowPlayingTemplate.shared.updateNowPlayingButtons(updated)
+    logger.info("Updated Now Playing with \(updated.count) custom button(s)")
+  }
 
-    var nowPlayingButtons: [CPNowPlayingButton] = []
-
-    for buttonType in buttons {
-      switch buttonType {
-      case .shuffle:
-        let shuffleButton = CPNowPlayingShuffleButton { [weak self] _ in
-          self?.handleShuffleButtonTapped()
-        }
-        // Pre-stamped: see BuiltButtonRow.
-        shuffleButton.isSelected = row.shuffleSelected ?? false
-        nowPlayingButtons.append(shuffleButton)
-
-      case .repeat:
-        let repeatButton = CPNowPlayingRepeatButton { [weak self] _ in
-          self?.handleRepeatButtonTapped()
-        }
-        // Pre-stamped: see BuiltButtonRow.
-        repeatButton.isSelected = row.repeatSelected ?? false
-        nowPlayingButtons.append(repeatButton)
-
-      case .favorite:
-        let favoriteButton = CPNowPlayingImageButton(
-          image: favoriteButtonImage(isFavorited: row.favorited ?? false),
-        ) { [weak self] _ in
-          self?.handleFavoriteButtonTapped()
-        }
-        nowPlayingButtons.append(favoriteButton)
-
-      case .playbackRate:
-        let rateButton = CPNowPlayingPlaybackRateButton { [weak self] _ in
-          self?.handlePlaybackRateButtonTapped()
-        }
-        nowPlayingButtons.append(rateButton)
+  private func makeNowPlayingButton(_ buttonType: CarPlayNowPlayingButton, favorited: Bool) -> CPNowPlayingButton {
+    switch buttonType {
+    case .shuffle:
+      CPNowPlayingShuffleButton { [weak self] _ in
+        self?.handleShuffleButtonTapped()
+      }
+    case .repeat:
+      CPNowPlayingRepeatButton { [weak self] _ in
+        self?.handleRepeatButtonTapped()
+      }
+    case .favorite:
+      CPNowPlayingImageButton(
+        image: favoriteButtonImage(isFavorited: favorited),
+      ) { [weak self] _ in
+        self?.handleFavoriteButtonTapped()
+      }
+    case .playbackRate:
+      CPNowPlayingPlaybackRateButton { [weak self] _ in
+        self?.handlePlaybackRateButtonTapped()
       }
     }
-
-    CPNowPlayingTemplate.shared.updateNowPlayingButtons(nowPlayingButtons)
-    logger.info("Updated Now Playing with \(nowPlayingButtons.count) custom button(s)")
   }
 
   // MARK: - Show Now Playing
@@ -303,11 +269,15 @@ final class CarPlayNowPlayingManager {
   private func refreshUpNext() {
     let indices = player?.upNextIndices ?? []
     let options = audioBrowser.playerOptions
-    CPNowPlayingTemplate.shared.isUpNextButtonEnabled = NowPlayingButtonRules.upNextEnabled(
+    let template = CPNowPlayingTemplate.shared
+    let upNextEnabled = NowPlayingButtonRules.upNextEnabled(
       option: options.carPlayUpNextButton,
       skipToQueueItem: options.capabilities.skipToQueueItem,
       upNextCount: indices.count,
     )
+    if template.isUpNextButtonEnabled != upNextEnabled {
+      template.isUpNextButtonEnabled = upNextEnabled
+    }
     guard let upNextTemplate else { return }
     let built = BuiltUpNext(queueVersion: player?.queueVersion ?? 0, indices: indices)
     guard built != builtUpNext else { return }

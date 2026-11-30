@@ -58,3 +58,42 @@ enum NowPlayingButtonRules {
     return rates.first { $0 > current } ?? rates[0]
   }
 }
+
+/// Tracks CarPlay's Now Playing custom button row, replacing only `.favorite` in place.
+/// System buttons read `MPRemoteCommandCenter` / `MPNowPlayingInfoCenter` directly; rebuilding
+/// them on mode toggles flashes the button.
+struct NowPlayingButtonRow<Button> {
+  private var builtTypes: [CarPlayNowPlayingButton]?
+  private var builtFavorited = false
+  private(set) var buttons: [Button] = []
+
+  /// Returns the updated row when the button set or favorite state changed, or `nil` otherwise.
+  mutating func sync(
+    types configured: [CarPlayNowPlayingButton],
+    favorited: Bool,
+    makeButton: (CarPlayNowPlayingButton, Bool) -> Button,
+  ) -> [Button]? {
+    let types = NowPlayingButtonRules.buttons(configured)
+
+    if types != builtTypes {
+      builtTypes = types
+      builtFavorited = favorited
+      buttons = types.map { makeButton($0, favorited) }
+      return buttons
+    }
+
+    if let favoriteIndex = types.firstIndex(of: .favorite), favorited != builtFavorited {
+      builtFavorited = favorited
+      buttons[favoriteIndex] = makeButton(.favorite, favorited)
+      return buttons
+    }
+
+    return nil
+  }
+
+  mutating func reset() {
+    builtTypes = nil
+    builtFavorited = false
+    buttons = []
+  }
+}

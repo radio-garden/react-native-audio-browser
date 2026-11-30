@@ -2142,3 +2142,21 @@ struct NowPlayingPreviewTests {
     #expect(eh.nowPlayingRenderCount == 0)
   }
 }
+
+@Suite("Player - remote mode updates")
+struct RemoteModeUpdateTests {
+  /// @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+  @Test @MainActor
+  func shuffleAndRepeatChangesPushToRemoteCommandCenter() {
+    let (c, eh, _, _) = makeCoordinator()
+
+    c.shuffleEnabled = true
+    c.shuffleEnabled = false
+    c.repeatMode = .track
+    c.repeatMode = .queue
+    c.repeatMode = .off
+
+    #expect(eh.updateRemoteShuffleModeCalls == [true, false])
+    #expect(eh.updateRemoteRepeatModeCalls == [.track, .queue, .off])
+  }
+}
