@@ -106,7 +106,6 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       )
 
     player.coilBitmapLoader = coilBitmapLoader
-    player.imageLoader = imageLoader
     player.onPlaybackResumptionFailed = { releasePlaceholder() }
 
     // ArtworkContentProvider reads the holder to serve browse artwork to Android Auto and AAOS over
