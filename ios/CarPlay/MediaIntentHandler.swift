@@ -33,6 +33,23 @@ final class MediaIntentHandler: NSObject, INPlayMediaIntentHandling {
     }
   }
 
+  // Siri fails a play request whose handler has no resolution method, before `handle` runs:
+  // "Batch slot resolution result has no JSON nor Protobuf". It is an optional @objc
+  // requirement, so it is pinned to the selector SiriKit calls, as the favorite handlers' are.
+  // `handle` matches from `mediaSearch`, so the spoken item passes through unchanged; a resume
+  // request has no name and resolves to an empty item.
+  @objc(resolveMediaItemsForPlayMedia:withCompletion:)
+  func resolveMediaItems(
+    for intent: INPlayMediaIntent,
+    with completion: @escaping ([INPlayMediaMediaItemResolutionResult]) -> Void,
+  ) {
+    let search = intent.mediaSearch
+    let name = search?.mediaName ?? ""
+    Self.logger.info("Play media intent — resolving media items, hasName=\(!name.isEmpty)")
+    let item = INMediaItem(identifier: name, title: name, type: search?.mediaType ?? .unknown, artwork: nil)
+    completion([.success(with: item)])
+  }
+
   /// The `SearchMode` name of a container vertical; a name `SearchMode(fromString:)` does not
   /// know silently drops the mode. Nil for unclassified types and for album, artist and genre,
   /// which are filters, not verticals.
