@@ -10,6 +10,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes, and how CarPlay's Now Playing button row updates.
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
+- [`canon/loop-range.md`](canon/loop-range.md): how a Loop Range repeats a passage of the Active Track, and what ends it.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 

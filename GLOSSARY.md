@@ -241,6 +241,12 @@ The Track at the Queue's current index. The Track that is (or would be) playing.
 
 _Avoid_: Current Track, Playing Track.
 
+### Loop Range
+
+A start and an end position within the **Active Track**. While one is set, playback that reaches the end from inside the range goes back to the start instead of going on. A seek outside the range is honoured and keeps the range. A change of Active Track clears it, and so does switching to a **Remote Output**.
+
+_Avoid_: A-B loop, Range, Section loop, Repeat range.
+
 ### Now Playing
 
 The display metadata surfaced on lockscreen / notification / CarPlay / Android Auto. Mirrors the **Active Track**'s metadata by default. The live-stream use case: the station stays as the Active Track while Now Playing reflects the current song.
