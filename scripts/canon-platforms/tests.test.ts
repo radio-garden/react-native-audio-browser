@@ -115,6 +115,26 @@ describe('kotlinTests', () => {
     ])
   })
 
+  it('credits no case whose platforms leave the platform out', () => {
+    const source = `class LoopCaseTest {
+  /** @canon-cases spec/cases.json */
+  @Test
+  fun runsTheCases() {}
+}`
+    const table = () => [
+      { name: 'everywhere', canon: 'spec-one' },
+      { name: 'ios only', canon: 'spec-two', platforms: ['ios'] },
+      {
+        name: 'android too',
+        canon: 'spec-three',
+        platforms: ['android', 'ios']
+      }
+    ]
+    expect(
+      kotlinTests(source, 'C.kt', table).tests.map((t) => t.cites)
+    ).toEqual([['spec-one'], ['spec-three']])
+  })
+
   it('refuses a tag on an ignored test', () => {
     const source = `class T {
   /** @canon spec-a */
@@ -253,6 +273,24 @@ it.each(CASES)('$name four', () => {})`
         title: '$name four',
         at: 'a.test.ts',
         cites: ['spec-d', 'spec-e'],
+        fails: false
+      }
+    ])
+  })
+
+  it('credits each case of a table its own leaf, on web only', () => {
+    const source = `/** @canon-cases spec/cases.json */
+it.each(CASES)('$name', () => {})`
+    const table = () => [
+      { name: 'one', canon: ['spec-one', 'spec-two'] },
+      { name: 'native', canon: 'spec-three', platforms: ['android', 'ios'] },
+      { name: 'untagged' }
+    ]
+    expect(webTests(source, 'a.test.ts', table).tests).toEqual([
+      {
+        title: '$name › one',
+        at: 'a.test.ts (spec/cases.json)',
+        cites: ['spec-one', 'spec-two'],
         fails: false
       }
     ])

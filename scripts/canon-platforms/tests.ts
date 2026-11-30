@@ -21,6 +21,8 @@ export interface TestFile {
 export interface TableCase {
   name: string
   canon?: string | string[]
+  /** The runners the case is limited to; every runner when absent. */
+  platforms?: string[]
 }
 
 type Language = 'kotlin' | 'swift' | 'ts'
@@ -51,6 +53,7 @@ const testPattern = (name: string, doc: string, declaration: string) =>
 
 interface Grammar {
   language: Language
+  platform: Platform
   test: RegExp
   /** A type declaration: its attributes, then its name. */
   type: RegExp
@@ -60,6 +63,7 @@ interface Grammar {
 
 const KOTLIN: Grammar = {
   language: 'kotlin',
+  platform: 'android',
   test: testPattern(
     '[\\w.]+',
     String.raw`\/\*\*(?<doc>(?:(?!\*\/)[\s\S])*)\*\/`,
@@ -75,6 +79,7 @@ const KOTLIN: Grammar = {
 
 const SWIFT: Grammar = {
   language: 'swift',
+  platform: 'ios',
   test: testPattern(
     '\\w+',
     String.raw`(?<doc>(?:^[ \t]*\/\/\/.*\n)+)`,
@@ -126,11 +131,43 @@ export function swiftTests(
 }
 
 /**
- * The tests of one vitest file whose JSDoc carries `@canon`: an `it` or `test`
- * call, `.fails` an expected failure, and `.skip`, `.skipIf`, `.runIf`,
- * `.todo` or `xit`, or a place in a `describe` marked so, skipped.
+ * One test for each case of `table` that names its specs in `canon` and runs
+ * on `platform`. A case whose `platforms` leaves the platform out proves
+ * nothing there.
  */
-export function webTests(source: string, file: string): TestFile {
+function tableTests(
+  cases: TableCase[],
+  table: string,
+  title: string,
+  file: string,
+  platform: Platform
+): Test[] {
+  return cases.flatMap((c) =>
+    c.canon === undefined ||
+    (c.platforms !== undefined && !c.platforms.includes(platform))
+      ? []
+      : [
+          {
+            title: `${title} › ${c.name}`,
+            at: `${file} (${table})`,
+            cites: [c.canon].flat(),
+            fails: false
+          }
+        ]
+  )
+}
+
+/**
+ * The tests of one vitest file whose JSDoc carries `@canon` or
+ * `@canon-cases`: an `it` or `test` call, `.fails` an expected failure, and
+ * `.skip`, `.skipIf`, `.runIf`, `.todo` or `xit`, or a place in a `describe`
+ * marked so, skipped.
+ */
+export function webTests(
+  source: string,
+  file: string,
+  readTable: (path: string) => TableCase[] = () => []
+): TestFile {
   const matches = [...source.matchAll(WEB_TEST)]
   const off = [...source.matchAll(WEB_SKIPPED_SUITE)].flatMap((m) => {
     const body = bodyAfter(source, m.index + m[0].length, 'ts')
@@ -140,7 +177,8 @@ export function webTests(source: string, file: string): TestFile {
   const skipped: string[] = []
   for (const m of matches) {
     const cites = citesIn(m[1]!)
-    if (cites.length === 0) continue
+    const table = TABLE.exec(m[1]!)?.[1]
+    if (cites.length === 0 && !table) continue
     const modifiers = m[3]!.split('.')
     const title = m[5]!
     if (
@@ -149,8 +187,17 @@ export function webTests(source: string, file: string): TestFile {
       off.some((b) => b.start < m.index && m.index < b.end)
     )
       skipped.push(title)
-    else
-      tests.push({ title, at: file, cites, fails: modifiers.includes('fails') })
+    else {
+      if (cites.length)
+        tests.push({
+          title,
+          at: file,
+          cites,
+          fails: modifiers.includes('fails')
+        })
+      if (table)
+        tests.push(...tableTests(readTable(table), table, title, file, 'web'))
+    }
   }
   const claimed = matches.reduce((n, m) => n + tagsIn(m[1]!), 0)
   return { tests, skipped, stray: tagsIn(source) - claimed }
@@ -198,15 +245,10 @@ function nativeTests(
     const fails = grammar.fails.test(body?.code ?? '')
     if (citesIn(doc).length)
       tests.push({ title, at: file, cites: citesIn(doc), fails })
-    for (const c of table ? readTable(table) : []) {
-      if (c.canon === undefined) continue
-      tests.push({
-        title: `${title} › ${c.name}`,
-        at: `${file} (${table})`,
-        cites: [c.canon].flat(),
-        fails: false
-      })
-    }
+    if (table)
+      tests.push(
+        ...tableTests(readTable(table), table, title, file, grammar.platform)
+      )
   }
   const claimed = matches.reduce((n, m) => n + tagsIn(m.groups!.doc!), 0)
   return { tests, skipped, stray: tagsIn(source) - claimed }

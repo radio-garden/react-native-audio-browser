@@ -64,7 +64,7 @@ function main(root: string, check: boolean): number {
     ]),
     web: list(['src'], /\.(test|spec)\.tsx?$/).map((f) => [
       f,
-      webTests(read(f), f)
+      webTests(read(f), f, readTable)
     ])
   }
   const all = Object.values(files).flat()
