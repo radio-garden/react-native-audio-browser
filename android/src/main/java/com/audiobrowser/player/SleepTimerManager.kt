@@ -64,13 +64,15 @@ internal class SleepTimerManager(
     return wasRunning
   }
 
-  /** Call when a track plays to its end; pauses only if an end-of-track sleep is armed. */
-  fun onTrackEnd() {
+  /** Pauses and returns true only when an end-of-track sleep was armed. */
+  fun onTrackEnd(): Boolean {
     if (timer.sleepWhenPlayedToEnd) {
       Timber.d("Sleep timer triggered on track end, pausing playback")
       timer.clear()
       pause()
       onChanged(none())
+      return true
     }
+    return false
   }
 }

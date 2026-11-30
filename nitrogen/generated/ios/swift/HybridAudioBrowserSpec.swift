@@ -34,6 +34,7 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   var onPlaybackQueueChanged: (_ queue: [Track]) -> Void { get set }
   var onPlaybackRepeatModeChanged: (_ data: RepeatModeChangedEvent) -> Void { get set }
   var onPlaybackShuffleModeChanged: (_ enabled: Bool) -> Void { get set }
+  var onLoopRangeChanged: (_ event: LoopRangeChangedEvent) -> Void { get set }
   var onSleepTimerChanged: (_ data: SleepTimer?) -> Void { get set }
   var onPlaybackChanged: (_ data: Playback) -> Void { get set }
   var onRemoteJumpBackward: (_ event: RemoteJumpBackwardEvent) -> Void { get set }
@@ -111,6 +112,9 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   func setShuffleEnabled(enabled: Bool) throws -> Void
   func getPlaybackError() throws -> PlaybackError?
   func retry() throws -> Void
+  func setLoopRange(range: LoopRange) throws -> Void
+  func getLoopRange() throws -> LoopRange?
+  func clearLoopRange() throws -> Bool
   func getSleepTimer() throws -> SleepTimer
   func setSleepTimer(seconds: Double, fadeDuration: Double?) throws -> Void
   func setSleepTimerToEndOfTrack() throws -> Void

@@ -340,6 +340,20 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
       onPlaybackShuffleModeChanged = value
     }
   
+  abstract var onLoopRangeChanged: (event: LoopRangeChangedEvent) -> Unit
+  
+  private var onLoopRangeChanged_cxx: Func_void_LoopRangeChangedEvent
+    @Keep
+    @DoNotStrip
+    get() {
+      return Func_void_LoopRangeChangedEvent_java(onLoopRangeChanged)
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onLoopRangeChanged = value
+    }
+  
   abstract var onSleepTimerChanged: (data: SleepTimer?) -> Unit
   
   private var onSleepTimerChanged_cxx: Func_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack__
@@ -970,6 +984,18 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   @DoNotStrip
   @Keep
   abstract fun retry(): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun setLoopRange(range: LoopRange): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun getLoopRange(): LoopRange?
+  
+  @DoNotStrip
+  @Keep
+  abstract fun clearLoopRange(): Boolean
   
   @DoNotStrip
   @Keep

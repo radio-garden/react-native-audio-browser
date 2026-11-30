@@ -4,6 +4,7 @@ import com.audiobrowser.model.PlayerUpdateOptions
 import com.margelo.nitro.audiobrowser.ChapterMetadata
 import com.margelo.nitro.audiobrowser.EqualizerSettings
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
+import com.margelo.nitro.audiobrowser.LoopRangeChangedEvent
 import com.margelo.nitro.audiobrowser.NowPlayingMetadata
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackActiveTrackChangedEvent
@@ -76,6 +77,8 @@ interface Callbacks {
   fun onOnlineChanged(online: Boolean)
 
   fun onEqualizerChanged(settings: EqualizerSettings)
+
+  fun onLoopRangeChanged(event: LoopRangeChangedEvent)
 
   fun onSleepTimerChanged(timer: SleepTimer?)
 }

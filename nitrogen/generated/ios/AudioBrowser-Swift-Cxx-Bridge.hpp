@@ -92,6 +92,10 @@ namespace margelo::nitro::audiobrowser { struct ImageQueryParams; }
 namespace margelo::nitro::audiobrowser { enum class ImageShape; }
 // Forward declaration of `ImageSource` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ImageSource; }
+// Forward declaration of `LoopRangeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRangeChangedEvent; }
+// Forward declaration of `LoopRange` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRange; }
 // Forward declaration of `MediaReference` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class MediaReference; }
 // Forward declaration of `MediaRequestConfig` to properly resolve imports.
@@ -262,6 +266,8 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "ImageQueryParams.hpp"
 #include "ImageShape.hpp"
 #include "ImageSource.hpp"
+#include "LoopRange.hpp"
+#include "LoopRangeChangedEvent.hpp"
 #include "MediaReference.hpp"
 #include "MediaRequestConfig.hpp"
 #include "MediaTransformParams.hpp"
@@ -3123,6 +3129,43 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return Func_void_RepeatModeChangedEvent_Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::optional<LoopRange>
+  /**
+   * Specialized version of `std::optional<LoopRange>`.
+   */
+  using std__optional_LoopRange_ = std::optional<LoopRange>;
+  inline std::optional<LoopRange> create_std__optional_LoopRange_(const LoopRange& value) noexcept {
+    return std::optional<LoopRange>(value);
+  }
+  inline bool has_value_std__optional_LoopRange_(const std::optional<LoopRange>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline LoopRange get_std__optional_LoopRange_(const std::optional<LoopRange>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const LoopRangeChangedEvent& /* event */)>
+  /**
+   * Specialized version of `std::function<void(const LoopRangeChangedEvent&)>`.
+   */
+  using Func_void_LoopRangeChangedEvent = std::function<void(const LoopRangeChangedEvent& /* event */)>;
+  /**
+   * Wrapper class for a `std::function<void(const LoopRangeChangedEvent& / * event * /)>`, this can be used from Swift.
+   */
+  class Func_void_LoopRangeChangedEvent_Wrapper final {
+  public:
+    explicit Func_void_LoopRangeChangedEvent_Wrapper(std::function<void(const LoopRangeChangedEvent& /* event */)>&& func): _function(std::make_unique<std::function<void(const LoopRangeChangedEvent& /* event */)>>(std::move(func))) {}
+    inline void call(LoopRangeChangedEvent event) const noexcept {
+      _function->operator()(event);
+    }
+  private:
+    std::unique_ptr<std::function<void(const LoopRangeChangedEvent& /* event */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_LoopRangeChangedEvent create_Func_void_LoopRangeChangedEvent(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_LoopRangeChangedEvent_Wrapper wrap_Func_void_LoopRangeChangedEvent(Func_void_LoopRangeChangedEvent value) noexcept {
+    return Func_void_LoopRangeChangedEvent_Wrapper(std::move(value));
+  }
+  
   // pragma MARK: std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>
   /**
    * Wrapper struct for `std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>`.
@@ -3820,6 +3863,15 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
   }
   inline Result_std__optional_PlaybackError__ create_Result_std__optional_PlaybackError__(const std::exception_ptr& error) noexcept {
     return Result<std::optional<PlaybackError>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::optional<LoopRange>>
+  using Result_std__optional_LoopRange__ = Result<std::optional<LoopRange>>;
+  inline Result_std__optional_LoopRange__ create_Result_std__optional_LoopRange__(const std::optional<LoopRange>& value) noexcept {
+    return Result<std::optional<LoopRange>>::withValue(value);
+  }
+  inline Result_std__optional_LoopRange__ create_Result_std__optional_LoopRange__(const std::exception_ptr& error) noexcept {
+    return Result<std::optional<LoopRange>>::withError(error);
   }
   
   // pragma MARK: Result<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>

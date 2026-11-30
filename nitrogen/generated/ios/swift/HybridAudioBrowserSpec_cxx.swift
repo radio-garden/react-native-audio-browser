@@ -636,6 +636,25 @@ open class HybridAudioBrowserSpec_cxx {
     }
   }
   
+  public final var onLoopRangeChanged: bridge.Func_void_LoopRangeChangedEvent {
+    @inline(__always)
+    get {
+      return { () -> bridge.Func_void_LoopRangeChangedEvent in
+        let __closureWrapper = Func_void_LoopRangeChangedEvent(self.__implementation.onLoopRangeChanged)
+        return bridge.create_Func_void_LoopRangeChangedEvent(__closureWrapper.toUnsafe())
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onLoopRangeChanged = { () -> (LoopRangeChangedEvent) -> Void in
+        let __wrappedFunction = bridge.wrap_Func_void_LoopRangeChangedEvent(newValue)
+        return { (__event: LoopRangeChangedEvent) -> Void in
+          __wrappedFunction.call(__event)
+        }
+      }()
+    }
+  }
+  
   public final var onSleepTimerChanged: bridge.Func_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack__ {
     @inline(__always)
     get {
@@ -1948,6 +1967,47 @@ open class HybridAudioBrowserSpec_cxx {
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()
       return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func setLoopRange(range: LoopRange) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.setLoopRange(range: range)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func getLoopRange() -> bridge.Result_std__optional_LoopRange__ {
+    do {
+      let __result = try self.__implementation.getLoopRange()
+      let __resultCpp = { () -> bridge.std__optional_LoopRange_ in
+        if let __unwrappedValue = __result {
+          return bridge.create_std__optional_LoopRange_(__unwrappedValue)
+        } else {
+          return .init()
+        }
+      }()
+      return bridge.create_Result_std__optional_LoopRange__(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_std__optional_LoopRange__(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func clearLoopRange() -> bridge.Result_bool_ {
+    do {
+      let __result = try self.__implementation.clearLoopRange()
+      let __resultCpp = __result
+      return bridge.create_Result_bool_(__resultCpp)
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_bool_(__exceptionPtr)
     }
   }
   

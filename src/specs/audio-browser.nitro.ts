@@ -19,6 +19,7 @@ import type {
   GateDecision,
   GateEvent
 } from '../features/gate'
+import type { LoopRange, LoopRangeChangedEvent } from '../features/loopRange'
 import type {
   ChapterMetadata,
   NowPlayingMetadata,
@@ -193,6 +194,7 @@ export interface AudioBrowser extends HybridObject<{
   onPlaybackQueueChanged: (queue: Track[]) => void
   onPlaybackRepeatModeChanged: (data: RepeatModeChangedEvent) => void
   onPlaybackShuffleModeChanged: (enabled: boolean) => void
+  onLoopRangeChanged: (event: LoopRangeChangedEvent) => void
   onSleepTimerChanged: (data: SleepTimerChangedEvent) => void
   onPlaybackChanged: (data: Playback) => void
   onRemoteJumpBackward: (event: RemoteJumpBackwardEvent) => void
@@ -261,6 +263,9 @@ export interface AudioBrowser extends HybridObject<{
   setShuffleEnabled(enabled: boolean): void
   getPlaybackError(): PlaybackError | undefined
   retry(): void
+  setLoopRange(range: LoopRange): void
+  getLoopRange(): LoopRange | undefined
+  clearLoopRange(): boolean
   getSleepTimer(): SleepTimer
   /**
    * Stops playback after `seconds`. When `fadeDuration` is given, the volume

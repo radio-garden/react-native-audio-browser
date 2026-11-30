@@ -366,6 +366,261 @@ android('ControllerPickHandBackTest › a move by the app after a car\'s pick co
 android('ControllerPickHandBackTest › a new queue from the app after a car\'s play from another list completes stands', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-playback-that-reaches-the-loop-range-end-goes-back-to-its-start
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › playback loops without progress events and keeps looping', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-setting-or-clearing-a-loop-range-never-seeks
+ * @canon spec-each-change-of-the-loop-range-is-reported-once
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › setting and replacing a range never seeks and the new range loops', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-setting-or-clearing-a-loop-range-never-seeks
+ * @canon spec-each-change-of-the-loop-range-is-reported-once
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › clearing stops the loop and reports whether a range existed', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › invalid positions throw without replacing an existing Loop Range', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › setting a Loop Range without an Active Track throws', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › setting a Loop Range on a live Active Track throws', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › an end of 40 seconds loops at the 30 second track end without clamping the range', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › an end of 30 seconds loops at the 30 second track end without clamping the range', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › an unknown duration resolves and an unclamped end loops at the track end', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a range starting beyond the duration never enters and does not loop at track end', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › moving to the next Active Track clears the Loop Range once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › moving to the previous Active Track clears the Loop Range once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › skipping to another index clears the Loop Range once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › replacing the queue clears the Loop Range even with the same track', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › an empty replacement queue clears the Loop Range once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › loading another Active Track clears the Loop Range once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a natural advance after seeking beyond the Loop Range clears it once', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-restore-starts-without-a-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › Restore starts without a Loop Range and emits one clear', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-the-same-active-track-keeps-its-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › skipping to the same Active Track keeps its Loop Range', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-the-same-active-track-keeps-its-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a metadata restamp keeps the Loop Range and does not emit a clear', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › seeking beyond the range is honoured and returning inside resumes looping', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › seeking exactly to the range end plays on without looping', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › seeking before the range permits the lead-in and loops at the end', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-playback-that-reaches-the-loop-range-end-goes-back-to-its-start
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a seek within the range loops at the end', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › relative seeks outside and back inside keep the range', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a remote-control seek outside is honoured and a seek back inside loops', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-remote-output-clears-and-rejects-a-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a Loop Range cannot be set on a Remote Output', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-remote-output-clears-and-rejects-a-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › switching to Cast clears a Loop Range and a handback allows looping again', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-remote-output-clears-and-rejects-a-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › switching to Sonos clears a Loop Range and rejects another until handback', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-remote-output-clears-and-rejects-a-loop-range
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › cancelling a pending Remote Output handover preserves local looping', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-of-track-sleep-timer-pauses-at-the-loop-range-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › the end-of-track sleep timer pauses at an interior Loop Range end', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a Loop Range to the track end wins over repeat mode off', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a Loop Range to the track end wins over repeat mode track', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a Loop Range to the track end wins over repeat mode queue', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-of-track-sleep-timer-pauses-at-the-loop-range-end
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › end-of-track sleep pauses at a Loop Range track end before queue repeat', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/LoopRangeCaseTest.kt (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-time-based-sleep-timer-keeps-its-deadline-while-the-range-loops
+ */
+android('LoopRangeCaseTest › the real Player satisfies the shared Loop Range contract › a time-based sleep timer stays armed while the Loop Range turns', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/MediaUrlReloadTest.kt
  *
  * @canon spec-a-recovery-asks-for-a-fresh-url

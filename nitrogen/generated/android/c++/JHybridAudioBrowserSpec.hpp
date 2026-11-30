@@ -98,6 +98,8 @@ namespace margelo::nitro::audiobrowser {
     void setOnPlaybackRepeatModeChanged(const std::function<void(const RepeatModeChangedEvent& /* data */)>& onPlaybackRepeatModeChanged) override;
     std::function<void(bool /* enabled */)> getOnPlaybackShuffleModeChanged() override;
     void setOnPlaybackShuffleModeChanged(const std::function<void(bool /* enabled */)>& onPlaybackShuffleModeChanged) override;
+    std::function<void(const LoopRangeChangedEvent& /* event */)> getOnLoopRangeChanged() override;
+    void setOnLoopRangeChanged(const std::function<void(const LoopRangeChangedEvent& /* event */)>& onLoopRangeChanged) override;
     std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)> getOnSleepTimerChanged() override;
     void setOnSleepTimerChanged(const std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)>& onSleepTimerChanged) override;
     std::function<void(const Playback& /* data */)> getOnPlaybackChanged() override;
@@ -209,6 +211,9 @@ namespace margelo::nitro::audiobrowser {
     void setShuffleEnabled(bool enabled) override;
     std::optional<PlaybackError> getPlaybackError() override;
     void retry() override;
+    void setLoopRange(const LoopRange& range) override;
+    std::optional<LoopRange> getLoopRange() override;
+    bool clearLoopRange() override;
     std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack> getSleepTimer() override;
     void setSleepTimer(double seconds, std::optional<double> fadeDuration) override;
     void setSleepTimerToEndOfTrack() override;

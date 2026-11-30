@@ -119,6 +119,10 @@ namespace margelo::nitro::audiobrowser { struct PlaybackQueueEndedEvent; }
 namespace margelo::nitro::audiobrowser { struct RepeatModeChangedEvent; }
 // Forward declaration of `RepeatMode` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class RepeatMode; }
+// Forward declaration of `LoopRangeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRangeChangedEvent; }
+// Forward declaration of `LoopRange` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRange; }
 // Forward declaration of `SleepTimerTime` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SleepTimerTime; }
 // Forward declaration of `SleepTimerEndOfTrack` to properly resolve imports.
@@ -378,6 +382,11 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JRepeatModeChangedEvent.hpp"
 #include "RepeatMode.hpp"
 #include "JRepeatMode.hpp"
+#include "LoopRangeChangedEvent.hpp"
+#include "JFunc_void_LoopRangeChangedEvent.hpp"
+#include "JLoopRangeChangedEvent.hpp"
+#include "LoopRange.hpp"
+#include "JLoopRange.hpp"
 #include <NitroModules/Null.hpp>
 #include "SleepTimerTime.hpp"
 #include "SleepTimerEndOfTrack.hpp"
@@ -930,6 +939,23 @@ namespace margelo::nitro::audiobrowser {
   void JHybridAudioBrowserSpec::setOnPlaybackShuffleModeChanged(const std::function<void(bool /* enabled */)>& onPlaybackShuffleModeChanged) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_bool::javaobject> /* onPlaybackShuffleModeChanged */)>("setOnPlaybackShuffleModeChanged_cxx");
     method(_javaPart, JFunc_void_bool_cxx::fromCpp(onPlaybackShuffleModeChanged));
+  }
+  std::function<void(const LoopRangeChangedEvent& /* event */)> JHybridAudioBrowserSpec::getOnLoopRangeChanged() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_LoopRangeChangedEvent::javaobject>()>("getOnLoopRangeChanged_cxx");
+    auto __result = method(_javaPart);
+    return [&]() -> std::function<void(const LoopRangeChangedEvent& /* event */)> {
+      if (__result->isInstanceOf(JFunc_void_LoopRangeChangedEvent_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_LoopRangeChangedEvent_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_LoopRangeChangedEvent, void(LoopRangeChangedEvent)>(std::move(__resultRef));
+      }
+    }();
+  }
+  void JHybridAudioBrowserSpec::setOnLoopRangeChanged(const std::function<void(const LoopRangeChangedEvent& /* event */)>& onLoopRangeChanged) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_LoopRangeChangedEvent::javaobject> /* onLoopRangeChanged */)>("setOnLoopRangeChanged_cxx");
+    method(_javaPart, JFunc_void_LoopRangeChangedEvent_cxx::fromCpp(onLoopRangeChanged));
   }
   std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)> JHybridAudioBrowserSpec::getOnSleepTimerChanged() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_std__optional_std__variant_nitro__NullType__SleepTimerTime__SleepTimerEndOfTrack__::javaobject>()>("getOnSleepTimerChanged_cxx");
@@ -1724,6 +1750,20 @@ namespace margelo::nitro::audiobrowser {
   void JHybridAudioBrowserSpec::retry() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("retry");
     method(_javaPart);
+  }
+  void JHybridAudioBrowserSpec::setLoopRange(const LoopRange& range) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JLoopRange> /* range */)>("setLoopRange");
+    method(_javaPart, JLoopRange::fromCpp(range));
+  }
+  std::optional<LoopRange> JHybridAudioBrowserSpec::getLoopRange() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JLoopRange>()>("getLoopRange");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
+  }
+  bool JHybridAudioBrowserSpec::clearLoopRange() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jboolean()>("clearLoopRange");
+    auto __result = method(_javaPart);
+    return static_cast<bool>(__result);
   }
   std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack> JHybridAudioBrowserSpec::getSleepTimer() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JSleepTimer>()>("getSleepTimer");

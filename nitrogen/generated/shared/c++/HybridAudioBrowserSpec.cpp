@@ -62,6 +62,8 @@ namespace margelo::nitro::audiobrowser {
       prototype.registerHybridSetter("onPlaybackRepeatModeChanged", &HybridAudioBrowserSpec::setOnPlaybackRepeatModeChanged);
       prototype.registerHybridGetter("onPlaybackShuffleModeChanged", &HybridAudioBrowserSpec::getOnPlaybackShuffleModeChanged);
       prototype.registerHybridSetter("onPlaybackShuffleModeChanged", &HybridAudioBrowserSpec::setOnPlaybackShuffleModeChanged);
+      prototype.registerHybridGetter("onLoopRangeChanged", &HybridAudioBrowserSpec::getOnLoopRangeChanged);
+      prototype.registerHybridSetter("onLoopRangeChanged", &HybridAudioBrowserSpec::setOnLoopRangeChanged);
       prototype.registerHybridGetter("onSleepTimerChanged", &HybridAudioBrowserSpec::getOnSleepTimerChanged);
       prototype.registerHybridSetter("onSleepTimerChanged", &HybridAudioBrowserSpec::setOnSleepTimerChanged);
       prototype.registerHybridGetter("onPlaybackChanged", &HybridAudioBrowserSpec::getOnPlaybackChanged);
@@ -170,6 +172,9 @@ namespace margelo::nitro::audiobrowser {
       prototype.registerHybridMethod("setShuffleEnabled", &HybridAudioBrowserSpec::setShuffleEnabled);
       prototype.registerHybridMethod("getPlaybackError", &HybridAudioBrowserSpec::getPlaybackError);
       prototype.registerHybridMethod("retry", &HybridAudioBrowserSpec::retry);
+      prototype.registerHybridMethod("setLoopRange", &HybridAudioBrowserSpec::setLoopRange);
+      prototype.registerHybridMethod("getLoopRange", &HybridAudioBrowserSpec::getLoopRange);
+      prototype.registerHybridMethod("clearLoopRange", &HybridAudioBrowserSpec::clearLoopRange);
       prototype.registerHybridMethod("getSleepTimer", &HybridAudioBrowserSpec::getSleepTimer);
       prototype.registerHybridMethod("setSleepTimer", &HybridAudioBrowserSpec::setSleepTimer);
       prototype.registerHybridMethod("setSleepTimerToEndOfTrack", &HybridAudioBrowserSpec::setSleepTimerToEndOfTrack);

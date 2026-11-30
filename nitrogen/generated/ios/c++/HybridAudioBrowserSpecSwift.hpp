@@ -124,6 +124,10 @@ namespace margelo::nitro::audiobrowser { struct PlaybackQueueEndedEvent; }
 namespace margelo::nitro::audiobrowser { struct RepeatModeChangedEvent; }
 // Forward declaration of `RepeatMode` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class RepeatMode; }
+// Forward declaration of `LoopRangeChangedEvent` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRangeChangedEvent; }
+// Forward declaration of `LoopRange` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct LoopRange; }
 // Forward declaration of `SleepTimerTime` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SleepTimerTime; }
 // Forward declaration of `SleepTimerEndOfTrack` to properly resolve imports.
@@ -284,6 +288,8 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include "PlaybackQueueEndedEvent.hpp"
 #include "RepeatModeChangedEvent.hpp"
 #include "RepeatMode.hpp"
+#include "LoopRangeChangedEvent.hpp"
+#include "LoopRange.hpp"
 #include <NitroModules/Null.hpp>
 #include "SleepTimerTime.hpp"
 #include "SleepTimerEndOfTrack.hpp"
@@ -546,6 +552,13 @@ namespace margelo::nitro::audiobrowser {
     }
     inline void setOnPlaybackShuffleModeChanged(const std::function<void(bool /* enabled */)>& onPlaybackShuffleModeChanged) noexcept override {
       _swiftPart.setOnPlaybackShuffleModeChanged(onPlaybackShuffleModeChanged);
+    }
+    inline std::function<void(const LoopRangeChangedEvent& /* event */)> getOnLoopRangeChanged() noexcept override {
+      auto __result = _swiftPart.getOnLoopRangeChanged();
+      return __result;
+    }
+    inline void setOnLoopRangeChanged(const std::function<void(const LoopRangeChangedEvent& /* event */)>& onLoopRangeChanged) noexcept override {
+      _swiftPart.setOnLoopRangeChanged(onLoopRangeChanged);
     }
     inline std::function<void(const std::optional<std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack>>& /* data */)> getOnSleepTimerChanged() noexcept override {
       auto __result = _swiftPart.getOnSleepTimerChanged();
@@ -1066,6 +1079,28 @@ namespace margelo::nitro::audiobrowser {
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }
+    }
+    inline void setLoopRange(const LoopRange& range) override {
+      auto __result = _swiftPart.setLoopRange(std::forward<decltype(range)>(range));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline std::optional<LoopRange> getLoopRange() override {
+      auto __result = _swiftPart.getLoopRange();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline bool clearLoopRange() override {
+      auto __result = _swiftPart.clearLoopRange();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
     }
     inline std::variant<nitro::NullType, SleepTimerTime, SleepTimerEndOfTrack> getSleepTimer() override {
       auto __result = _swiftPart.getSleepTimer();
