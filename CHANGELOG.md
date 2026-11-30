@@ -1,3 +1,13 @@
+## [1.0.0-next.28](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.27...v1.0.0-next.28) (2026-11-30)
+
+### Bug Fixes
+
+* **ios:** stop rebuilding CarPlay Now Playing buttons on shuffle or repeat change ([98ff317](https://github.com/radio-garden/react-native-audio-browser/commit/98ff3178df6d1c2442303b5a61887c5ccb0145f2))
+
+### Documentation
+
+* specify CarPlay Now Playing button row stability in canon ([16d823a](https://github.com/radio-garden/react-native-audio-browser/commit/16d823a0134442528418d4c6d1a5e89ffa6ae413))
+
 ## [1.0.0-next.27](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.26...v1.0.0-next.27) (2026-11-29)
 
 ### Features
