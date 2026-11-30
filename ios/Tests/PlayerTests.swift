@@ -859,7 +859,7 @@ struct HandleTrackDidPlayToEndTimeTests {
     c.repeatMode = .track
     eh.startPlaybackCallCount = 0
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(eh.seekCalls == [0])
     #expect(eh.startPlaybackCallCount == 1)
@@ -875,7 +875,7 @@ struct HandleTrackDidPlayToEndTimeTests {
     c.repeatMode = .track
     c.setPlayWhenReady(false)
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(cb.queueEndedEvents.isEmpty)
     #expect(eh.seekCalls.isEmpty)
@@ -888,7 +888,7 @@ struct HandleTrackDidPlayToEndTimeTests {
     try loadTrack(c)
     c.repeatMode = .off
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(c.state == .ended)
     #expect(cb.queueEndedEvents.count >= 1)
@@ -904,7 +904,7 @@ struct HandleTrackDidPlayToEndTimeTests {
     try c.setQueue(tracks)
     cb.activeTrackChanges.removeAll()
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(c.queue.currentIndex == 1)
     #expect(cb.activeTrackChanges.count == 1)
@@ -924,7 +924,7 @@ struct NaturalEndPlayIntentTests {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(c.state == .ended)
     #expect(c.playWhenReady == false)
@@ -936,7 +936,7 @@ struct NaturalEndPlayIntentTests {
     try startPlaying(c, eh)
     eh.scheduleReleaseCount = 0
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(eh.scheduleReleaseCount == 1)
   }
@@ -946,7 +946,7 @@ struct NaturalEndPlayIntentTests {
   func playAfterNaturalEnd_reloadsFromStart() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
     eh.resumePosition = 300
     let resolvesBefore = eh.resolveAndLoadCalls.count
 
@@ -962,7 +962,7 @@ struct NaturalEndPlayIntentTests {
   func strayPauseAfterNaturalEnd_staysEnded() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
     #expect(c.state == .ended)
 
     eh.emit(.timeControlStatus(.paused, waitingForNoItem: false))
@@ -974,7 +974,7 @@ struct NaturalEndPlayIntentTests {
   func interruptionAfterNaturalEnd_doesNotArmResume() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
     let resolvesBefore = eh.resolveAndLoadCalls.count
 
     c.handleInterruptionBegan()
@@ -2079,7 +2079,7 @@ struct MediaStackEffectTests {
     try startPlaying(c, eh)
     cb.publishOrder.removeAll()
 
-    eh.emit(.playedToEnd)
+    eh.emitPlayedToEnd()
 
     #expect(c.state == .ended)
     #expect(!cb.publishOrder.contains("clearTimedMetadata"))

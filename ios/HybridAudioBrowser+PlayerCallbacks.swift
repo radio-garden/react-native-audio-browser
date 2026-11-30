@@ -63,6 +63,10 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
     onPlaybackError(event)
   }
 
+  public func playerDidChangeLoopRange(_ event: LoopRangeChangedEvent) {
+    onLoopRangeChanged(event)
+  }
+
   public func playerDidChangeSleepTimer(_ state: SleepTimer?) {
     onSleepTimerChanged(state)
   }

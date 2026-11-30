@@ -13,8 +13,9 @@ final class ItemObserver: NSObject {
   enum Event {
     case likelyToKeepUp(Bool)
     case readyToPlay
+    case durationChanged
     case failed(Error?)
-    case playedToEnd
+    case playedToEnd(Double)
     case failedToPlayToEnd(Error?)
     /// The buffer emptied mid-playback.
     case stalled
@@ -33,6 +34,9 @@ final class ItemObserver: NSObject {
     self.onEvent = onEvent
     super.init()
     observations = [
+      item.observe(\.duration, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.emit(.durationChanged) }
+      },
       item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] item, _ in
         let isLikely = item.isPlaybackLikelyToKeepUp
         Task { @MainActor in self?.emit(.likelyToKeepUp(isLikely)) }
@@ -50,7 +54,9 @@ final class ItemObserver: NSObject {
       },
     ]
     notificationTokens = [
-      observe(.AVPlayerItemDidPlayToEndTime) { _ in .playedToEnd },
+      observe(.AVPlayerItemDidPlayToEndTime) { notification in
+        .playedToEnd((notification.object as? AVPlayerItem)?.currentTime().seconds ?? .nan)
+      },
       observe(.AVPlayerItemFailedToPlayToEndTime) {
         .failedToPlayToEnd($0.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
       },

@@ -41,6 +41,10 @@ final class MockPlayerEngine: PlayerEngine {
     onEvent?(event)
   }
 
+  func emitPlayedToEnd(at position: Double? = nil) {
+    emit(.playedToEnd(position ?? currentTime))
+  }
+
   var hasItem = false
   var hasLoadedAsset = false
   var currentTime: Double = 0
@@ -117,6 +121,18 @@ final class MockPlayerEngine: PlayerEngine {
   var setTimePitchCallCount = 0
   var rates: [(rate: Float, playing: Bool)] = []
   var seekCalls: [Double] = []
+  var onSeek: ((Double) -> Void)?
+  var playbackBoundary: (seconds: Double, identifier: Int)?
+
+  func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
+    playbackBoundary = seconds.map { ($0, identifier) }
+  }
+
+  func reachPlaybackBoundary() {
+    guard let boundary = playbackBoundary else { return }
+    emit(.playbackBoundaryReached(boundary.identifier))
+  }
+
   /// What a seek completes with; nil leaves it in flight until `completeSeeks`.
   var seekResult: Bool? = true
 
@@ -133,6 +149,7 @@ final class MockPlayerEngine: PlayerEngine {
 
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void) {
     seekCalls.append(seconds)
+    onSeek?(seconds)
     if let seekResult { completion(seekResult) } else { seeksInFlight.append(completion) }
   }
 
@@ -341,6 +358,11 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata) {
     publishOrder.append("timedMetadata")
     timedMetadata.append(metadata)
+  }
+
+  var loopRangeChanges: [LoopRangeChangedEvent] = []
+  func playerDidChangeLoopRange(_ event: LoopRangeChangedEvent) {
+    loopRangeChanges.append(event)
   }
 
   var sleepTimerChanges: [SleepTimerState?] = []

@@ -8,6 +8,8 @@ import Foundation
 enum EngineEvent {
   /// The loaded item is now the player's current item, and observed.
   case itemPrepared(likelyToKeepUp: Bool)
+  /// The current item resolved or revised its duration.
+  case durationChanged
   /// Loading the resolved asset failed; the retry loop classifies the error.
   case loadFailed(Error)
   /// The asset loaded but cannot play.
@@ -21,7 +23,10 @@ enum EngineEvent {
   case timeControlStatus(PlayerTimeControlStatus, waitingForNoItem: Bool)
   /// Playback crossed its first millisecond.
   case audioDidStart
-  case playedToEnd
+  /// Position captured when the end notification was observed, before actor delivery.
+  case playedToEnd(Double)
+  /// Playback crossed an armed position; the identifier belongs to the Player.
+  case playbackBoundaryReached(Int)
   /// The buffer emptied mid-playback.
   case stalled
   /// A timed-metadata group (a live stream's song line), decoded with the track's ICY charset.
@@ -95,6 +100,8 @@ func clampedVolume(_ level: Double) -> Float? {
   func setRate(_ rate: Float, playing: Bool)
   /// Seeks exactly, with no tolerance; `completion` gets false when the seek was interrupted.
   func seek(to seconds: Double, completion: @escaping @MainActor (Bool) -> Void)
+  /// Replaces the current position boundary, or disarms it when nil.
+  func setPlaybackBoundary(at seconds: Double?, identifier: Int)
   func applyTimePitchAlgorithm()
 
   // MARK: Now playing and remote commands

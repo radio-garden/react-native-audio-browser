@@ -89,6 +89,7 @@ struct ItemObserverTests {
     switch event {
     case .likelyToKeepUp: "likelyToKeepUp"
     case .readyToPlay: "readyToPlay"
+    case .durationChanged: "durationChanged"
     case .failed: "failed"
     case .playedToEnd: "playedToEnd"
     case .failedToPlayToEnd: "failedToPlayToEnd"

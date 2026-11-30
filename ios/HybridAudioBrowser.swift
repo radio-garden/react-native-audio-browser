@@ -187,6 +187,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   public var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
   public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
   public var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
+  public var onLoopRangeChanged: (LoopRangeChangedEvent) -> Void = { _ in }
   public var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
   public var onPlaybackChanged: (Playback) -> Void = { _ in }
 

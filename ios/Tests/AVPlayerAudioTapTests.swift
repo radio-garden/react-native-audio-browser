@@ -29,7 +29,7 @@ struct AVPlayerAudioTapTests {
     try player.setQueue([Track(id: "solo", src: "https://example.com/solo.mp3")])
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     engine.audioTapTransitions.removeAll()
-    engine.emit(.playedToEnd)
+    engine.emitPlayedToEnd()
     #expect(engine.audioTapTransitions == [.endSession])
 
     // Loading after .ended or .stopped stays inactive until prepared (no spurious resumeSession on outgoing item).

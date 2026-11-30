@@ -100,6 +100,233 @@ ios('GenerationMemoTests › invalidateComputesAgain', () => {})
 ios('GenerationMemoTests › aFailureIsNotKept', () => {})
 
 /**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-playback-that-reaches-the-loop-range-end-goes-back-to-its-start
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › playback loops without progress events and keeps looping', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-setting-or-clearing-a-loop-range-never-seeks
+ * @canon spec-each-change-of-the-loop-range-is-reported-once
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › setting and replacing a range never seeks and the new range loops', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-setting-or-clearing-a-loop-range-never-seeks
+ * @canon spec-each-change-of-the-loop-range-is-reported-once
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › clearing stops the loop and reports whether a range existed', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › invalid positions throw without replacing an existing Loop Range', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › setting a Loop Range without an Active Track throws', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-invalid-loop-range-throws-and-keeps-the-range-before-it
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › setting a Loop Range on a live Active Track throws', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › an end of 40 seconds loops at the 30 second track end without clamping the range', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › an end of 30 seconds loops at the 30 second track end without clamping the range', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › an unknown duration resolves and an unclamped end loops at the track end', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-at-or-past-the-track-end-loops-at-the-track-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a range starting beyond the duration never enters and does not loop at track end', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › moving to the next Active Track clears the Loop Range once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › moving to the previous Active Track clears the Loop Range once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › skipping to another index clears the Loop Range once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › replacing the queue clears the Loop Range even with the same track', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › an empty replacement queue clears the Loop Range once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › loading another Active Track clears the Loop Range once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-change-of-active-track-clears-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a natural advance after seeking beyond the Loop Range clears it once', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-restore-starts-without-a-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › Restore starts without a Loop Range and emits one clear', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-the-same-active-track-keeps-its-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › skipping to the same Active Track keeps its Loop Range', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-the-same-active-track-keeps-its-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a metadata restamp keeps the Loop Range and does not emit a clear', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › seeking beyond the range is honoured and returning inside resumes looping', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › seeking exactly to the range end plays on without looping', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › seeking before the range permits the lead-in and loops at the end', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-playback-that-reaches-the-loop-range-end-goes-back-to-its-start
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a seek within the range loops at the end', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › relative seeks outside and back inside keep the range', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-seek-is-honoured-and-keeps-the-loop-range
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a remote-control seek outside is honoured and a seek back inside loops', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-of-track-sleep-timer-pauses-at-the-loop-range-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › the end-of-track sleep timer pauses at an interior Loop Range end', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a Loop Range to the track end wins over repeat mode off', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a Loop Range to the track end wins over repeat mode track', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-loop-range-wins-over-repeat-mode-and-queue-advance
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a Loop Range to the track end wins over repeat mode queue', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-an-end-of-track-sleep-timer-pauses-at-the-loop-range-end
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › end-of-track sleep pauses at a Loop Range track end before queue repeat', () => {})
+
+/**
+ * ios/Tests/LoopRangeCaseTests.swift (spec/loop-range-cases.json)
+ *
+ * @canon spec-a-time-based-sleep-timer-keeps-its-deadline-while-the-range-loops
+ */
+ios('LoopRangeCaseTests › sharedPlayerCases › a time-based sleep timer stays armed while the Loop Range turns', () => {})
+
+/**
  * ios/Tests/NowPlayingButtonRulesTests.swift
  *
  * @canon spec-a-pick-moves-to-the-item

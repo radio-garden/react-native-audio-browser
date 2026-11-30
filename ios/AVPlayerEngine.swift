@@ -26,6 +26,8 @@ final class AVPlayerEngine: PlayerEngine {
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
   private var desiredVolume: Float = 1
+  private var playbackBoundaryObserver: Any?
+  private var playbackBoundaryIdentifier = 0
   private var rate: Float = 1
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
@@ -198,6 +200,7 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   func stopObservingItem() {
+    setPlaybackBoundary(at: nil, identifier: playbackBoundaryIdentifier + 1)
     itemObserver?.invalidate()
     itemObserver = nil
   }
@@ -205,6 +208,7 @@ final class AVPlayerEngine: PlayerEngine {
   var playerFailed: Bool { avPlayer.status == .failed }
 
   func recreate() {
+    setPlaybackBoundary(at: nil, identifier: playbackBoundaryIdentifier + 1)
     playerObserver?.invalidate()
     nowPlayingInfoController.unlinkPlayer()
     avPlayer = AVPlayer()
@@ -250,6 +254,23 @@ final class AVPlayerEngine: PlayerEngine {
       to: CMTime(seconds: seconds, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero,
     ) { finished in
       Task { @MainActor in completion(finished) }
+    }
+  }
+
+  func setPlaybackBoundary(at seconds: Double?, identifier: Int) {
+    if let playbackBoundaryObserver {
+      avPlayer.removeTimeObserver(playbackBoundaryObserver)
+      self.playbackBoundaryObserver = nil
+    }
+    playbackBoundaryIdentifier = identifier
+    guard let seconds else { return }
+    playbackBoundaryObserver = avPlayer.addBoundaryTimeObserver(
+      forTimes: [NSValue(time: CMTime(seconds: seconds, preferredTimescale: 1000))], queue: .main,
+    ) { [weak self] in
+      Task { @MainActor in
+        guard let self, self.playbackBoundaryIdentifier == identifier else { return }
+        self.onEvent?(.playbackBoundaryReached(identifier))
+      }
     }
   }
 
@@ -335,9 +356,10 @@ final class AVPlayerEngine: PlayerEngine {
     case .readyToPlay:
       // Ends the short start buffer `MediaLoader.resolveAndLoad` may have given the item.
       avPlayer.currentItem?.preferredForwardBufferDuration = bufferDuration / 1000
+    case .durationChanged: onEvent?(.durationChanged)
     case let .likelyToKeepUp(isLikely): onEvent?(.likelyToKeepUp(isLikely))
     case let .failed(error), let .failedToPlayToEnd(error): reportFailure(error)
-    case .playedToEnd: onEvent?(.playedToEnd)
+    case let .playedToEnd(position): onEvent?(.playedToEnd(position))
     case .stalled: onEvent?(.stalled)
     case let .timedMetadata(groups): reportTimedMetadata(groups)
     }
