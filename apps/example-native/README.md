@@ -1,5 +1,23 @@
 This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
 
+# Loop Range
+
+Play any seekable, on-demand track, tap the mini player to open the existing
+player, then tap **Loop Range**. Choose the start and end with the sliders and
+tap **Play loop**. **Pause** keeps the range; **Stop looping** clears it and
+lets playback continue. Closing the controls does not clear the range.
+
+Existing resources are enough to try it:
+
+- **Library → Stream server → File** is a seekable 10-second test file. Run
+  `corepack yarn stream-server` from the repository root, then try a 2–4 second
+  range.
+- **Library → LibriVox Audiobooks** has longer on-demand chapters for testing
+  spoken passages and wider ranges.
+
+Live streams have no fixed passage to loop. Cast and Sonos playback require
+switching back to the device; iOS AirPlay supports Loop Range.
+
 # Style Lab
 
 The **Style Lab** tab shows what each `style` declaration looks like on CarPlay: one page per `gridTile` value (`plain`, `image`, `card`, `condensed`), a page for section headers, and two pages for inheritance from page to section to track. Each shelf is titled with the style block it renders. To see it, run the app on iOS and open CarPlay (in the simulator: I/O → External Displays → CarPlay).

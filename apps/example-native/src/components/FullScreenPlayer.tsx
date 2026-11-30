@@ -30,6 +30,7 @@ import {
   useEqualizerSettings,
   useOutput,
   useNowPlaying,
+  useLoopRange,
   usePlayingState,
   usePolledProgress,
   useRepeatMode,
@@ -38,6 +39,7 @@ import {
 } from 'react-native-audio-browser'
 import { DebugPanel } from './DebugPanel'
 import { EqualizerModal } from './EqualizerModal'
+import { LoopRangeModal, formatLoopTime } from './LoopRangeModal'
 import { SleepTimerModal } from './SleepTimerModal'
 
 type Props = {
@@ -63,6 +65,8 @@ function formatTime(seconds: number): string {
 export function FullScreenPlayer({ visible, onClose }: Props) {
   const [showEqualizer, setShowEqualizer] = useState(false)
   const [showSleepTimer, setShowSleepTimer] = useState(false)
+  const [showLoopRange, setShowLoopRange] = useState(false)
+  const loopRange = useLoopRange()
   const track = useActiveTrack()
   const nowPlaying = useNowPlaying()
   const playingState = usePlayingState()
@@ -72,6 +76,7 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
   const sleepTimerActive = useSleepTimerActive()
   const equalizerSettings = useEqualizerSettings()
   const output = useOutput()
+  const showInactiveLoopRange = !loopRange && track != null && !track.live
   const { width: screenWidth } = useWindowDimensions()
   const [rateState, setRateState] = useState(() => getRate())
 
@@ -148,10 +153,29 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
               duration={progress.duration}
               onSeek={seekTo}
             />
-            <View style={styles.progressTimes}>
+            <View
+              style={[
+                styles.progressTimes,
+                showInactiveLoopRange && styles.progressTimesWithLoopControl
+              ]}
+            >
               <Text style={styles.progressTimeText}>
                 {formatTime(progress.position)}
               </Text>
+              {showInactiveLoopRange && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit Loop Range"
+                  accessibilityHint="Choose a passage to repeat"
+                  onPress={() => setShowLoopRange(true)}
+                  style={({ pressed }) => [
+                    styles.inactiveLoopRangeButton,
+                    { opacity: pressed ? 0.5 : 1 }
+                  ]}
+                >
+                  <Text style={styles.inactiveLoopRangeText}>Loop Range</Text>
+                </Pressable>
+              )}
               <Text style={styles.progressTimeText}>
                 {progress.duration > 0
                   ? `-${formatTime(progress.duration - progress.position)}`
@@ -211,6 +235,29 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
           </View>
 
           {/* Secondary Controls */}
+          {loopRange && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit Loop Range"
+              onPress={() => setShowLoopRange(true)}
+              style={styles.loopRangeButton}
+            >
+              <Icon name="repeat" iconStyle="solid" size={20} color="#007AFF" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.loopRangeTitle}>Loop Range</Text>
+                <Text style={styles.loopRangeSubtitle}>
+                  {formatLoopTime(loopRange.start)} to{' '}
+                  {formatLoopTime(loopRange.end)}
+                </Text>
+              </View>
+              <Icon
+                name="chevron-right"
+                iconStyle="solid"
+                size={14}
+                color="#888888"
+              />
+            </Pressable>
+          )}
           <View style={styles.secondaryControls}>
             {track && (
               <Pressable
@@ -332,6 +379,12 @@ export function FullScreenPlayer({ visible, onClose }: Props) {
           visible={showSleepTimer}
           onClose={() => setShowSleepTimer(false)}
         />
+        {showLoopRange && (
+          <LoopRangeModal
+            key={track?.id ?? track?.src ?? 'no-track'}
+            onClose={() => setShowLoopRange(false)}
+          />
+        )}
 
         {__DEV__ && <DebugPanel />}
       </View>
@@ -505,8 +558,16 @@ const styles = StyleSheet.create({
   progressTimes: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: 4
   },
+  progressTimesWithLoopControl: { minHeight: 44 },
+  inactiveLoopRangeButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    justifyContent: 'center'
+  },
+  inactiveLoopRangeText: { color: '#888888', fontSize: 12, fontWeight: '500' },
   progressTimeText: {
     fontSize: 12,
     color: '#888888'
@@ -534,6 +595,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8
   },
+  loopRangeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderRadius: 10,
+    backgroundColor: '#1c1c1e'
+  },
+  loopRangeTitle: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
+  loopRangeSubtitle: { color: '#aaaaaa', fontSize: 13, marginTop: 3 },
   secondaryButton: {
     padding: 10
   },
