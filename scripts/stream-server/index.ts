@@ -16,6 +16,18 @@ import { fileURLToPath } from 'node:url'
  */
 export const AUDIO = readFileSync(new URL('./tone.mp3', import.meta.url))
 export const AUDIO_BYTES_PER_SECOND = 4000
+
+/**
+ * A 20 s stereo MP3 for checking Channel Mode: a low C on the left on each
+ * beat, a high C on the right on each off-beat. Generated, so it carries no
+ * third-party audio; to make it again:
+ *
+ *     ffmpeg -f lavfi -i "aevalsrc=exprs='0.35*exp(-7*mod(t\,0.5))*(sin(2*PI*262*t)+0.5*sin(2*PI*524*t))|0.3*exp(-7*mod(t+0.25\,0.5))*sin(2*PI*1047*t)':s=44100:d=20:c=stereo" \
+ *       -c:a libmp3lame -b:a 96k -write_xing 0 -id3v2_version 0 -map_metadata -1 channels.mp3
+ */
+export const CHANNELS_AUDIO = readFileSync(
+  new URL('./channels.mp3', import.meta.url)
+)
 export const ICY_METAINT = AUDIO_BYTES_PER_SECOND
 export const DEFAULT_PORT = 7385
 
@@ -299,6 +311,29 @@ export function startStreamServer({
     res.socket?.end()
   }
 
+  /** The channel test file, plainly: Range support and CORS (for web's audioProcessing), none of the behaviours. */
+  function serveChannels(req: IncomingMessage, res: ServerResponse) {
+    const size = CHANNELS_AUDIO.length
+    const range = parseRange(req.headers.range, size)
+    if (range === null) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end()
+      return
+    }
+    const { start, end } = range ?? { start: 0, end: size - 1 }
+    res.writeHead(range ? 206 : 200, {
+      'Content-Type': 'audio/mpeg',
+      'Accept-Ranges': 'bytes',
+      'Access-Control-Allow-Origin': '*',
+      'Content-Length': end - start + 1,
+      ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` })
+    })
+    res.end(
+      req.method === 'HEAD'
+        ? undefined
+        : CHANNELS_AUDIO.subarray(start, end + 1)
+    )
+  }
+
   function serveFile(
     req: IncomingMessage,
     res: ServerResponse,
@@ -518,6 +553,7 @@ export function startStreamServer({
       res.end(usage(`http://${req.headers.host ?? 'localhost'}`))
       return
     }
+    if (url.pathname === '/channels.mp3') return serveChannels(req, res)
     const hlsSequence = url.pathname.match(/^\/live\/(\d+)\.mp3$/)?.[1]
     if (
       url.pathname !== '/file.mp3' &&
@@ -619,6 +655,8 @@ export function usage(base: string): string {
 
   ${base}/file.mp3      the file, with Content-Length and Range support
   ${base}/live.mp3      the tone looped without end, sent in real time, no Content-Length
+  ${base}/channels.mp3  a 20 s stereo file for Channel Mode: a low tone on the left, a high
+                        one on the right; Range and CORS, but none of the behaviours below
   ${base}/live.m3u8     the tone as live HLS: ${HLS_SEGMENT_DURATION.toFixed(2)} s MP3 segments, ${HLS_FIRST_AVAILABLE} available at the
                         first request, one more each segment, ${HLS_WINDOW} in the playlist
 

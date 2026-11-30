@@ -37,12 +37,14 @@ The hard playback cases are server behaviours: a live stream that closes, one th
 corepack yarn stream-server     # port 7385; PORT=9000 for another
 ```
 
-It serves one 10 s, 32 kbit/s MP3 tone (`scripts/stream-server/tone.mp3`) in two ways:
+It serves one 10 s, 32 kbit/s mono MP3 tone (`scripts/stream-server/tone.mp3`) in two ways:
 
 | URL         | What it is                                                               |
 | ----------- | ------------------------------------------------------------------------ |
 | `/file.mp3` | the file, with `Content-Length` and `Range` support                      |
 | `/live.mp3` | the tone looped without end, sent in real time, with no `Content-Length` |
+
+`/channels.mp3` is a separate file for checking Channel Mode by ear: 20 s of stereo, a low tone on the left on each beat and a high tone on the right on each off-beat. In `'stereo'` they alternate between the ears; in `'left'` only the low tone plays and in `'right'` only the high one, in both ears. The mono tone at `/file.mp3` should sound the same in every mode. It is served with `Range` support and `Access-Control-Allow-Origin: *`, so web's `audioProcessing` can play it, but takes none of the behaviours below. It is generated (the ffmpeg command is beside `CHANNELS_AUDIO` in `scripts/stream-server/index.ts`), so it holds no third-party audio.
 
 A behaviour is a query parameter on either one. `S` is seconds of audio: on the file from its start, on the live stream from the start of the response, which begins with a 2 s burst. `N` is bytes. Both count audio only, never the ICY titles interleaved with it.
 

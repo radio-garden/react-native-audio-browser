@@ -14,6 +14,7 @@ import {
   AUDIO,
   answersHere,
   AUDIO_BYTES_PER_SECOND,
+  CHANNELS_AUDIO,
   HLS_SEGMENT_DURATION,
   hlsSegment,
   ICY_METAINT,
@@ -129,6 +130,34 @@ describe('the file', () => {
     const reply = await get('/file.mp3', { method: 'HEAD' })
     expect(reply.headers['content-length']).toBe(String(AUDIO.length))
     expect(reply.body.length).toBe(0)
+  })
+})
+
+describe('the channel test file', () => {
+  it('serves the stereo file whole, with its length and CORS', async () => {
+    const reply = await get('/channels.mp3')
+    expect(reply.status).toBe(200)
+    expect(reply.headers['content-type']).toBe('audio/mpeg')
+    expect(reply.headers['content-length']).toBe(String(CHANNELS_AUDIO.length))
+    expect(reply.headers['access-control-allow-origin']).toBe('*')
+    expect(reply.body.equals(CHANNELS_AUDIO)).toBe(true)
+  })
+
+  it('serves a range', async () => {
+    const reply = await get('/channels.mp3', {
+      headers: { Range: 'bytes=100-199' }
+    })
+    expect(reply.status).toBe(206)
+    expect(reply.headers['content-range']).toBe(
+      `bytes 100-199/${CHANNELS_AUDIO.length}`
+    )
+    expect(reply.body.equals(CHANNELS_AUDIO.subarray(100, 200))).toBe(true)
+  })
+
+  it('is stereo, unlike the tone', () => {
+    // MPEG-1 Layer III header, byte 3, bits 7-6: 3 is mono, anything else two channels.
+    expect(CHANNELS_AUDIO[3]! >> 6).not.toBe(3)
+    expect(AUDIO[3]! >> 6).toBe(3)
   })
 })
 
