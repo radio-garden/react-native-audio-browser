@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import AudioBrowser, {
+  clearLoopRange,
+  getProgress,
   navigate,
   seekTo,
+  setLoopRange,
   setPlayWhenReady,
   setQueue,
   skipToNext,
   skipToPrevious,
   useActiveTrack,
   useContent,
+  useLoopRange,
   usePath,
   usePlayingState,
   usePolledProgress,
@@ -16,6 +20,9 @@ import AudioBrowser, {
   type Track
 } from 'react-native-audio-browser'
 import { archiveRoutes, fetchItem, searchArchive } from './archive'
+
+const formatTime = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 
 const QUEUE_ITEM_KEY = 'demo.queue.item'
 const QUEUE_TRACK_KEY = 'demo.queue.track'
@@ -124,6 +131,35 @@ export default function App() {
   const active = useActiveTrack()
   const playing = usePlayingState()
   const progress = usePolledProgress(250)
+  const loopRange = useLoopRange()
+  // A-B loop: the first tap marks the start, the second sets the Loop Range,
+  // the third clears it.
+  const [loopStart, setLoopStart] = useState<number | null>(null)
+  const loopLabel = loopRange
+    ? `${formatTime(loopRange.start)}–${formatTime(loopRange.end)}`
+    : loopStart != null
+      ? `${formatTime(loopStart)}–?`
+      : 'A–B'
+  const onLoopTap = () => {
+    if (loopRange) {
+      clearLoopRange()
+      return
+    }
+    const { position } = getProgress()
+    if (loopStart == null) {
+      setLoopStart(position)
+      return
+    }
+    setLoopStart(null)
+    if (position <= loopStart) return
+    try {
+      setLoopRange({ start: loopStart, end: position })
+      seekTo(loopStart)
+    } catch {
+      // a live track or a missing Active Track cannot loop
+    }
+  }
+  useEffect(() => setLoopStart(null), [active?.src])
   const [hoverFrac, setHoverFrac] = useState<number | null>(null)
 
   const [history, setHistory] = useState<string[]>([])
@@ -366,6 +402,14 @@ export default function App() {
                 onClick={() => skipToNext()}
               >
                 <SkipIcon dir="next" />
+              </button>
+              <button
+                className={loopRange ? 'ctrl loop on' : 'ctrl loop'}
+                aria-label="Loop Range"
+                title="Loop Range: tap at the start, tap at the end, tap again to stop"
+                onClick={onLoopTap}
+              >
+                {loopLabel}
               </button>
             </div>
           </div>
