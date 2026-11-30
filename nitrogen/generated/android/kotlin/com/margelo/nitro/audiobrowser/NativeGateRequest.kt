@@ -26,7 +26,10 @@ data class NativeGateRequest(
   val path: String?,
   @DoNotStrip
   @Keep
-  val search: SearchParams?
+  val search: SearchParams?,
+  @DoNotStrip
+  @Keep
+  val tracks: Array<Track>?
 ) {
   /* primary constructor */
 
@@ -36,13 +39,15 @@ data class NativeGateRequest(
     return Objects.deepEquals(this.reason, other.reason)
       && Objects.deepEquals(this.path, other.path)
       && Objects.deepEquals(this.search, other.search)
+      && Objects.deepEquals(this.tracks, other.tracks)
   }
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
       reason,
       path,
-      search
+      search,
+      tracks
     ).contentDeepHashCode()
   }
 
@@ -54,8 +59,8 @@ data class NativeGateRequest(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(reason: GateReason, path: String?, search: SearchParams?): NativeGateRequest {
-      return NativeGateRequest(reason, path, search)
+    private fun fromCpp(reason: GateReason, path: String?, search: SearchParams?, tracks: Array<Track>?): NativeGateRequest {
+      return NativeGateRequest(reason, path, search, tracks)
     }
   }
 }

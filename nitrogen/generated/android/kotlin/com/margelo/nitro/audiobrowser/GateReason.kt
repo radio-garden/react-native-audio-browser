@@ -17,7 +17,8 @@ import com.facebook.proguard.annotations.DoNotStrip
 @Keep
 enum class GateReason(@DoNotStrip @Keep val value: Int) {
   BROWSE(0),
-  SEARCH(1);
+  SEARCH(1),
+  PLAY(2);
 
   companion object
 }

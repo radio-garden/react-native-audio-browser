@@ -31,6 +31,7 @@ namespace margelo::nitro::audiobrowser {
   enum class GateReason {
     BROWSE      SWIFT_NAME(browse) = 0,
     SEARCH      SWIFT_NAME(search) = 1,
+    PLAY      SWIFT_NAME(play) = 2,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::audiobrowser
@@ -45,6 +46,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("browse"): return margelo::nitro::audiobrowser::GateReason::BROWSE;
         case hashString("search"): return margelo::nitro::audiobrowser::GateReason::SEARCH;
+        case hashString("play"): return margelo::nitro::audiobrowser::GateReason::PLAY;
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert \"" + unionValue + "\" to enum GateReason - invalid value!");
       }
@@ -53,6 +55,7 @@ namespace margelo::nitro {
       switch (arg) {
         case margelo::nitro::audiobrowser::GateReason::BROWSE: return JSIConverter<std::string>::toJSI(runtime, "browse");
         case margelo::nitro::audiobrowser::GateReason::SEARCH: return JSIConverter<std::string>::toJSI(runtime, "search");
+        case margelo::nitro::audiobrowser::GateReason::PLAY: return JSIConverter<std::string>::toJSI(runtime, "play");
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert GateReason to JS - invalid value: "
                                     + std::to_string(static_cast<int>(arg)) + "!");
@@ -66,6 +69,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("browse"):
         case hashString("search"):
+        case hashString("play"):
           return true;
         default:
           return false;

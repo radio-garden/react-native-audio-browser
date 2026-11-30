@@ -285,6 +285,7 @@
   enum GateReason {
     case browse
     case search
+    case play
   }
 
   struct Gate {
@@ -301,6 +302,7 @@
     var reason: GateReason
     var path: String?
     var search: SearchParams?
+    var tracks: [Track]?
   }
 
   struct GateEvent {

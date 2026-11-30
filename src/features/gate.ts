@@ -1,3 +1,4 @@
+import type { Track } from '../types'
 import type { SearchParams } from '../types/browser'
 import { nativeBrowser } from '../native'
 import { LazyNativeEmitter } from '../utils/LazyNativeEmitter'
@@ -5,7 +6,7 @@ import { LazyNativeEmitter } from '../utils/LazyNativeEmitter'
 // MARK: - Wire types (cross the Nitro bridge; native↔JS)
 
 /** Discriminant for gate requests and events. */
-export type GateReason = 'browse' | 'search'
+export type GateReason = 'browse' | 'search' | 'play'
 
 /**
  * Flat wire struct for a gate request (crosses the Nitro bridge).
@@ -16,6 +17,7 @@ export type NativeGateRequest = {
   reason: GateReason
   path?: string
   search?: SearchParams
+  tracks?: Track[]
 }
 
 /**
@@ -31,6 +33,9 @@ export type GateDecision = { gated: boolean; gate?: Gate }
  * tab bar resolves and serves each gated tab, firing one event per gated tab.
  * There is no library-side dedup; debounce on the consumer side (e.g. record a
  * gate-hit at most once per session).
+ *
+ * `reason` is `'browse'` or `'search'`. A refused `'play'` request fires no
+ * event, so it never opens a gate page.
  */
 export type GateEvent = { reason: GateReason }
 
@@ -68,11 +73,21 @@ export type NativeGate = Gate
 /**
  * Describes the request being decided by a {@link GateResolver}.
  * Discriminated by `kind`: `'browse'` for content navigation, `'search'` for
- * voice/manual search queries.
+ * voice/manual search queries, `'play'` for the tracks a voice request is
+ * about to play.
+ *
+ * A `'play'` request is asked only of a resolver: a gate without one never
+ * refuses it. It is never served as gate chrome and never fires
+ * {@link onGate}; a gated one is refused silently.
+ *
+ * @platform ios `'play'` is asked by Siri only: before a resume plays the
+ * current or persisted track, and before a voice search's results replace the
+ * queue. Android does not ask it yet.
  */
 export type GateRequest =
   | { kind: 'browse'; path: string }
   | { kind: 'search'; params: SearchParams }
+  | { kind: 'play'; tracks: Track[] }
 
 /**
  * Decides per request whether to gate.
@@ -98,6 +113,8 @@ function toPublicRequest(req: NativeGateRequest): GateRequest {
       // native contract with `!` so we never hand consumer code a SearchParams
       // with its required `query` field missing.
       return { kind: 'search', params: req.search! }
+    case 'play':
+      return { kind: 'play', tracks: req.tracks ?? [] }
     default: {
       const _exhaustive: never = req.reason
       throw new Error(`Unhandled GateReason: ${String(_exhaustive)}`)

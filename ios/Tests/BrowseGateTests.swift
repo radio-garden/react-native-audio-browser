@@ -5,7 +5,7 @@ import Testing
 @MainActor
 @Suite("BrowseGate")
 struct BrowseGateTests {
-  private let request = NativeGateRequest(reason: .search, path: nil, search: nil)
+  private let request = NativeGateRequest(reason: .search, path: nil, search: nil, tracks: nil)
 
   private func resolvedGate(_ resolve: @escaping @MainActor (NativeGateRequest) async throws -> GateDecision) -> BrowseGate {
     let gate = BrowseGate()
@@ -46,5 +46,40 @@ struct BrowseGateTests {
     let chrome = await decision.value
     #expect(chrome?.title == BrowseGate.builtInChrome.title)
     #expect(reports == 0)
+  }
+
+  // MARK: - allowsPlay
+
+  private let track = Track(id: "a", src: "https://example.com/a.mp3", title: "A")
+
+  /// @canon spec-only-a-resolver-refuses-a-play-request
+  @Test func playIsAllowedWithoutAGate() async {
+    #expect(await BrowseGate().allowsPlay([track]))
+  }
+
+  /// @canon spec-only-a-resolver-refuses-a-play-request
+  @Test func aFixedGateAllowsPlay() async {
+    let gate = BrowseGate()
+    gate.set(chrome: Gate(title: "Premium", message: nil), hasResolver: false)
+    #expect(await gate.allowsPlay([track]))
+  }
+
+  /// @canon spec-the-resolver-sees-the-tracks-it-decides
+  @Test func theResolverDecidesPlayAndSeesTheTracks() async {
+    var asked: [NativeGateRequest] = []
+    let gate = resolvedGate { request in
+      asked.append(request)
+      return GateDecision(gated: request.tracks?.first?.id == "a", gate: nil)
+    }
+    #expect(await gate.allowsPlay([track]) == false)
+    #expect(await gate.allowsPlay([Track(id: "b", src: "https://example.com/b.mp3", title: "B")]))
+    #expect(asked.map(\.reason) == [.play, .play])
+    #expect(asked.first?.tracks?.first?.id == "a")
+  }
+
+  /// @canon spec-a-throwing-resolver-refuses-a-play-request
+  @Test func aThrowingResolverRefusesPlay() async {
+    let gate = resolvedGate { _ in throw CancellationError() }
+    #expect(await gate.allowsPlay([track]) == false)
   }
 }

@@ -44,7 +44,7 @@ class GateDecisionTest {
     return browser
   }
 
-  private val request = NativeGateRequest(GateReason.SEARCH, null, null)
+  private val request = NativeGateRequest(GateReason.SEARCH, null, null, null)
 
   @Test
   fun `a decision whose caller is cancelled while it waits returns nothing`() = runTest {

@@ -22,11 +22,18 @@ enum MediaIntentPlayback {
       logger.error("browser/player not ready within budget")
       return false
     }
-    // Resume is not gated: the gate blocks finding content, never hearing the current or
-    // persisted track.
+    // A resume plays what is already there, so the browse gate's chrome never blocks it, but a
+    // gate resolver can still refuse the tracks it would play (`BrowseGate.allowsPlay`).
     if criteria.isResume {
-      if player.currentTrack != nil {
-        guard let player = livePlayer(of: browser) else { return false }
+      if let current = player.currentTrack {
+        guard await browser.browseGate.allowsPlay([current]) else {
+          logger.info("resume refused — the gate resolver withheld the current track")
+          return false
+        }
+        // The resolver answered for this track; another one may have loaded while it decided.
+        guard let player = livePlayer(of: browser), player.currentTrack?.identity == current.identity else {
+          return false
+        }
         logger.info("resume: warm — playing current track")
         player.play()
       } else {
@@ -40,7 +47,13 @@ enum MediaIntentPlayback {
         {
           expanded = (tracks, selectedIndex, sourcePath)
         }
-        guard let player = livePlayer(of: browser) else { return false }
+        // The tracks `restore` would queue.
+        let queued = expanded?.tracks ?? session.storedQueue?.tracks ?? [session.track.toNitro()]
+        guard await browser.browseGate.allowsPlay(queued) else {
+          logger.info("resume refused — the gate resolver withheld the persisted queue")
+          return false
+        }
+        guard let player = livePlayer(of: browser), player.currentTrack == nil else { return false }
         player.restore(session, queue: expanded, playWhenReady: true)
       }
       browser.showNowPlayingRequestedEmitter.emit(())
@@ -60,15 +73,21 @@ enum MediaIntentPlayback {
       reference: criteria.reference == .my ? .my : .unknown,
     )
     guard await browser.browseGate.decide(
-      NativeGateRequest(reason: .search, path: nil, search: params),
+      NativeGateRequest(reason: .search, path: nil, search: params, tracks: nil),
       report: { browser.onGate($0) },
     ) == nil else {
       logger.info("search refused — gated")
       return false
     }
     do {
-      guard let tracks = try await browser.browserManager.searchPlayable(params),
-            let player = livePlayer(of: browser) else { return false }
+      guard let tracks = try await browser.browserManager.searchPlayable(params), !tracks.isEmpty else { return false }
+      // Search results can be cached past the state that produced them (a sign-out, another
+      // account), so the resolver decides the tracks themselves before they replace the queue.
+      guard await browser.browseGate.allowsPlay(tracks) else {
+        logger.info("search refused — the gate resolver withheld the results")
+        return false
+      }
+      guard let player = livePlayer(of: browser) else { return false }
       try player.setQueue(tracks, initialIndex: 0, playWhenReady: true)
       browser.showNowPlayingRequestedEmitter.emit(())
       return true

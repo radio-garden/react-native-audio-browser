@@ -21,6 +21,8 @@ public extension GateReason {
         self = .browse
       case "search":
         self = .search
+      case "play":
+        self = .play
       default:
         return nil
     }
@@ -35,6 +37,8 @@ public extension GateReason {
         return "browse"
       case .search:
         return "search"
+      case .play:
+        return "play"
     }
   }
 }

@@ -32,11 +32,15 @@
 namespace margelo::nitro::audiobrowser { enum class GateReason; }
 // Forward declaration of `SearchParams` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SearchParams; }
+// Forward declaration of `Track` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct Track; }
 
 #include "GateReason.hpp"
 #include <string>
 #include <optional>
 #include "SearchParams.hpp"
+#include "Track.hpp"
+#include <vector>
 
 namespace margelo::nitro::audiobrowser {
 
@@ -48,10 +52,11 @@ namespace margelo::nitro::audiobrowser {
     GateReason reason     SWIFT_PRIVATE;
     std::optional<std::string> path     SWIFT_PRIVATE;
     std::optional<SearchParams> search     SWIFT_PRIVATE;
+    std::optional<std::vector<Track>> tracks     SWIFT_PRIVATE;
 
   public:
     NativeGateRequest() = default;
-    explicit NativeGateRequest(GateReason reason, std::optional<std::string> path, std::optional<SearchParams> search): reason(reason), path(path), search(search) {}
+    explicit NativeGateRequest(GateReason reason, std::optional<std::string> path, std::optional<SearchParams> search, std::optional<std::vector<Track>> tracks): reason(reason), path(path), search(search), tracks(tracks) {}
 
   public:
     friend bool operator==(const NativeGateRequest& lhs, const NativeGateRequest& rhs) = default;
@@ -69,7 +74,8 @@ namespace margelo::nitro {
       return margelo::nitro::audiobrowser::NativeGateRequest(
         JSIConverter<margelo::nitro::audiobrowser::GateReason>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "reason"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "path"))),
-        JSIConverter<std::optional<margelo::nitro::audiobrowser::SearchParams>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "search")))
+        JSIConverter<std::optional<margelo::nitro::audiobrowser::SearchParams>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "search"))),
+        JSIConverter<std::optional<std::vector<margelo::nitro::audiobrowser::Track>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "tracks")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::audiobrowser::NativeGateRequest& arg) {
@@ -77,6 +83,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "reason"), JSIConverter<margelo::nitro::audiobrowser::GateReason>::toJSI(runtime, arg.reason));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "path"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.path));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "search"), JSIConverter<std::optional<margelo::nitro::audiobrowser::SearchParams>>::toJSI(runtime, arg.search));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "tracks"), JSIConverter<std::optional<std::vector<margelo::nitro::audiobrowser::Track>>>::toJSI(runtime, arg.tracks));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -90,6 +97,7 @@ namespace margelo::nitro {
       if (!JSIConverter<margelo::nitro::audiobrowser::GateReason>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "reason")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "path")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::audiobrowser::SearchParams>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "search")))) return false;
+      if (!JSIConverter<std::optional<std::vector<margelo::nitro::audiobrowser::Track>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "tracks")))) return false;
       return true;
     }
   };

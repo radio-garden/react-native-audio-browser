@@ -72,6 +72,34 @@ ios('AudioTapHubTests › buffersDeliverOffTheAudioThreadInOrder', () => {})
 ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingWrites', () => {})
 
 /**
+ * ios/Tests/BrowseGateTests.swift
+ *
+ * @canon spec-only-a-resolver-refuses-a-play-request
+ */
+ios('BrowseGateTests › playIsAllowedWithoutAGate', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
+ * @canon spec-only-a-resolver-refuses-a-play-request
+ */
+ios('BrowseGateTests › aFixedGateAllowsPlay', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
+ * @canon spec-the-resolver-sees-the-tracks-it-decides
+ */
+ios('BrowseGateTests › theResolverDecidesPlayAndSeesTheTracks', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
+ * @canon spec-a-throwing-resolver-refuses-a-play-request
+ */
+ios('BrowseGateTests › aThrowingResolverRefusesPlay', () => {})
+
+/**
  * ios/Tests/GenerationMemoTests.swift
  *
  * @canon spec-requests-during-a-run-share-it

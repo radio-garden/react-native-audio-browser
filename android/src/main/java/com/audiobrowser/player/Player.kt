@@ -1343,7 +1343,7 @@ internal constructor(
     val audioBrowser = awaitBrowser(FailedRequestKind.PLAYFROMSEARCH)
     val gateOutcome =
       audioBrowser.gateDecision(
-        NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params)
+        NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params, tracks = null)
       )
     if (gateOutcome.gated) {
       Timber.i("Voice search refused: request is gated")

@@ -3,7 +3,8 @@
 #endif
 
 /// The Browse Gate: the app's block on browsing and searching from external surfaces,
-/// decided per request. It never blocks the Player, the Queue or Now Playing.
+/// decided per request. It never blocks the Player, the Queue or Now Playing. A resolver can
+/// also refuse the tracks a voice request is about to play (`allowsPlay(_:)`).
 @MainActor
 final class BrowseGate {
   enum Mode {
@@ -55,6 +56,17 @@ final class BrowseGate {
       guard decision.gated else { return nil }
       return decision.gate ?? defaultChrome ?? Self.builtInChrome
     }
+  }
+
+  /// Whether a voice request may play `tracks`: asked of the resolver only, so no gate and a
+  /// fixed gate both allow it. A resolver that throws refuses: playing on an error would bypass
+  /// what the resolver withholds. Never served as chrome and never reported, so a refusal opens
+  /// no gate page.
+  func allowsPlay(_ tracks: [Track]) async -> Bool {
+    guard case .resolved = mode else { return true }
+    let request = NativeGateRequest(reason: .play, path: nil, search: nil, tracks: tracks)
+    guard let decision = try? await resolve(request) else { return false }
+    return !decision.gated
   }
 
   /// The chrome to show if `request` is gated, as `decide(_:)` answers, and the gate passed to
