@@ -12,6 +12,7 @@ import com.audiobrowser.remote.FakeReceiver
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.remote.RemoteSwitchingPlayer
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.ChannelMode
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
@@ -47,7 +48,9 @@ class PlayerCastTest {
       castRemote = { _, _ -> remote },
       sonosRemote = { _, _ -> FakeRemote(looper) },
       remoteResolveContext = EmptyCoroutineContext,
+      createChannelMixer = { FakeChannelMixer().also { mixers.add(it) } },
     )
+  private val mixers = mutableListOf<FakeChannelMixer>()
   private val receiver: FakeReceiver
     get() = remote.player
 
@@ -84,6 +87,19 @@ class PlayerCastTest {
   fun release() {
     player.destroy()
     silent.close()
+  }
+
+  /** @canon spec-a-remote-output-plays-the-source-unchanged */
+  @Test
+  fun `a remote output keeps the Channel Mode and the phone applies it on return`() {
+    player.channelMode = ChannelMode.LEFT
+
+    assertEquals(ChannelMode.LEFT, player.channelMode)
+    remote.endSession()
+    idleExpecting("local") { player.localEngine.isActive }
+
+    assertEquals(ChannelMode.LEFT, player.channelMode)
+    assertEquals(ChannelMode.LEFT, mixers.last().mode)
   }
 
   @Test

@@ -49,6 +49,8 @@ import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.BatteryOptimizationStatus
 import com.margelo.nitro.audiobrowser.BatteryOptimizationStatusChangedEvent
 import com.margelo.nitro.audiobrowser.BatteryWarningPendingChangedEvent
+import com.margelo.nitro.audiobrowser.ChannelMode
+import com.margelo.nitro.audiobrowser.ChannelModeChangedEvent
 import com.margelo.nitro.audiobrowser.ChapterMetadata
 import com.margelo.nitro.audiobrowser.EqualizerSettings
 import com.margelo.nitro.audiobrowser.FailedRequestCount
@@ -267,6 +269,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
+  private val chosenChannelMode = ChosenChannelMode { mode ->
+    post { onChannelModeChanged(ChannelModeChangedEvent(mode)) }
+  }
+
   private fun post(block: () -> Unit) = handler.post(block)
 
   // MARK: Browser callbacks
@@ -317,6 +323,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override var onOnlineChanged: (Boolean) -> Unit = {}
   override var onEqualizerChanged: (EqualizerSettings) -> Unit = {}
   override var onSleepTimerChanged: (SleepTimer?) -> Unit = {}
+  override var onChannelModeChanged: (ChannelModeChangedEvent) -> Unit = {}
   override var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Unit = {}
   override var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Unit =
     {}
@@ -935,6 +942,15 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun getVolume(): Double = readPlayer(1.0) { it.volume.toDouble() }
 
+  // Kept before setup too, and handed to each Player that connects: see ChosenChannelMode.
+  override fun setChannelMode(mode: ChannelMode) = runBlockingOnMain {
+    chosenChannelMode.set(mode, connectedPlayer)
+  }
+
+  override fun getChannelMode(): ChannelMode = runBlockingOnMain {
+    chosenChannelMode.get(connectedPlayer)
+  }
+
   override fun setRate(rate: Double) =
     commandPlayer("setRate") { it.playbackSpeed = rate.toFloat() }
 
@@ -1209,6 +1225,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     launchInScope {
       connectedService =
         (serviceBinder as Service.LocalBinder).service.apply {
+          // Before the callbacks: the app already heard the mode it chose.
+          chosenChannelMode.handTo(player)
           player.setCallbacks(callbacks)
           player.applyOptions(updateOptions)
           player.setupForModule(setupOptions)
@@ -1366,6 +1384,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
       override fun onPlaybackShuffleModeChanged(enabled: Boolean) {
         post { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
+      }
+
+      override fun onChannelModeChanged(mode: ChannelMode) {
+        post { this@AudioBrowser.onChannelModeChanged(ChannelModeChangedEvent(mode)) }
       }
 
       override fun onPlaybackError(error: PlaybackError?) {

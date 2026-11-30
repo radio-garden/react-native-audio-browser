@@ -2,6 +2,27 @@
 import { android } from './runners'
 
 /**
+ * android/src/test/java/com/audiobrowser/ChosenChannelModeTest.kt
+ *
+ * @canon spec-a-mode-set-before-setup-applies-from-setup
+ */
+android('ChosenChannelModeTest › a mode set before setup is reported and emitted', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/ChosenChannelModeTest.kt
+ *
+ * @canon spec-a-mode-set-before-setup-applies-from-setup
+ */
+android('ChosenChannelModeTest › a mode set before setup reaches the player without a second event', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/ChosenChannelModeTest.kt
+ *
+ * @canon spec-a-mode-set-before-setup-applies-from-setup
+ */
+android('ChosenChannelModeTest › a mode set on one player reaches the player that replaces it', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/NavigateTrackTest.kt
  *
  * @canon spec-a-tapped-track-gone-from-the-page-plays-alone
@@ -324,6 +345,49 @@ android('RequestConfigBuilderTest › a transform cancelled while JS is silent h
 android('RequestConfigBuilderTest › a media resolve cancelled while JS is silent hands back no config', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-left-and-right-play-one-channel-in-both-ears
+ */
+android('ChannelModeAudioProcessorTest › left plays the left channel in both ears', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-left-and-right-play-one-channel-in-both-ears
+ */
+android('ChannelModeAudioProcessorTest › right plays the right channel in both ears', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-a-wider-source-plays-its-first-two-channels
+ */
+android('ChannelModeAudioProcessorTest › a source with more than two channels plays only the chosen one of its first two', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-a-wider-source-plays-its-first-two-channels
+ */
+android('ChannelModeAudioProcessorTest › stereo plays a source with more than two channels unchanged', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-stereo-plays-the-source-unchanged
+ * @canon spec-left-and-right-play-one-channel-in-both-ears
+ */
+android('ChannelModeAudioProcessorTest › a mode set during playback applies at the next buffer without reconfiguring', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/ChannelModeAudioProcessorTest.kt
+ *
+ * @canon spec-a-mono-source-plays-the-same-in-every-mode
+ */
+android('ChannelModeAudioProcessorTest › a mono source passes through untouched in every mode', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/ControllerPickHandBackTest.kt
  *
  * @canon spec-the-apps-queue-change-after-a-pick-stands
@@ -406,6 +470,83 @@ android('NowPlayingUpdaterTest › a throwing formatter after a result restores 
  * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
  */
 android('NowPlayingUpdaterTest › formatter params carry surface state', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerCastTest.kt
+ *
+ * @canon spec-a-remote-output-plays-the-source-unchanged
+ */
+android('PlayerCastTest › a remote output keeps the Channel Mode and the phone applies it on return', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeOffloadTest.kt
+ *
+ * @canon spec-channel-mode-turns-android-audio-offload-off
+ */
+android('PlayerChannelModeOffloadTest › a non-stereo mode turns offload off', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeOffloadTest.kt
+ *
+ * @canon spec-channel-mode-turns-android-audio-offload-off
+ */
+android('PlayerChannelModeOffloadTest › stereo brings back the offload preferences from setup', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeOffloadTest.kt
+ *
+ * @canon spec-channel-mode-turns-android-audio-offload-off
+ */
+android('PlayerChannelModeOffloadTest › without offload in setup, no mode turns it on', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeOffloadTest.kt
+ *
+ * @canon spec-channel-mode-turns-android-audio-offload-off
+ */
+android('PlayerChannelModeOffloadTest › a rebuilt engine keeps offload off in a non-stereo mode', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeOffloadTest.kt
+ *
+ * @canon spec-channel-mode-turns-android-audio-offload-off
+ */
+android('PlayerChannelModeOffloadTest › an engine first built in a non-stereo mode starts with offload off', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeTest.kt
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+android('PlayerChannelModeTest › starts in stereo', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeTest.kt
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+android('PlayerChannelModeTest › reports and emits each mode it is set to', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeTest.kt
+ *
+ * @canon spec-the-mode-starts-stereo-and-reports-each-change-once
+ */
+android('PlayerChannelModeTest › does not emit when the mode does not change', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeTest.kt
+ *
+ * @canon spec-the-mode-stays-through-track-queue-stop-and-reset
+ */
+android('PlayerChannelModeTest › keeps the mode through track and queue changes, stop and reset', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerChannelModeTest.kt
+ *
+ * @canon spec-the-mode-stays-through-track-queue-stop-and-reset
+ */
+android('PlayerChannelModeTest › the mixer keeps the mode through track and queue changes and stop', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/player/PlayerRestoreTest.kt
