@@ -30,6 +30,7 @@ Use the same tree in your app UI, or keep it focused on CarPlay and Android Auto
 - **[Voice search](https://audiobrowser.dev/guide/search)** — Siri and Google Assistant route into one structured `search` source, so “play some jazz” can arrive as a genre filter instead of a raw query string.
 - **[Browse gates](https://audiobrowser.dev/guide/gate)** — put browse on CarPlay, Android Auto, and Android Automotive, and voice search anywhere, behind a paywall, login, or region wall, decided per request by a resolver.
 - **Request and [artwork](https://audiobrowser.dev/guide/artwork) control** — rewrite outbound requests, add auth headers, shape URLs, and customize artwork loading.
+- **[Channel Mode](https://audiobrowser.dev/guide/channel-mode)** — play only the left or right channel of a stereo source, in both ears, for sources that put different content on each side.
 - **[Web support](https://audiobrowser.dev/guide/getting-started#web)** — the same `AudioBrowser` API works with `react-native-web` for playback, browse, search, and sleep timer.
 - **Platform extras** — [audio output routing](https://audiobrowser.dev/guide/audio-output) (AirPlay on iOS; the system Output Switcher, Google Cast and Sonos on Android), [Android battery-resume handling](https://audiobrowser.dev/guide/battery), [sleep timer](https://audiobrowser.dev/guide/sleep-timer), and [Android equalizer support](https://audiobrowser.dev/guide/equalizer).
 

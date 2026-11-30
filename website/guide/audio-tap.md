@@ -71,6 +71,9 @@ cancelling the token detaches the tap once no consumers remain.
 - **Volume-independent PCM** — tapped buffers hold full-scale decoded LPCM even
   when `volume` is `0` or a sleep-timer fade is running; speaker attenuation is
   applied downstream of the tap.
+- **Before Channel Mode** — tapped buffers hold the decoded audio before
+  [Channel Mode](/guide/channel-mode) applies: both channels, as the source
+  has them, in every mode. The speaker still plays the chosen mode.
 - **Lifecycle resets** — track switches, stops, errors, end-of-track, and
   seeks trigger `audioTapDidReset` followed by a fresh
   `audioTapDidPrepareFormat` when the next audio starts. Pausing produces a gap

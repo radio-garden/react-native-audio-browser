@@ -50,6 +50,8 @@ both platforms. The setup-only fields behave differently on each:
   is cleared, and a setup-only field you leave out (`ios.category`,
   `ios.buffer`, `retry`, …) goes back to its default, so pass the full `ios` and
   `retry` set each time.
+- **Web** keeps the `web` options of the first call. A later call does not
+  change them.
 
 ## `updateOptions`
 
@@ -86,6 +88,7 @@ resets any setup-only field you omit, see [`setupPlayer`](#setupplayer)).
 | `playWhenReady`, `repeatMode` (initial values)                                                               |       ✓       |        —        |
 | `retry`, `keepSessionAliveOnError`, `remoteOutputs`                                                          |       ✓       |        —        |
 | `android` / `ios` audio engine & session (`audioContentType`, `wakeMode`, `category`, …)                     |       ✓       |        —        |
+| `web.audioProcessing`                                                                                        |       ✓       |        —        |
 
 `remoteOutputs` (Android) turns on the outputs of the system Output Switcher
 beyond the phone's own: `{}` lists media route providers' speakers, and
@@ -149,21 +152,21 @@ It's **setup-only** (a function can't cross `updateOptions`). See
 
 ## Android options (`android`)
 
-| Option                      | Default                                   | What                                                                                                                                                                  |
-| --------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appKilledPlaybackBehavior` | `'stop-playback-and-remove-notification'` | What happens when the app is swiped away (`continue-playback` / `pause-playback` / `stop-playback-and-remove-notification`).                                          |
-| `skipSilence`               | `false`                                   | Skip silent segments during playback.                                                                                                                                 |
-| `remoteButtonLayout`        | `null`                                    | Explicit button placement (`back` / `forward` / `overflow`); `null` derives it from capabilities — see [Button layout](/guide/remote-controls#button-layout-android). |
-| `audioContentType`          | `'music'`                                 | Audio attributes content type (setup-only).                                                                                                                           |
-| `wakeMode`                  | `'none'`                                  | CPU/network wake lock during playback (setup-only).                                                                                                                   |
-| `handleAudioBecomingNoisy`  | `true`                                    | Pause when the audio becomes noisy, such as when headphones are unplugged (setup-only).                                                                               |
-| `maxBuffer`                 | `50000`                                   | Milliseconds of media the player loads ahead (setup-only).                                                                                                            |
-| `minBuffer`                 | `50000`                                   | Accepted but has no effect; the player always loads up to `maxBuffer` (setup-only).                                                                                   |
-| `playBuffer`                | `1000`                                    | Milliseconds that must be buffered to start or resume after a user action such as a seek (setup-only).                                                                |
-| `rebufferBuffer`            | `null`                                    | Milliseconds that must be buffered to resume after a rebuffer; `null` adapts it to how fast the buffer drained (setup-only).                                          |
-| `backBuffer`                | `0`                                       | Milliseconds kept behind the playhead (setup-only).                                                                                                                   |
-| `maxCacheSize`              | `0`                                       | Cache size in MB (setup-only).                                                                                                                                        |
-| `audioOffload`              | `false`                                   | Decode on dedicated hardware to save power (setup-only).                                                                                                              |
+| Option                      | Default                                   | What                                                                                                                                                                            |
+| --------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appKilledPlaybackBehavior` | `'stop-playback-and-remove-notification'` | What happens when the app is swiped away (`continue-playback` / `pause-playback` / `stop-playback-and-remove-notification`).                                                    |
+| `skipSilence`               | `false`                                   | Skip silent segments during playback.                                                                                                                                           |
+| `remoteButtonLayout`        | `null`                                    | Explicit button placement (`back` / `forward` / `overflow`); `null` derives it from capabilities — see [Button layout](/guide/remote-controls#button-layout-android).           |
+| `audioContentType`          | `'music'`                                 | Audio attributes content type (setup-only).                                                                                                                                     |
+| `wakeMode`                  | `'none'`                                  | CPU/network wake lock during playback (setup-only).                                                                                                                             |
+| `handleAudioBecomingNoisy`  | `true`                                    | Pause when the audio becomes noisy, such as when headphones are unplugged (setup-only).                                                                                         |
+| `maxBuffer`                 | `50000`                                   | Milliseconds of media the player loads ahead (setup-only).                                                                                                                      |
+| `minBuffer`                 | `50000`                                   | Accepted but has no effect; the player always loads up to `maxBuffer` (setup-only).                                                                                             |
+| `playBuffer`                | `1000`                                    | Milliseconds that must be buffered to start or resume after a user action such as a seek (setup-only).                                                                          |
+| `rebufferBuffer`            | `null`                                    | Milliseconds that must be buffered to resume after a rebuffer; `null` adapts it to how fast the buffer drained (setup-only).                                                    |
+| `backBuffer`                | `0`                                       | Milliseconds kept behind the playhead (setup-only).                                                                                                                             |
+| `maxCacheSize`              | `0`                                       | Cache size in MB (setup-only).                                                                                                                                                  |
+| `audioOffload`              | `false`                                   | Decode on dedicated hardware to save power (setup-only). A [Channel Mode](/guide/channel-mode#audio-offload-android) other than `'stereo'` turns it off while that mode is set. |
 
 ## iOS options (`ios`)
 
@@ -178,6 +181,12 @@ It's **setup-only** (a function can't cross `updateOptions`). See
 | `categoryOptions`                 | `[]`                   | Audio session category options (setup-only).                                                                                                                                       |
 | `categoryPolicy`                  | `'default'`            | Audio session route-sharing policy (setup-only).                                                                                                                                   |
 | `buffer`                          | `0`                    | Preferred forward buffer in milliseconds; `0` lets AVPlayer choose (setup-only).                                                                                                   |
+
+## Web options (`web`)
+
+| Option            | Default | What                                                                                                                                                                                                            |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audioProcessing` | `false` | Route playback through a Web Audio graph, which [Channel Mode](/guide/channel-mode#web) needs. Every source must then send CORS headers, even in `'stereo'`, or it fails to load (setup-only, first call only). |
 
 ## Reading the current options
 

@@ -77,6 +77,7 @@ const guideSidebar: DefaultTheme.SidebarItem[] = [
       { text: 'Audio Output', link: '/guide/audio-output' },
       { text: 'Audio Tap (iOS)', link: '/guide/audio-tap' },
       { text: 'Battery', link: '/guide/battery' },
+      { text: 'Channel Mode', link: '/guide/channel-mode' },
       { text: 'Equalizer', link: '/guide/equalizer' },
       { text: 'Network', link: '/guide/network' },
       { text: 'Sleep Timer', link: '/guide/sleep-timer' }

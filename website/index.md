@@ -69,6 +69,10 @@ features:
     details: Persist the last session and resume after the app is killed — including the Android system play button and “play «App»” via Siri.
     link: /guide/remote-controls#resuming-after-the-app-is-killed
     linkText: Remote Controls → Resuming
+  - title: Channel Mode
+    details: Play only the left or right channel of a stereo source, in both ears — for sources that put different content on each side.
+    link: /guide/channel-mode
+    linkText: Channel Mode guide
   - title: Web support
     details: The same AudioBrowser API works with react-native-web for playback, browse, search, and sleep timer.
     link: /guide/getting-started#web
