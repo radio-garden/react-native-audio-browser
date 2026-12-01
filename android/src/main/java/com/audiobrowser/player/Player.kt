@@ -271,9 +271,6 @@ internal constructor(
   @Volatile private var browserRegistered = CompletableDeferred<AudioBrowser>()
   private var _coilBitmapLoader: CoilBitmapLoader? = null
 
-  /** For SVG pre-rendering of Android Auto browse items. Set by the service. */
-  var imageLoader: coil3.ImageLoader? = null
-
   /**
    * Called on the main thread when a resumption meant to start playback fails. Set by the service.
    */
