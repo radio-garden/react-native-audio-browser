@@ -1,3 +1,13 @@
+## [1.0.0-next.29](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.28...v1.0.0-next.29) (2026-12-01)
+
+### Code Refactors
+
+* **android:** remove unused Player.imageLoader field ([046bef5](https://github.com/radio-garden/react-native-audio-browser/commit/046bef5d42fd91bb4bd7547cdfd93bac4b933b5c))
+
+### Other changes
+
+* build lib/ directly in build and prepack instead of prepare ([a10df83](https://github.com/radio-garden/react-native-audio-browser/commit/a10df836257ee327ca70a08a140a94f40162232e))
+
 ## [1.0.0-next.28](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.27...v1.0.0-next.28) (2026-11-30)
 
 ### Bug Fixes
