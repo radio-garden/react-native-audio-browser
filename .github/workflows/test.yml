@@ -62,6 +62,32 @@ jobs:
             exit 1
           fi
 
+      - name: Yarn pack includes built lib and Android sources
+        run: |
+          rm -rf lib
+          packed=$(yarn pack --dry-run --json | jq -r '.location // empty')
+          missing=()
+          for path in \
+            lib/commonjs/index.js \
+            lib/module/index.js \
+            lib/typescript/package.json \
+            lib/typescript/src/index.d.ts \
+            android/src/main/AndroidManifest.xml
+          do
+            grep -Fxq "$path" <<<"$packed" || missing+=("$path")
+          done
+          while IFS= read -r entry; do
+            case "$entry" in
+              website/* | *\**) continue ;;
+            esac
+            awk -v e="$entry" '$0 == e || index($0, e "/") == 1 { found=1; exit } END { exit !found }' <<<"$packed" ||
+              missing+=("$entry")
+          done < <(jq -r '.files[]' package.json)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error title=Incomplete yarn pack::yarn pack omitted: ${missing[*]}"
+            exit 1
+          fi
+
   ios:
     # These three job names are the required status check contexts on main's
     # ruleset. Renaming one leaves its context permanently pending and blocks

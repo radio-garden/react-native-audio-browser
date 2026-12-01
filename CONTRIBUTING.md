@@ -29,6 +29,8 @@ Run an example app to try changes end-to-end:
 
 See the README in `apps/example-native` and `apps/example-nextjs` for their run commands.
 
+To install a branch from git with Yarn, run Yarn through Corepack so the clone builds with this repo's pinned Yarn 4 (`packageManager`), not an older `yarnPath` binary. Apps on Yarn 4.13 or later also need `approvedGitRepositories` in their own `.yarnrc.yml`.
+
 ### A stream that misbehaves on demand
 
 The hard playback cases are server behaviours: a live stream that closes, one that stops sending without an error, a track that ends short. `corepack yarn stream-server` starts a local server that produces each of them on request, so you can reproduce one in the example app or on a device without hunting for a station that misbehaves. It needs nothing but Node.
@@ -93,9 +95,9 @@ corepack yarn ios:test     # Swift tests (macOS)
 corepack yarn android:test # Kotlin unit tests (needs the Android SDK)
 ```
 
-Formatting is handled for you: `corepack yarn codegen` (through the `prepare` script it ends in) points `core.hooksPath` at `.githooks`, whose [`pre-commit`](https://github.com/radio-garden/react-native-audio-browser/blob/next/.githooks/pre-commit) formats your staged files with the repo's formatters and re-stages them.
+Formatting is handled for you: `corepack yarn codegen` points `core.hooksPath` at `.githooks`, whose [`pre-commit`](https://github.com/radio-garden/react-native-audio-browser/blob/next/.githooks/pre-commit) formats your staged files with the repo's formatters and re-stages them.
 
-The hook never blocks a commit, and `git commit --no-verify` skips it. Run `yarn hooks:install` if you haven't run `codegen` or `build` since cloning, or cloned before the hook existed, and `yarn format` to format the repo by hand.
+The hook never blocks a commit, and `git commit --no-verify` skips it. Run `yarn hooks:install` if you haven't run `codegen` since cloning, or cloned before the hook existed, and `yarn format` to format the repo by hand.
 
 ## The canon
 
