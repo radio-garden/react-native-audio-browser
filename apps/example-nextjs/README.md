@@ -7,7 +7,7 @@ Demonstrates `react-native-audio-browser` on the web with Next.js, React Native 
 ```bash
 # From the monorepo root
 yarn install
-yarn prepare
+yarn build
 cd apps/example-nextjs
 yarn dev
 ```
