@@ -9,17 +9,7 @@ final class MediaIntentHandler: NSObject, INPlayMediaIntentHandling {
   // MARK: - INPlayMediaIntentHandling
 
   func handle(intent: INPlayMediaIntent, completion: @escaping @Sendable (INPlayMediaIntentResponse) -> Void) {
-    let s = intent.mediaSearch
-    let criteria = MediaIntentCriteria(
-      mediaName: s?.mediaName,
-      genreNames: s?.genreNames ?? [],
-      artistName: s?.artistName,
-      albumName: s?.albumName,
-      mediaTypeMode: Self.mediaTypeMode(s?.mediaType ?? .unknown),
-      reference: Self.reference(s?.reference ?? .unknown),
-      hasMediaType: (s?.mediaType ?? .unknown) != .unknown,
-      appName: Self.hostAppName(),
-    )
+    let criteria = Self.criteria(for: intent)
     Self.logger.info("Play media intent — query=\(criteria.query) matchesApp=\(criteria.matchesAppName) resume=\(criteria.isResume)")
 
     Task { @MainActor in
@@ -33,21 +23,41 @@ final class MediaIntentHandler: NSObject, INPlayMediaIntentHandling {
     }
   }
 
-  // Siri fails a play request whose handler has no resolution method, before `handle` runs:
-  // "Batch slot resolution result has no JSON nor Protobuf". It is an optional @objc
-  // requirement, so it is pinned to the selector SiriKit calls, as the favorite handlers' are.
-  // `handle` matches from `mediaSearch`, so the spoken item passes through unchanged; a resume
-  // request has no name and resolves to an empty item.
-  @objc(resolveMediaItemsForPlayMedia:withCompletion:)
+  // Siri fails a play request at slot resolution when this method is missing. Resolving from
+  // `criteria` without searching keeps the 8 s budget for `handle`.
   func resolveMediaItems(
     for intent: INPlayMediaIntent,
-    with completion: @escaping ([INPlayMediaMediaItemResolutionResult]) -> Void,
+    with completion: @escaping @Sendable ([INPlayMediaMediaItemResolutionResult]) -> Void,
   ) {
-    let search = intent.mediaSearch
-    let name = search?.mediaName ?? ""
-    Self.logger.info("Play media intent — resolving media items, hasName=\(!name.isEmpty)")
-    let item = INMediaItem(identifier: name, title: name, type: search?.mediaType ?? .unknown, artwork: nil)
+    let criteria = Self.criteria(for: intent)
+    guard let resolved = criteria.resolvedItem else {
+      Self.logger.info("Play media intent — resolving media items: notRequired")
+      completion([.notRequired()])
+      return
+    }
+    Self.logger.info("Play media intent — resolving media items: \(resolved.title)")
+    let item = INMediaItem(
+      identifier: resolved.title,
+      title: resolved.title,
+      type: intent.mediaSearch?.mediaType ?? .unknown,
+      artwork: nil,
+      artist: resolved.artist,
+    )
     completion([.success(with: item)])
+  }
+
+  private static func criteria(for intent: INPlayMediaIntent) -> MediaIntentCriteria {
+    let s = intent.mediaSearch
+    return MediaIntentCriteria(
+      mediaName: s?.mediaName,
+      genreNames: s?.genreNames ?? [],
+      artistName: s?.artistName,
+      albumName: s?.albumName,
+      mediaTypeMode: mediaTypeMode(s?.mediaType ?? .unknown),
+      reference: reference(s?.reference ?? .unknown),
+      hasMediaType: (s?.mediaType ?? .unknown) != .unknown,
+      appName: hostAppName(),
+    )
   }
 
   /// The `SearchMode` name of a container vertical; a name `SearchMode(fromString:)` does not

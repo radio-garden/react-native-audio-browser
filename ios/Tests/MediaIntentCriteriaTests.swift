@@ -184,3 +184,45 @@ struct MediaIntentCriteriaFromTests {
     #expect(c.album == nil)
   }
 }
+
+@Suite("MediaIntentCriteria resolved item")
+struct MediaIntentCriteriaResolvedItemTests {
+  @Test func resumes_resolveToNil() {
+    #expect(criteria().resolvedItem == nil)
+    #expect(criteria(mediaName: "Acme", hasMediaType: true).resolvedItem == nil)
+    #expect(
+      criteria(mediaName: "jazz", genreNames: ["jazz"], reference: .currentlyPlaying, hasMediaType: true)
+        .resolvedItem == nil,
+    )
+  }
+
+  @Test func emptyQueries_resolveToNil() {
+    #expect(criteria(reference: .my).resolvedItem == nil)
+    #expect(criteria(mediaTypeMode: "station", hasMediaType: true).resolvedItem == nil)
+  }
+
+  @Test func genreOnlyQueries_resolveWithQueryTitle() {
+    #expect(criteria(genreNames: ["jazz"], hasMediaType: true).resolvedItem == .init(title: "jazz"))
+    #expect(
+      criteria(mediaName: "   ", genreNames: ["classic", "rock"]).resolvedItem == .init(title: "classic rock"),
+    )
+  }
+
+  @Test func artistAndAlbumQueries_preserveArtist() {
+    #expect(criteria(artistName: "Bach").resolvedItem == .init(title: "Bach", artist: "Bach"))
+    #expect(criteria(albumName: "Thriller").resolvedItem == .init(title: "Thriller"))
+    #expect(
+      criteria(artistName: "Michael Jackson", albumName: "Thriller")
+        .resolvedItem == .init(title: "Michael Jackson", artist: "Michael Jackson"),
+    )
+    #expect(
+      criteria(mediaName: "Thriller", artistName: "Michael Jackson", albumName: "Thriller")
+        .resolvedItem == .init(title: "Thriller", artist: "Michael Jackson"),
+    )
+  }
+
+  @Test func namedAndAppFilteredQueries_resolveWithQuery() {
+    #expect(criteria(mediaName: "KCRW").resolvedItem == .init(title: "KCRW"))
+    #expect(criteria(mediaName: "Acme", genreNames: ["jazz"]).resolvedItem == .init(title: "Acme"))
+  }
+}
