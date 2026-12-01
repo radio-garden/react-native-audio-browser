@@ -48,9 +48,6 @@ namespace margelo::nitro::audiobrowser {
         case GateReason::SEARCH:
           static const auto fieldSEARCH = clazz->getStaticField<JGateReason>("SEARCH");
           return clazz->getStaticFieldValue(fieldSEARCH);
-        case GateReason::PLAY:
-          static const auto fieldPLAY = clazz->getStaticField<JGateReason>("PLAY");
-          return clazz->getStaticFieldValue(fieldPLAY);
         default:
           std::string stringValue = std::to_string(static_cast<int>(value));
           throw std::invalid_argument("Invalid enum value (" + stringValue + "!");

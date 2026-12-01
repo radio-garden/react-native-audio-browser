@@ -26,8 +26,8 @@
 #include "JGate.hpp"
 #include <string>
 #include "JNativeGateRequest.hpp"
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "NativeGateReason.hpp"
+#include "JNativeGateReason.hpp"
 #include "SearchParams.hpp"
 #include "JSearchParams.hpp"
 #include "SearchMode.hpp"

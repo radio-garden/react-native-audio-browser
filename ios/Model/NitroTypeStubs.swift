@@ -241,6 +241,24 @@
     case tvShow
     case tvShowEpisode
 
+    init?(fromString string: String) {
+      switch string {
+      case "any": self = .any
+      case "song": self = .song
+      case "playlist": self = .playlist
+      case "station": self = .station
+      case "podcast": self = .podcast
+      case "audiobook": self = .audiobook
+      case "news": self = .news
+      case "music": self = .music
+      case "music-video": self = .musicVideo
+      case "movie": self = .movie
+      case "tv-show": self = .tvShow
+      case "tv-show-episode": self = .tvShowEpisode
+      default: return nil
+      }
+    }
+
     var stringValue: String {
       switch self {
       case .any: "any"
@@ -285,6 +303,11 @@
   enum GateReason {
     case browse
     case search
+  }
+
+  enum NativeGateReason {
+    case browse
+    case search
     case play
   }
 
@@ -299,7 +322,7 @@
   }
 
   struct NativeGateRequest {
-    var reason: GateReason
+    var reason: NativeGateReason
     var path: String?
     var search: SearchParams?
     var tracks: [Track]?

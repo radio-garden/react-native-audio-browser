@@ -125,7 +125,7 @@ extension CarPlaySession {
 
   /// The chrome to show if the Browse Gate gates this request, reported to JS; nil when allowed.
   func gate(_ reason: GateReason, path: String?, search: SearchParams? = nil) async -> Gate? {
-    await audioBrowser.browseGate.decide(NativeGateRequest(reason: reason, path: path, search: search, tracks: nil)) {
+    await audioBrowser.browseGate.decide(NativeGateRequest(reason: NativeGateReason(reason), path: path, search: search, tracks: nil)) {
       audioBrowser.onGate($0)
     }
   }

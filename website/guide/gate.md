@@ -99,9 +99,10 @@ Because the resolver sees the request, you can also gate by path — block one p
 
 ```ts
 setGate({ title: 'Premium', message: 'Subscribe to unlock.' }, (request) => {
-  if (request.kind === 'search') return false // search allowed
-  if (request.path.startsWith('/premium')) return true // gate this branch
-  return false // everything else
+  if (request.kind === 'browse') {
+    return request.path.startsWith('/premium') // gate this branch
+  }
+  return false // search and play allowed
 })
 ```
 
@@ -112,7 +113,10 @@ setGate({ title: 'Premium', message: 'Subscribe to unlock.' }, (request) => {
   if (request.kind === 'search') {
     return request.params.genre === 'premium' // gate premium genres
   }
-  return request.path.startsWith('/premium')
+  if (request.kind === 'browse') {
+    return request.path.startsWith('/premium')
+  }
+  return false
 })
 ```
 

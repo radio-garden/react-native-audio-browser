@@ -40,6 +40,7 @@ import com.margelo.nitro.audiobrowser.FormattedNavigationError
 import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
@@ -307,7 +308,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val outcome =
         audioBrowser.gateDecision(
           NativeGateRequest(
-            reason = GateReason.BROWSE,
+            reason = NativeGateReason.BROWSE,
             path = parentId,
             search = null,
             tracks = null,
@@ -523,7 +524,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
           .awaitBrowser(null)
           .gateDecision(
             NativeGateRequest(
-              reason = GateReason.BROWSE,
+              reason = NativeGateReason.BROWSE,
               path = BrowserPathHelper.GATE_PATH,
               search = null,
               tracks = null,
@@ -682,7 +683,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val searchOutcome =
         audioBrowser.gateDecision(
           NativeGateRequest(
-            reason = GateReason.SEARCH,
+            reason = NativeGateReason.SEARCH,
             path = null,
             search = SearchParamsFactory.fromQuery(query),
             tracks = null,
@@ -819,7 +820,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val searchOutcome =
         audioBrowser.gateDecision(
           NativeGateRequest(
-            reason = GateReason.SEARCH,
+            reason = NativeGateReason.SEARCH,
             path = null,
             search = SearchParamsFactory.fromQuery(query),
             tracks = null,

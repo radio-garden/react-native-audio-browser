@@ -74,9 +74,28 @@ final class BrowseGate {
   /// never met this gate.
   func decide(_ request: NativeGateRequest, report: (GateEvent) -> Void) async -> Gate? {
     let chrome = await decide(request)
-    if chrome != nil, !Task.isCancelled {
-      report(GateEvent(reason: request.reason))
+    if chrome != nil, !Task.isCancelled, let eventReason = GateReason(request.reason) {
+      report(GateEvent(reason: eventReason))
     }
     return chrome
+  }
+}
+
+extension NativeGateReason {
+  init(_ reason: GateReason) {
+    switch reason {
+    case .browse: self = .browse
+    case .search: self = .search
+    }
+  }
+}
+
+private extension GateReason {
+  init?(_ reason: NativeGateReason) {
+    switch reason {
+    case .browse: self = .browse
+    case .search: self = .search
+    case .play: return nil
+    }
   }
 }

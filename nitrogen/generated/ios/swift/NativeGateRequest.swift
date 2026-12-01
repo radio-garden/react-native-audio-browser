@@ -18,7 +18,7 @@ public extension NativeGateRequest {
   /**
    * Create a new instance of `NativeGateRequest`.
    */
-  init(reason: GateReason, path: String?, search: SearchParams?, tracks: [Track]?) {
+  init(reason: NativeGateReason, path: String?, search: SearchParams?, tracks: [Track]?) {
     self.init(reason, { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = path {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -47,7 +47,7 @@ public extension NativeGateRequest {
   }
 
   @inline(__always)
-  var reason: GateReason {
+  var reason: NativeGateReason {
     return self.__reason
   }
   

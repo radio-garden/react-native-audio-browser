@@ -5,8 +5,14 @@ import { LazyNativeEmitter } from '../utils/LazyNativeEmitter'
 
 // MARK: - Wire types (cross the Nitro bridge; native↔JS)
 
-/** Discriminant for gate requests and events. */
-export type GateReason = 'browse' | 'search' | 'play'
+/** Discriminant for gate events. */
+export type GateReason = 'browse' | 'search'
+
+/**
+ * Discriminant for native gate requests.
+ * @internal
+ */
+export type NativeGateReason = GateReason | 'play'
 
 /**
  * Flat wire struct for a gate request (crosses the Nitro bridge).
@@ -14,7 +20,7 @@ export type GateReason = 'browse' | 'search' | 'play'
  * @internal
  */
 export type NativeGateRequest = {
-  reason: GateReason
+  reason: NativeGateReason
   path?: string
   search?: SearchParams
   tracks?: Track[]
@@ -33,9 +39,6 @@ export type GateDecision = { gated: boolean; gate?: Gate }
  * tab bar resolves and serves each gated tab, firing one event per gated tab.
  * There is no library-side dedup; debounce on the consumer side (e.g. record a
  * gate-hit at most once per session).
- *
- * `reason` is `'browse'` or `'search'`. A refused `'play'` request fires no
- * event, so it never opens a gate page.
  */
 export type GateEvent = { reason: GateReason }
 
@@ -47,7 +50,8 @@ export type GateEvent = { reason: GateReason }
  * While the gate is up, a gated browse or search on CarPlay or Android Auto
  * shows this page instead of the content, and a gated voice search (Siri on
  * iOS, Google Assistant on Android, including from the phone) is refused.
- * Playback and the queue are unaffected.
+ * Without a resolver, playback and the queue are unaffected; a resolver can
+ * also refuse what a Siri request plays.
  *
  * - **CarPlay**: plain centered message page. Now Playing keeps its transport
  *   controls but hides the `carPlayNowPlayingButtons`.

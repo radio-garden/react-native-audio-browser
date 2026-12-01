@@ -21,11 +21,13 @@ Derives from: [`axiom-the-apps-callbacks-cannot-stall-the-library`](../CANON.md#
 
 This follows because the checks a gate makes on browse paths and search queries cannot see the tracks a Siri request plays. A resume plays what is already there, and a search can answer from results cached before the app's state changed, such as a sign-out or a change of account. The resolver is the only way the app can say which tracks a listener may hear. A refusal is silent: Siri says it could not play, and no gate page opens. A gate without a resolver still blocks finding and never hearing, as [`GLOSSARY.md`](../GLOSSARY.md#gate) says.
 
-On iOS, `MediaIntentPlayback` asks before a resume plays the current track, before a cold resume restores the persisted session (about the queue it would load: the expanded queue, else the stored queue, else the track), and before a voice search's results replace the queue. A resume or restore plays nothing if another track loaded, or playback started, while the resolver decided. The leaves below hold the decision itself. `MediaIntentPlayback` is outside the Swift package's test target, so only the Build iOS workflow compiles those call sites.
+On iOS, `MediaIntentPlayback` asks before a resume plays the current track or restores the persisted session, and before a voice search replaces the queue. For a cold resume, it passes the expanded queue, else the stored queue, else the track.
+
+A resume or restore plays nothing if another track loaded, active playback started, or the session was cleared while the resolver decided. If launch restore (`setupPlayer({ restore: true })`) already loaded the same session paused, the cold resume starts it.
 
 Platforms: ios
 
-Web has no voice requests. Android does not ask a play request yet: `onPlaybackResumption` and the Assistant's play-from-search would be the places. The gap is named under [`axiom-an-app-sees-one-library-on-every-platform`](../CANON.md#axiom-an-app-sees-one-library-on-every-platform).
+Web has no voice requests. Android does not ask a play request yet, as named under [`axiom-an-app-sees-one-library-on-every-platform`](../CANON.md#axiom-an-app-sees-one-library-on-every-platform).
 
 ### @spec the-resolver-sees-the-tracks-it-decides
 

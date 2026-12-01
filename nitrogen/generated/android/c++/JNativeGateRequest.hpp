@@ -13,18 +13,17 @@
 #include "ArtworkRendering.hpp"
 #include "ArtworkVariants.hpp"
 #include "CardImage.hpp"
-#include "GateReason.hpp"
 #include "HttpMethod.hpp"
 #include "ImageShape.hpp"
 #include "ImageSource.hpp"
 #include "JArtworkRendering.hpp"
 #include "JArtworkVariants.hpp"
 #include "JCardImage.hpp"
-#include "JGateReason.hpp"
 #include "JHttpMethod.hpp"
 #include "JImageShape.hpp"
 #include "JImageSource.hpp"
 #include "JMediaReference.hpp"
+#include "JNativeGateReason.hpp"
 #include "JSearchMode.hpp"
 #include "JSearchParams.hpp"
 #include "JStyleDisplay.hpp"
@@ -33,6 +32,7 @@
 #include "JTrackStyle.hpp"
 #include "JVariant_String_ArtworkVariants.hpp"
 #include "MediaReference.hpp"
+#include "NativeGateReason.hpp"
 #include "SearchMode.hpp"
 #include "SearchParams.hpp"
 #include "StyleDisplay.hpp"
@@ -64,8 +64,8 @@ namespace margelo::nitro::audiobrowser {
     [[nodiscard]]
     NativeGateRequest toCpp() const {
       static const auto clazz = javaClassStatic();
-      static const auto fieldReason = clazz->getField<JGateReason>("reason");
-      jni::local_ref<JGateReason> reason = this->getFieldValue(fieldReason);
+      static const auto fieldReason = clazz->getField<JNativeGateReason>("reason");
+      jni::local_ref<JNativeGateReason> reason = this->getFieldValue(fieldReason);
       static const auto fieldPath = clazz->getField<jni::JString>("path");
       jni::local_ref<jni::JString> path = this->getFieldValue(fieldPath);
       static const auto fieldSearch = clazz->getField<JSearchParams>("search");
@@ -95,12 +95,12 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeGateRequest::javaobject> fromCpp(const NativeGateRequest& value) {
-      using JSignature = JNativeGateRequest(jni::alias_ref<JGateReason>, jni::alias_ref<jni::JString>, jni::alias_ref<JSearchParams>, jni::alias_ref<jni::JArrayClass<JTrack>>);
+      using JSignature = JNativeGateRequest(jni::alias_ref<JNativeGateReason>, jni::alias_ref<jni::JString>, jni::alias_ref<JSearchParams>, jni::alias_ref<jni::JArrayClass<JTrack>>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
-        JGateReason::fromCpp(value.reason),
+        JNativeGateReason::fromCpp(value.reason),
         value.path.has_value() ? jni::make_jstring(value.path.value()) : nullptr,
         value.search.has_value() ? JSearchParams::fromCpp(value.search.value()) : nullptr,
         value.tracks.has_value() ? [&](auto&& __input) {

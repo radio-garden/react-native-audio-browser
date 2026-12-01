@@ -20,7 +20,7 @@ import java.util.Objects
 data class NativeGateRequest(
   @DoNotStrip
   @Keep
-  val reason: GateReason,
+  val reason: NativeGateReason,
   @DoNotStrip
   @Keep
   val path: String?,
@@ -59,7 +59,7 @@ data class NativeGateRequest(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(reason: GateReason, path: String?, search: SearchParams?, tracks: Array<Track>?): NativeGateRequest {
+    private fun fromCpp(reason: NativeGateReason, path: String?, search: SearchParams?, tracks: Array<Track>?): NativeGateRequest {
       return NativeGateRequest(reason, path, search, tracks)
     }
   }

@@ -37,7 +37,9 @@ A difference between platforms is a defect, or a fact of a platform that forces 
 
 **Named gap — native audio tapping:** [`canon/audio-tap.md`](canon/audio-tap.md) is implemented on iOS only (`Platforms: ios`); Android (`TeeAudioProcessor` via ExoPlayer) is not implemented yet.
 
-**Named gap — gate play requests:** the gate's resolver is asked about the tracks a Siri request plays on iOS only ([`canon/gate.md`](canon/gate.md), `Platforms: ios`). Android does not ask a play request yet; its `onPlaybackResumption` and the Assistant's play-from-search are where it would.
+**Named gap — gate play requests:** the gate's resolver is asked about the tracks a Siri request plays on iOS only ([`canon/gate.md`](canon/gate.md), `Platforms: ios`).
+
+Android does not ask a play request yet: Assistant play-from-search does not check resolved tracks, and resume paths (`COMMAND_PLAY_PAUSE`, `onPlaybackResumption`) are shared with Bluetooth and head units. `gateDecision` also gates whenever a gate has no resolver.
 
 ## @axiom the-apps-callbacks-cannot-stall-the-library
 
