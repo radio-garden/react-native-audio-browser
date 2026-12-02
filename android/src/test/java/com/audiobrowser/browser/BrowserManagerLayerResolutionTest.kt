@@ -2,7 +2,6 @@ package com.audiobrowser.browser
 
 import com.audiobrowser.TestFixtures.mediaConfig
 import com.audiobrowser.TestFixtures.track
-import com.audiobrowser.knownBug
 import com.audiobrowser.navigationErrorFor
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
@@ -13,6 +12,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -135,11 +135,12 @@ class BrowserManagerLayerResolutionTest {
   @Test
   fun `a requestResolver that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
     runTest(timeout = 5.seconds) {
-      browserManager.config =
+      val manager = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
+      manager.config =
         BrowserConfig(
           requestResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise }
         )
-      val request = backgroundScope.async { runCatching { browserManager.resolvedRequestConfig() } }
+      val request = backgroundScope.async { runCatching { manager.resolvedRequestConfig() } }
 
       advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
       runCurrent()
@@ -157,9 +158,10 @@ class BrowserManagerLayerResolutionTest {
   @Test
   fun `a browseResolver that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
     runTest(timeout = 5.seconds) {
-      browserManager.config =
+      val manager = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
+      manager.config =
         BrowserConfig(browseResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise })
-      val request = backgroundScope.async { runCatching { browserManager.resolvedBrowseConfig() } }
+      val request = backgroundScope.async { runCatching { manager.resolvedBrowseConfig() } }
 
       advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
       runCurrent()
@@ -177,16 +179,15 @@ class BrowserManagerLayerResolutionTest {
   @Test
   fun `resolveMediaUrl falls back to the media layer when requestResolver never answers`() =
     runTest(timeout = 5.seconds) {
-      browserManager.config =
+      val manager = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
+      manager.config =
         BrowserConfig(
           request = staticConfig("/ignored").copy(baseUrl = "https://api.example.com"),
           requestResolver = { JsPromise<Promise<TransformableRequestConfig>>().promise },
           media = mediaConfig(headers = mapOf("X-Media" to "1")),
         )
       val resolved =
-        backgroundScope.async {
-          browserManager.resolveMediaUrl("/stream/1", track(src = "/stream/1"))
-        }
+        backgroundScope.async { manager.resolveMediaUrl("/stream/1", track(src = "/stream/1")) }
 
       advanceTimeBy(FALLBACK_TIMEOUT - 1.milliseconds)
       runCurrent()
@@ -204,8 +205,9 @@ class BrowserManagerLayerResolutionTest {
   @Test
   fun `a timed-out layer resolver is not kept, so the next request retries`() =
     runTest(timeout = 5.seconds) {
+      val manager = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
       var calls = 0
-      browserManager.config =
+      manager.config =
         BrowserConfig(
           requestResolver = {
             calls += 1
@@ -216,23 +218,24 @@ class BrowserManagerLayerResolutionTest {
             }
           }
         )
-      val first = backgroundScope.async { runCatching { browserManager.resolvedRequestConfig() } }
+      val first = backgroundScope.async { runCatching { manager.resolvedRequestConfig() } }
 
       advanceTimeBy(FALLBACK_TIMEOUT)
       runCurrent()
       assertTrue(first.await().exceptionOrNull() is CallbackException)
 
-      assertEquals("/recovered", browserManager.resolvedRequestConfig()?.path)
+      assertEquals("/recovered", manager.resolvedRequestConfig()?.path)
       assertEquals(2, calls)
     }
 
-  /** @canon bug-requests-during-a-run-each-start-one-on-android */
+  /** @canon spec-requests-during-a-run-share-it */
   @Test
   fun `requests that arrive while a resolver runs share its run`() =
     runTest(timeout = 5.seconds) {
+      val manager = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
       val answer = JsPromise<TransformableRequestConfig>()
       var calls = 0
-      browserManager.config =
+      manager.config =
         BrowserConfig(
           requestResolver = {
             calls += 1
@@ -241,13 +244,15 @@ class BrowserManagerLayerResolutionTest {
               .promise
           }
         )
-      backgroundScope.async { browserManager.resolvedRequestConfig() }
-      backgroundScope.async { browserManager.resolvedRequestConfig() }
+      val first = backgroundScope.async { manager.resolvedRequestConfig() }
+      val second = backgroundScope.async { manager.resolvedRequestConfig() }
       runCurrent()
       answer.resolve(staticConfig("/a"))
       runCurrent()
 
-      knownBug { assertEquals(1, calls) }
+      assertEquals("/a", first.await()?.path)
+      assertEquals("/a", second.await()?.path)
+      assertEquals(1, calls)
     }
 
   /** A viewMoreTitle callback answering from the next of [promises], counting its calls. */
