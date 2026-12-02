@@ -1,3 +1,21 @@
+## [1.0.0-next.30](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.29...v1.0.0-next.30) (2026-12-02)
+
+### Features
+
+* **ios:** let a gate resolver refuse what a Siri request plays ([ccbea32](https://github.com/radio-garden/react-native-audio-browser/commit/ccbea32661a665bda54e3bd5f7aaf018bdd10e20))
+
+### Bug Fixes
+
+* **android:** release settled Promise continuations in AwaitCancellable ([fbc3d9c](https://github.com/radio-garden/react-native-audio-browser/commit/fbc3d9c8000835b796a1b2632bcc190e708a378a))
+* **ios:** derive Siri media-item resolution from MediaIntentCriteria ([31aa68a](https://github.com/radio-garden/react-native-audio-browser/commit/31aa68a4fb014d8c59d916843905a73550e83e74))
+* **ios:** handle cold Siri resume race with launch restore and isolate play gate reason ([1555420](https://github.com/radio-garden/react-native-audio-browser/commit/1555420afa9dc940324dd09e6ab12ae09b765d9f))
+* **ios:** resolve the media items of a Siri play request ([19bdc9b](https://github.com/radio-garden/react-native-audio-browser/commit/19bdc9b725690845cb75c224bc1afce195d0afc9))
+
+### Documentation
+
+* **canon:** specify that a gate resolver can refuse what a Siri request plays ([f643799](https://github.com/radio-garden/react-native-audio-browser/commit/f643799cc310ffb3c79f8cbfaf8b4ad3101f92ac))
+* **gate:** explain how a resolver refuses what a voice request plays ([3ff97dd](https://github.com/radio-garden/react-native-audio-browser/commit/3ff97dd3187b711ff6de768283fd013205a9783d))
+
 ## [1.0.0-next.29](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.28...v1.0.0-next.29) (2026-12-01)
 
 ### Code Refactors
