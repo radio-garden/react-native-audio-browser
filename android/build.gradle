@@ -38,12 +38,12 @@ ktfmt {
 }
 
 tasks.register("format") {
-  dependsOn "ktfmtFormat", "ktfmtFormatInactiveCast"
+  dependsOn "ktfmtFormat"
 }
 
 // Fails instead of rewriting — what CI runs.
 tasks.register("formatCheck") {
-  dependsOn "ktfmtCheck", "ktfmtCheckInactiveCast"
+  dependsOn "ktfmtCheck"
 }
 
 def getExtOrDefault(name) {
@@ -61,24 +61,24 @@ def kotlin_version = getExtOrDefault("kotlinVersion") ?: "1.9.0"
 // Play Services' Cast framework.
 def castEnabled = (getExtOrDefault("castEnabled") ?: "false").toString().toBoolean()
 
-def inactiveCastDirs = castEnabled ? ["src/nocast/java"] : ["src/cast/java", "src/testCast/java"]
+def castSourceDirs = ["src/cast/java", "src/nocast/java", "src/testCast/java"]
 
-tasks.register("ktfmtFormatInactiveCast", com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask) {
-  source = files(inactiveCastDirs)
+tasks.register("ktfmtFormatCast", com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask) {
+  source = files(castSourceDirs)
   include("**/*.kt")
 }
 
-tasks.register("ktfmtCheckInactiveCast", com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask) {
-  source = files(inactiveCastDirs)
+tasks.register("ktfmtCheckCast", com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask) {
+  source = files(castSourceDirs)
   include("**/*.kt")
 }
 
 tasks.named("ktfmtFormat") {
-  dependsOn("ktfmtFormatInactiveCast")
+  dependsOn("ktfmtFormatCast")
 }
 
 tasks.named("ktfmtCheck") {
-  dependsOn("ktfmtCheckInactiveCast")
+  dependsOn("ktfmtCheckCast")
 }
 
 android {

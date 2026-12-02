@@ -43,8 +43,9 @@ internal fun castRouteCategory(receiverApplicationId: String?): String? =
   )
 
 /**
- * Starts Cast with the receiver (the Default Media Receiver when null) and builds its remote player,
- * or returns null without Google Play services. Only the first receiver of the process takes effect.
+ * Starts Cast with the receiver (the Default Media Receiver when null) and builds its remote
+ * player, or returns null without Google Play services. Only the first receiver of the process
+ * takes effect.
  */
 internal fun createCastRemote(context: Context, receiverApplicationId: String?): RemotePlayback? {
   val availability = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
@@ -62,9 +63,7 @@ internal fun createCastRemote(context: Context, receiverApplicationId: String?):
     Timber.w("Cast: the receiver %s takes effect after a restart; %s stays", receiver, initialized)
   }
   val player =
-    RemoteCastPlayer.Builder(context)
-      .setMediaItemConverter(SendingMediaItemConverter())
-      .build()
+    RemoteCastPlayer.Builder(context).setMediaItemConverter(SendingMediaItemConverter()).build()
   return SdkCastRemote(Cast.getSingletonInstance(context), player) { onRegained ->
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     val callback =
@@ -176,7 +175,8 @@ internal class SdkCastRemote(
     asking = request
     request.setResultCallback(
       { result ->
-        // A resume, as any session change, clears [asking]: this answer is then the old connection's.
+        // A resume, as any session change, clears [asking]: this answer is then the old
+        // connection's.
         if (asking !== request) return@setResultCallback
         asking = null
         if (result.status.statusCode != CommonStatusCodes.TIMEOUT || isSuspended) {

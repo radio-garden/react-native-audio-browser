@@ -8,6 +8,7 @@ import com.margelo.nitro.audiobrowser.NativeSetupPlayerOptions
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.Variant_Boolean_AndroidAudioOffloadSettings
 import com.margelo.nitro.audiobrowser.Variant_Boolean_RetryConfig
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -49,15 +50,19 @@ sealed class RetryPolicy {
  */
 @Serializable
 data class PlayerSetupOptions(
+  @SerialName("minBuffer")
   var minBufferMs: Double = DefaultLoadControl.DEFAULT_MIN_BUFFER_MS.toDouble(),
   var audioContentType: AndroidAudioContentType = AndroidAudioContentType.MUSIC,
+  @SerialName("maxBuffer")
   var maxBufferMs: Double = DefaultLoadControl.DEFAULT_MAX_BUFFER_MS.toDouble(),
+  @SerialName("playBuffer")
   var playBufferMs: Double = DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS.toDouble(),
   // null lets AutomaticBufferManager tune it.
-  var rebufferBufferMs: Double? = null,
+  @SerialName("rebufferBuffer") var rebufferBufferMs: Double? = null,
+  @SerialName("backBuffer")
   var backBufferMs: Double = DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS.toDouble(),
   // 0 disables the cache.
-  var maxCacheSizeMb: Double = 0.0,
+  @SerialName("maxCacheSize") var maxCacheSizeMb: Double = 0.0,
   var handleAudioBecomingNoisy: Boolean = true,
   var wakeMode: AndroidPlayerWakeMode = AndroidPlayerWakeMode.NONE,
   var audioOffload: AudioOffloadOptions? = null,

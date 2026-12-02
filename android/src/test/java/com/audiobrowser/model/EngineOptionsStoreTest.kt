@@ -74,13 +74,27 @@ class EngineOptionsStoreTest {
   fun `a field the stored form lacks, as after an upgrade adds one, loads at its default`() {
     val encoded = Json.parseToJsonElement(EngineOptionsStore.encode(everyFieldSet)).jsonObject
     val stored =
-      JsonObject(encoded.mapValues { (_, form) -> JsonObject(form.jsonObject - "maxBufferMs") })
+      JsonObject(encoded.mapValues { (_, form) -> JsonObject(form.jsonObject - "maxBuffer") })
         .toString()
 
     assertEquals(
       everyFieldSet.copy(maxBufferMs = PlayerSetupOptions().maxBufferMs),
       EngineOptionsStore.decode(stored),
     )
+  }
+
+  @Test
+  fun `options stored under legacy key names decode into the renamed properties`() {
+    val legacy =
+      EngineOptionsStore.encode(everyFieldSet)
+        .replace("\"minBufferMs\"", "\"minBuffer\"")
+        .replace("\"maxBufferMs\"", "\"maxBuffer\"")
+        .replace("\"playBufferMs\"", "\"playBuffer\"")
+        .replace("\"rebufferBufferMs\"", "\"rebufferBuffer\"")
+        .replace("\"backBufferMs\"", "\"backBuffer\"")
+        .replace("\"maxCacheSizeMb\"", "\"maxCacheSize\"")
+
+    assertEquals(everyFieldSet, EngineOptionsStore.decode(legacy))
   }
 
   @Test

@@ -1684,7 +1684,7 @@ internal constructor(
     }
   }
 
-  /** [intervalSeconds] in seconds; null stops the progress events. */
+  /** Null stops the progress events. */
   fun setProgressUpdateInterval(intervalSeconds: Double?) {
     progressTimer.setIntervalSeconds(intervalSeconds)
   }

@@ -193,7 +193,7 @@ class PlayerSuppressionTest {
         idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
         focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         val engine = player.exoPlayer
-        // A different maxBuffer each time, so each setup() rebuilds.
+        // A different maxBufferMs each time, so each setup() rebuilds.
         player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0 + i))
         assertSame(engine, player.exoPlayer)
         drop()

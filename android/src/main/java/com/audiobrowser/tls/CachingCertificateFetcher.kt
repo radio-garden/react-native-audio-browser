@@ -179,7 +179,7 @@ class CachingCertificateFetcher(
       // soTimeout is per-read, so a peer drip-feeding handshake bytes would outlast it; the
       // watchdog closes the transport, not the SSLSocket (see Connection).
       withWatchdog(
-        minOf(remainingMs(deadlineNanos), maxOf(connectTimeoutMs, readTimeoutMs).toLong()),
+        minOf(remainingMs(deadlineNanos), readTimeoutMs.toLong()),
         abort = { plain.close() },
       ) {
         val ssl = plainSslSocketFactory.createSocket(plain, host, port, true) as SSLSocket

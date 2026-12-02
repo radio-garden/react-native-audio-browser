@@ -129,7 +129,7 @@ class PlayerSetupTest {
       state ->
       player.setPlaybackState(state)
 
-      // A different maxBuffer each time, so each setup() rebuilds.
+      // A different maxBufferMs each time, so each setup() rebuilds.
       player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0 + i))
 
       assertEquals(listOf("a"), player.tracks.map { it.title })

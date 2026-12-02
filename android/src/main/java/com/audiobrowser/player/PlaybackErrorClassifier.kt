@@ -43,7 +43,7 @@ object PlaybackErrorClassifier {
    * failures, so any other cause is reported as [PlaybackErrorKind.UNREACHABLE].
    */
   fun retryingLoadError(exception: IOException, online: Boolean): PlaybackError {
-    val responseCode = responseCode(exception as Throwable)
+    val responseCode = responseCode(exception)
     // A fixed message per kind, like iOS: raw IOException messages vary between attempts at the
     // same outage, which would defeat the caller's identical-repeat dedupe.
     val (kind, code, message) =
