@@ -13,6 +13,7 @@ import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
@@ -29,7 +30,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +39,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * What the session tells legacy controllers (Android Auto, Bluetooth, the system UI) for each state
@@ -184,7 +183,9 @@ class SessionViewTest {
         }
       )
 
-      idleUntil("three more reconnects") { connections.get() >= 4 }
+      idleUntil("three more reconnects", clockStep = Duration.ofMillis(100)) {
+        connections.get() >= 4
+      }
 
       assertEquals(PlaybackState.BUFFERING, player.playbackState)
       assertEquals(0, states())
@@ -221,16 +222,15 @@ class SessionViewTest {
     player.play()
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, exo ${player.exoPlayer.playbackState}"
-        )
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(
+    what: String,
+    clockStep: Duration = Duration.ofMillis(10),
+    condition: () -> Boolean,
+  ) =
+    sharedIdleUntil(
+      what,
+      clockStep = clockStep,
+      describe = { "${player.playbackState}, exo ${player.exoPlayer.playbackState}" },
+      condition = condition,
+    )
 }

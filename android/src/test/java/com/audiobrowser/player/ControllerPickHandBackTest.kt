@@ -14,6 +14,7 @@ import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.buildService
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.session
 import com.audiobrowser.settled
 import com.audiobrowser.util.TrackFactory
@@ -21,7 +22,6 @@ import com.margelo.nitro.audiobrowser.Track
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -316,14 +316,12 @@ class ControllerPickHandBackTest {
       .settled()
       .also { mediaControllers += it }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    repeat(500) {
-      if (condition()) return
-      shadowOf(Looper.getMainLooper()).idle()
-      Thread.sleep(10)
-    }
-    fail("timed out waiting for $what: ${queueIds()} at ${player.currentIndex}")
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      describe = { "${queueIds()} at ${player.currentIndex}" },
+      condition = condition,
+    )
 
   @Test
   fun `a controller's pick in the queue's list, applied by Media3, skips to it in the queue`() {

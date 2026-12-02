@@ -7,6 +7,7 @@ import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.liveHlsUri
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
@@ -26,7 +27,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -38,7 +38,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 /** A skip to the playing item, from the app or a controller's pick of it, as iOS does it. */
 @RunWith(RobolectricTestRunner::class)
@@ -692,14 +691,11 @@ class SkipInPlaceTest {
     player.play()
   }
 
-  private fun idleUntil(what: String, stepMs: Long = 100, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail("timed out waiting for $what: ${player.playbackState}")
-      ShadowSystemClock.advanceBy(Duration.ofMillis(stepMs))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(what: String, stepMs: Long = 10, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      clockStep = Duration.ofMillis(stepMs),
+      describe = { "${player.playbackState}" },
+      condition = condition,
+    )
 }

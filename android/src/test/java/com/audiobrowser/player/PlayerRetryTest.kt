@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
@@ -16,6 +17,7 @@ import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.liveHlsUri
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
@@ -45,7 +47,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -192,7 +193,6 @@ class PlayerRetryTest {
     player.seekToLiveEdge()
     // ExoPlayer schedules its next step on the clock, which stands still unless advanced.
     idleUntil("the edge loaded while paused") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(10))
       // The player's state can still hold a READY from before the seek; the engine's drops to
       // BUFFERING at once.
       player.exoPlayer.playbackState == MediaPlayer.STATE_READY &&
@@ -206,6 +206,51 @@ class PlayerRetryTest {
     playLiveHls(segments = 3)
     player.pause()
     assertStaysPausedAndIdle()
+  }
+
+  /** @canon spec-a-recovery-of-a-live-stream-starts-at-the-live-edge */
+  @Test
+  fun `retry on a failed live stream seeks to the live edge before preparing`() {
+    play(
+      folder.silentWavUri(Duration.ofMinutes(1)),
+      live = true,
+      retryPolicy = RetryPolicy.Limited(maxRetries = 0),
+    )
+    idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
+
+    player.seekTo(30, TimeUnit.SECONDS)
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(30_000L, player.exoPlayer.currentPosition)
+
+    player.exoPlayer.stop()
+    player.playerListener.onPlayerError(
+      PlaybackException("bad", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+    )
+    idleUntil("terminal error") { player.playbackState == PlaybackState.ERROR }
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+
+    player.prepare()
+    idleUntil("the recovery") {
+      player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE &&
+        player.playbackState in
+          setOf(PlaybackState.LOADING, PlaybackState.BUFFERING, PlaybackState.PLAYING)
+    }
+    assertTrue(player.exoPlayer.currentPosition < 30_000)
+    assertTrue(player.playWhenReady)
+  }
+
+  @Test
+  fun `prepare on a healthy playing live stream does not seek to default position`() {
+    play(folder.silentWavUri(Duration.ofMinutes(1)), live = true)
+    idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
+
+    player.seekTo(30, TimeUnit.SECONDS)
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(30_000L, player.exoPlayer.currentPosition)
+
+    player.prepare()
+    shadowOf(Looper.getMainLooper()).idle()
+    assertTrue(player.exoPlayer.currentPosition >= 30_000L)
   }
 
   /** Not playing, the engine loaded: READY once a load finishes while paused. */
@@ -278,15 +323,11 @@ class PlayerRetryTest {
    */
   private fun awaitHeldIdleEngine() =
     idleUntil("the loop holding the idle engine") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(10))
       player.retryLoop!!.reconnecting && player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
     }
 
   private fun awaitRetry(what: String) =
-    idleUntil(what) {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      player.playbackError?.retrying == true
-    }
+    idleUntil(what, clockStep = Duration.ofMillis(100)) { player.playbackError?.retrying == true }
 
   @Test
   fun `removing a failed current track plays the next`() {
@@ -421,12 +462,14 @@ class PlayerRetryTest {
         .buildUpon()
         .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
         .build()
-    idleUntil("the first bytes") { sent.count == 0L }
+    idleUntil("the first bytes", clockStep = Duration.ZERO) { sent.count == 0L }
 
     player.pause()
     shadowOf(Looper.getMainLooper()).idle()
     drop.countDown()
-    idleUntil("the load given up") { player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE }
+    idleUntil("the load given up", clockStep = Duration.ZERO) {
+      player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE
+    }
     assertStaysPausedAndIdle()
 
     player.play()
@@ -454,8 +497,7 @@ class PlayerRetryTest {
     // terminal.
     play(refusedUrl(), retryPolicy = RetryPolicy.Limited(maxRetries = 1))
     player.observeNetworkConnectivity(scope)
-    idleUntil("the retry gave up") {
-      ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+    idleUntil("the retry gave up", clockStep = Duration.ofSeconds(1)) {
       player.playbackState == PlaybackState.ERROR
     }
     assertTrue(player.exoPlayer.playWhenReady)
@@ -529,9 +571,57 @@ class PlayerRetryTest {
     assertTrue(player.playWhenReady)
 
     focusListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
-    idleUntil("a reconnect once the focus returned") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+    idleUntil("a reconnect once the focus returned", clockStep = Duration.ofMillis(100)) {
       connections.get() > after
+    }
+  }
+
+  @Test
+  fun `a transient focus loss before a 0-delay reconnect holds the reconnect until gain`() {
+    goOnline(context)
+    play(folder.silentWavUri(Duration.ofMinutes(1)), live = true, retryPolicy = endlessRetry)
+    idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
+    advanceSeconds(2)
+
+    player.exoPlayer.stop()
+    player.playerListener.onPlayerError(stuck())
+    focusListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertTrue(player.retryFocus.suppressed)
+    assertTrue(player.playWhenReady)
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+    advanceSeconds(2)
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+
+    focusListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+    idleUntil("a reconnect once the focus returned", clockStep = Duration.ofMillis(100)) {
+      player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE
+    }
+  }
+
+  @Test
+  fun `a delayed focus grant on a 0-delay reconnect holds the reconnect until gain`() {
+    goOnline(context)
+    play(folder.silentWavUri(Duration.ofMinutes(1)), live = true, retryPolicy = endlessRetry)
+    idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
+    advanceSeconds(2)
+
+    val audio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+    audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
+    player.exoPlayer.stop()
+    player.playerListener.onPlayerError(stuck())
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertTrue(player.retryFocus.suppressed)
+    assertTrue(player.playWhenReady)
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+    advanceSeconds(2)
+    assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
+
+    focusListener().onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+    idleUntil("a reconnect once the focus is granted", clockStep = Duration.ofMillis(100)) {
+      player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE
     }
   }
 
@@ -589,8 +679,7 @@ class PlayerRetryTest {
 
     player.forwardingPlayer.seekToNext()
 
-    idleUntil("a request for the next track") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+    idleUntil("a request for the next track", clockStep = Duration.ofMillis(100)) {
       paths.any { it.contains("/two") }
     }
     server.close()
@@ -646,8 +735,7 @@ class PlayerRetryTest {
     }
     play("http://127.0.0.1:${server.localPort}/live", retryPolicy = endlessRetry)
     awaitRetry("a pending retry")
-    idleUntil("a reconnect in flight") {
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+    idleUntil("a reconnect in flight", clockStep = Duration.ofMillis(100)) {
       connections.get() >= 2
     }
 
@@ -802,10 +890,39 @@ class PlayerRetryTest {
   /** A closed port: the load fails at once, and with no retries the failure is terminal. */
   private fun failTerminally(vararg next: String) {
     play(refusedUrl(), *next, retryPolicy = RetryPolicy.Limited(maxRetries = 0))
-    idleUntil("a terminal error") {
-      ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+    idleUntil("a terminal error", clockStep = Duration.ofSeconds(1)) {
       player.playbackState == PlaybackState.ERROR
     }
+  }
+
+  @Test
+  fun `RetryPolicy Infinite uses 120s recovery and 12s first-connect default budgets`() {
+    goOnline(context)
+    player.setup(PlayerSetupOptions(retryPolicy = RetryPolicy.Infinite()))
+    val loop = player.retryLoop!!
+    val t0 = SystemClock.elapsedRealtime()
+
+    loop.loadStarted()
+    loop.playIntentChanged(true)
+    assertEquals(t0 + 120_000L, loop.deadlineMs)
+
+    loop.connectionFailed(inPlace = false, atMs = t0)
+    assertEquals(t0 + 12_000L, loop.deadlineMs)
+  }
+
+  @Test
+  fun `RetryPolicy Limited with null budgets uses 120s recovery and 12s first-connect defaults`() {
+    goOnline(context)
+    player.setup(PlayerSetupOptions(retryPolicy = RetryPolicy.Limited(maxRetries = 1)))
+    val loop = player.retryLoop!!
+    val t0 = SystemClock.elapsedRealtime()
+
+    loop.loadStarted()
+    loop.playIntentChanged(true)
+    assertEquals(t0 + 120_000L, loop.deadlineMs)
+
+    loop.connectionFailed(inPlace = false, atMs = t0)
+    assertEquals(t0 + 12_000L, loop.deadlineMs)
   }
 
   private fun play(
@@ -835,16 +952,17 @@ class PlayerRetryTest {
       if (internet) shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, " +
-            "exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
-        )
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(
+    what: String,
+    clockStep: Duration = Duration.ofMillis(10),
+    condition: () -> Boolean,
+  ) =
+    sharedIdleUntil(
+      what,
+      clockStep = clockStep,
+      describe = {
+        "${player.playbackState}, exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
+      },
+      condition = condition,
+    )
 }

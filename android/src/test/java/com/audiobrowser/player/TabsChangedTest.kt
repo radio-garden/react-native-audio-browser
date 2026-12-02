@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import com.audiobrowser.buildService
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.session
 import com.audiobrowser.util.BrowserPathHelper
@@ -30,14 +31,8 @@ class TabsChangedTest {
   private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
   // Some notifies hop through a background dispatcher before they reach main.
-  private fun idleUntil(done: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 2_000
-    while (!done() && System.currentTimeMillis() < deadline) {
-      idle()
-      Thread.sleep(10)
-    }
-    idle()
-  }
+  private fun idleUntil(done: () -> Boolean) =
+    sharedIdleUntil("tabs change", timeout = java.time.Duration.ofSeconds(2), condition = done)
 
   @Test
   fun `a tabs change tells a browser subscribed to the root to re-query it`() {

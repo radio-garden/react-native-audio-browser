@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
@@ -23,7 +24,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -337,18 +337,18 @@ class PlayerSuppressionTest {
     }
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, " +
-            "exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
-        )
-      Thread.sleep(10)
-      idle()
-    }
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      afterIdle = {
+        if (C.TRACK_TYPE_AUDIO !in player.exoPlayer.trackSelectionParameters.disabledTrackTypes)
+          disableAudio()
+      },
+      describe = {
+        "${player.playbackState}, exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
+      },
+      condition = condition,
+    )
 
   private fun idle() {
     shadowOf(Looper.getMainLooper()).idle()
