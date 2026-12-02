@@ -2,10 +2,12 @@ package com.audiobrowser.util
 
 import com.margelo.nitro.core.Promise
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -62,8 +64,12 @@ internal suspend fun <T> withTimeoutAsFailure(
 
 private suspend fun <T> Promise<T>.settled(rejection: (Throwable) -> Throwable = { it }): T =
   suspendCancellableCoroutine { c ->
-    then { c.resume(it) }
-    catch { c.resumeWithException(rejection(it)) }
+    val pending = AtomicReference<CancellableContinuation<T>?>(c)
+    c.invokeOnCancellation { pending.set(null) }
+    then { value -> pending.getAndSet(null)?.resume(value) }
+    if (pending.get() != null) {
+      catch { error -> pending.getAndSet(null)?.resumeWithException(rejection(error)) }
+    }
   }
 
 private val JS_ERROR_NAME = Regex("""^(?:[A-Za-z_$][A-Za-z0-9_$]*)?Error: """)
