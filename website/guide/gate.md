@@ -8,7 +8,7 @@ A **Gate** replaces the browse content on **CarPlay**, **Android Auto** and **An
 
 Use it when part of your catalog is premium, login-only or region-locked, and you want to block it in the car without building a separate UI there.
 
-One rule worth keeping in mind: **a Gate blocks _finding_, never _hearing_.** Whatever is already playing keeps going, a voice "resume" is never gated, and the queue is left alone. On Android, a car's play of an `id` through [`findTrack`](/guide/browser#playing-an-id-that-was-never-browsed) isn't gated either.
+One rule worth keeping in mind: **a Gate blocks _finding_, never _hearing_.** Whatever is already playing keeps going, and the queue is left alone. A voice "resume" is never gated by the Gate's message; only a resolver can refuse it (see [Refusing what a voice request plays](#refusing-what-a-voice-request-plays)). On Android, a car's play of an `id` through [`findTrack`](/guide/browser#playing-an-id-that-was-never-browsed) isn't gated either.
 
 A voice request to play something new is a search. The Gate refuses it unless your resolver lets search through (see [Gating some requests, not others](#gating-some-requests-not-others)).
 
@@ -64,7 +64,7 @@ Pass a [**resolver**](/api/features/gate/#gateresolver) as the second argument. 
 - return **`true`** — gate it with the default message (the first `setGate` argument)
 - return a [**gate object**](/api/features/gate/#gate) `{ title, message? }` — gate it with a different message, just for this one
 
-The [request](/api/features/gate/#gaterequest) tells you what's being asked: `request.kind` is `'browse'` or `'search'`. A browse request carries a `request.path`; a search request carries `request.params` (the parsed query — see the [Search](/guide/search) guide).
+The [request](/api/features/gate/#gaterequest) tells you what's being asked: `request.kind` is `'browse'`, `'search'` or `'play'`. A browse request carries a `request.path`; a search request carries `request.params` (the parsed query — see the [Search](/guide/search) guide); a play request carries `request.tracks` (see [Refusing what a voice request plays](#refusing-what-a-voice-request-plays)).
 
 The common case — **gate browsing, but leave search open** — so users can still play by voice:
 
@@ -99,9 +99,10 @@ Because the resolver sees the request, you can also gate by path — block one p
 
 ```ts
 setGate({ title: 'Premium', message: 'Subscribe to unlock.' }, (request) => {
-  if (request.kind === 'search') return false // search allowed
-  if (request.path.startsWith('/premium')) return true // gate this branch
-  return false // everything else
+  if (request.kind === 'browse') {
+    return request.path.startsWith('/premium') // gate this branch
+  }
+  return false // search and play allowed
 })
 ```
 
@@ -112,7 +113,10 @@ setGate({ title: 'Premium', message: 'Subscribe to unlock.' }, (request) => {
   if (request.kind === 'search') {
     return request.params.genre === 'premium' // gate premium genres
   }
-  return request.path.startsWith('/premium')
+  if (request.kind === 'browse') {
+    return request.path.startsWith('/premium')
+  }
+  return false
 })
 ```
 
@@ -125,6 +129,28 @@ setGate((request) => request.kind === 'browse')
 ```
 
 If the resolver throws, the gate **fails closed** — the library gates the request rather than leak content. A deliberate `return false` is the only thing that lets a request through.
+
+## Refusing what a voice request plays
+
+On iOS, a resolver is also asked about the tracks a Siri request is about to play, as a `'play'` request carrying `request.tracks`:
+
+- before a "resume" plays the current track, or restores the persisted session (with the queue it would restore);
+- before a voice search's results replace the queue. Results can come from a cache that outlived the state that produced them, such as a sign-out or a change of account.
+
+Return `true` (or a gate object) to refuse it: Siri answers that it couldn't play, and nothing changes. A `'play'` request never shows gate chrome and never fires `onGate`. Without a resolver, or with no gate up, a play request is always allowed. If the resolver throws, the request is refused.
+
+```ts
+setGate((request) => {
+  if (request.kind === 'play') {
+    return !request.tracks.every((track) => isEntitled(track.id)) // your code
+  }
+  return request.kind === 'browse'
+})
+```
+
+A resolver that assumes every request is a `'browse'` or a `'search'` now gets `'play'` requests too. For example, `request.path.startsWith(...)` throws on a play request, and a throw refuses it. Check `request.kind` first.
+
+Android does not ask `'play'` requests yet.
 
 ## Reacting to gate hits
 

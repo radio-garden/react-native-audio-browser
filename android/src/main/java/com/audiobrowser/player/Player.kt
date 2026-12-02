@@ -61,6 +61,7 @@ import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
 import com.margelo.nitro.audiobrowser.ImageContext
 import com.margelo.nitro.audiobrowser.ImageSource
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
@@ -1340,7 +1341,12 @@ internal constructor(
     val audioBrowser = awaitBrowser(FailedRequestKind.PLAYFROMSEARCH)
     val gateOutcome =
       audioBrowser.gateDecision(
-        NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params)
+        NativeGateRequest(
+          reason = NativeGateReason.SEARCH,
+          path = null,
+          search = params,
+          tracks = null,
+        )
       )
     if (gateOutcome.gated) {
       Timber.i("Voice search refused: request is gated")

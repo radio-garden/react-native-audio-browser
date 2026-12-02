@@ -4,7 +4,7 @@ import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateDecision
-import com.margelo.nitro.audiobrowser.GateReason
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.core.Promise
 import kotlin.time.Duration.Companion.seconds
@@ -44,7 +44,7 @@ class GateDecisionTest {
     return browser
   }
 
-  private val request = NativeGateRequest(GateReason.SEARCH, null, null)
+  private val request = NativeGateRequest(NativeGateReason.SEARCH, null, null, null)
 
   @Test
   fun `a decision whose caller is cancelled while it waits returns nothing`() = runTest {

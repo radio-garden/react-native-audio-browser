@@ -135,6 +135,7 @@
       "canon/controllers.md",
       "canon/now-playing.md",
       "canon/restore.md",
+      "canon/gate.md",
       "canon/audio-tap.md"
     ],
     "suites": "canon/platforms",

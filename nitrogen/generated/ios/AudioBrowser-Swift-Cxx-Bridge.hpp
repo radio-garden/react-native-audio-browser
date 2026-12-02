@@ -100,6 +100,8 @@ namespace margelo::nitro::audiobrowser { struct MediaRequestConfig; }
 namespace margelo::nitro::audiobrowser { struct MediaTransformParams; }
 // Forward declaration of `NativeAndroidSetupOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeAndroidSetupOptions; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `NativeGateRequest` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `NativeIOSSetupOptions` to properly resolve imports.
@@ -266,6 +268,7 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "MediaRequestConfig.hpp"
 #include "MediaTransformParams.hpp"
 #include "NativeAndroidSetupOptions.hpp"
+#include "NativeGateReason.hpp"
 #include "NativeGateRequest.hpp"
 #include "NativeIOSSetupOptions.hpp"
 #include "NativeRouteEntry.hpp"

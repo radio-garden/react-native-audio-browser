@@ -68,6 +68,7 @@ let package = Package(
         "RemoteCommand/RemoteCommandCallbacks.swift",
         "RemoteCommand/RemoteCommandController.swift",
         "CarPlay/MediaIntentCriteria.swift",
+        "CarPlay/MediaIntentPlayback.swift",
         "Player/PersistedPlaybackState.swift",
         "Player/PlaybackPersistence.swift",
         "Player/PlaybackRestore.swift",

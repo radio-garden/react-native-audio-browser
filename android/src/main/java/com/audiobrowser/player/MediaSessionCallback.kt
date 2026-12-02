@@ -40,6 +40,7 @@ import com.margelo.nitro.audiobrowser.FormattedNavigationError
 import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NavigationError
 import com.margelo.nitro.audiobrowser.NavigationErrorType
@@ -306,7 +307,12 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     if (parentId != BrowserPathHelper.ROOT_PATH) {
       val outcome =
         audioBrowser.gateDecision(
-          NativeGateRequest(reason = GateReason.BROWSE, path = parentId, search = null)
+          NativeGateRequest(
+            reason = NativeGateReason.BROWSE,
+            path = parentId,
+            search = null,
+            tracks = null,
+          )
         )
       if (outcome.gated) {
         audioBrowser.onGate(GateEvent(GateReason.BROWSE))
@@ -518,9 +524,10 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
           .awaitBrowser(null)
           .gateDecision(
             NativeGateRequest(
-              reason = GateReason.BROWSE,
+              reason = NativeGateReason.BROWSE,
               path = BrowserPathHelper.GATE_PATH,
               search = null,
+              tracks = null,
             )
           )
       if (!outcome.gated) return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
@@ -676,9 +683,10 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val searchOutcome =
         audioBrowser.gateDecision(
           NativeGateRequest(
-            reason = GateReason.SEARCH,
+            reason = NativeGateReason.SEARCH,
             path = null,
             search = SearchParamsFactory.fromQuery(query),
+            tracks = null,
           )
         )
       // Search is gated with the browse tree, or it would route around the gate. One result: the
@@ -812,9 +820,10 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val searchOutcome =
         audioBrowser.gateDecision(
           NativeGateRequest(
-            reason = GateReason.SEARCH,
+            reason = NativeGateReason.SEARCH,
             path = null,
             search = SearchParamsFactory.fromQuery(query),
+            tracks = null,
           )
         )
       // The one result onSearch announced for a gated search.

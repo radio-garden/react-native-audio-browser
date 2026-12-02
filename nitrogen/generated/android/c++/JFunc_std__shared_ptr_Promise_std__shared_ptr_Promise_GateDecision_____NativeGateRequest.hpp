@@ -26,14 +26,38 @@
 #include "JGate.hpp"
 #include <string>
 #include "JNativeGateRequest.hpp"
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "NativeGateReason.hpp"
+#include "JNativeGateReason.hpp"
 #include "SearchParams.hpp"
 #include "JSearchParams.hpp"
 #include "SearchMode.hpp"
 #include "JSearchMode.hpp"
 #include "MediaReference.hpp"
 #include "JMediaReference.hpp"
+#include "Track.hpp"
+#include <vector>
+#include "JTrack.hpp"
+#include "ArtworkVariants.hpp"
+#include <variant>
+#include "JVariant_String_ArtworkVariants.hpp"
+#include "JArtworkVariants.hpp"
+#include "ImageSource.hpp"
+#include "JImageSource.hpp"
+#include "HttpMethod.hpp"
+#include "JHttpMethod.hpp"
+#include <unordered_map>
+#include "TrackRequest.hpp"
+#include "JTrackRequest.hpp"
+#include "TrackStyle.hpp"
+#include "JTrackStyle.hpp"
+#include "StyleDisplay.hpp"
+#include "JStyleDisplay.hpp"
+#include "ArtworkRendering.hpp"
+#include "JArtworkRendering.hpp"
+#include "ImageShape.hpp"
+#include "JImageShape.hpp"
+#include "CardImage.hpp"
+#include "JCardImage.hpp"
 
 namespace margelo::nitro::audiobrowser {
 

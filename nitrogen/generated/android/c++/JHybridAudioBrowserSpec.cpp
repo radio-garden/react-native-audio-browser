@@ -89,10 +89,12 @@ namespace margelo::nitro::audiobrowser { struct GateDecision; }
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `Gate` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Gate; }
-// Forward declaration of `GateReason` to properly resolve imports.
-namespace margelo::nitro::audiobrowser { enum class GateReason; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `GateEvent` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct GateEvent; }
+// Forward declaration of `GateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class GateReason; }
 // Forward declaration of `ChapterMetadata` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `TrackMetadata` to properly resolve imports.
@@ -335,11 +337,13 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "Gate.hpp"
 #include "JGate.hpp"
 #include "JNativeGateRequest.hpp"
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "NativeGateReason.hpp"
+#include "JNativeGateReason.hpp"
 #include "GateEvent.hpp"
 #include "JFunc_void_GateEvent.hpp"
 #include "JGateEvent.hpp"
+#include "GateReason.hpp"
+#include "JGateReason.hpp"
 #include "JFunc_void_bool.hpp"
 #include "ChapterMetadata.hpp"
 #include "JFunc_void_std__vector_ChapterMetadata_.hpp"

@@ -417,7 +417,7 @@ An app-imposed block on browsing and **Search** from External Surfaces, set with
 
 While a Gate is up, **Tab**s stay visible, but a gated browse level shows a single message in place of its content: a full-page view on CarPlay, a list tile on Android Auto. A gated search on Android Auto shows the same tile as its only result; a gated voice play-from-search (Siri, Google Assistant, including from the phone) is refused.
 
-An optional resolver decides per request, by browse path or search query, whether that request is gated. If the resolver throws, the request is gated. The **Player**, the **Queue**, and **Now Playing** are unaffected: a Gate blocks _finding_ content, never _hearing_ it.
+An optional resolver decides per request, by browse path or search query, whether that request is gated. If the resolver throws, the request is gated. The **Player**, the **Queue**, and **Now Playing** are unaffected: a Gate blocks _finding_ content, never _hearing_ it. The one exception is the resolver's own: on iOS it is also asked about the tracks a Siri request is about to play (a resume, or a voice search's results), and can refuse them. A Gate without a resolver never does.
 
 _Avoid_: Browse Gate (its former name, still on the internal iOS type `BrowseGate`), Paywall (one app's reason for a gate, not the concept), error page (a gate is deliberate app state, not a `NavigationError`), lock screen (that's an External Surface).
 

@@ -1,11 +1,18 @@
+import type { Track } from '../types'
 import type { SearchParams } from '../types/browser'
 import { nativeBrowser } from '../native'
 import { LazyNativeEmitter } from '../utils/LazyNativeEmitter'
 
 // MARK: - Wire types (cross the Nitro bridge; native↔JS)
 
-/** Discriminant for gate requests and events. */
+/** Discriminant for gate events. */
 export type GateReason = 'browse' | 'search'
+
+/**
+ * Discriminant for native gate requests.
+ * @internal
+ */
+export type NativeGateReason = GateReason | 'play'
 
 /**
  * Flat wire struct for a gate request (crosses the Nitro bridge).
@@ -13,9 +20,10 @@ export type GateReason = 'browse' | 'search'
  * @internal
  */
 export type NativeGateRequest = {
-  reason: GateReason
+  reason: NativeGateReason
   path?: string
   search?: SearchParams
+  tracks?: Track[]
 }
 
 /**
@@ -42,7 +50,8 @@ export type GateEvent = { reason: GateReason }
  * While the gate is up, a gated browse or search on CarPlay or Android Auto
  * shows this page instead of the content, and a gated voice search (Siri on
  * iOS, Google Assistant on Android, including from the phone) is refused.
- * Playback and the queue are unaffected.
+ * Without a resolver, playback and the queue are unaffected; a resolver can
+ * also refuse what a Siri request plays.
  *
  * - **CarPlay**: plain centered message page. Now Playing keeps its transport
  *   controls but hides the `carPlayNowPlayingButtons`.
@@ -68,11 +77,21 @@ export type NativeGate = Gate
 /**
  * Describes the request being decided by a {@link GateResolver}.
  * Discriminated by `kind`: `'browse'` for content navigation, `'search'` for
- * voice/manual search queries.
+ * voice/manual search queries, `'play'` for the tracks a voice request is
+ * about to play.
+ *
+ * A `'play'` request is asked only of a resolver: a gate without one never
+ * refuses it. It is never served as gate chrome and never fires
+ * {@link onGate}; a gated one is refused silently.
+ *
+ * @platform ios `'play'` is asked by Siri only: before a resume plays the
+ * current or persisted track, and before a voice search's results replace the
+ * queue. Android does not ask it yet.
  */
 export type GateRequest =
   | { kind: 'browse'; path: string }
   | { kind: 'search'; params: SearchParams }
+  | { kind: 'play'; tracks: Track[] }
 
 /**
  * Decides per request whether to gate.
@@ -98,6 +117,8 @@ function toPublicRequest(req: NativeGateRequest): GateRequest {
       // native contract with `!` so we never hand consumer code a SearchParams
       // with its required `query` field missing.
       return { kind: 'search', params: req.search! }
+    case 'play':
+      return { kind: 'play', tracks: req.tracks ?? [] }
     default: {
       const _exhaustive: never = req.reason
       throw new Error(`Unhandled GateReason: ${String(_exhaustive)}`)

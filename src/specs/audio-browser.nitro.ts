@@ -141,9 +141,10 @@ export interface AudioBrowser extends HybridObject<{
   // MARK: gate
   /**
    * Records the gate's default chrome (undefined for resolver-only) and whether
-   * a per-request resolver is active. While a gate is set, the four car
-   * enforcement sites consult `resolveGate` per request (skipping the JS hop
-   * when `hasResolver` is false — every request is gated with the default).
+   * a per-request resolver is active. While a gate is set, browse and search
+   * enforcement sites consult `resolveGate` per request when `hasResolver` is
+   * true, or gate with the default when false; Siri play requests on iOS ask
+   * `resolveGate` only when `hasResolver` is true.
    */
   setGate(gate: NativeGate | undefined, hasResolver: boolean): void
   /** Clears the gate, restoring tab content and keeping selection. */
