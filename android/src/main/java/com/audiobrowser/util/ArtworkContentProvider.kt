@@ -178,25 +178,19 @@ class ArtworkContentProvider : ContentProvider() {
     @JvmField internal var resolveTimeoutMsOverride: Long? = null
 
     /**
-     * Discards the previous process's artwork files, which are stale. Best-effort. The directory is
-     * renamed at once, so files the provider writes next never land in it, and deleted on [scope],
-     * along with any stale directory a killed process left behind.
+     * Sweeps any orphaned `.png.tmp` files left by a killed encode and any legacy `-stale-`
+     * directories from older versions, leaving cached `.png` files intact across restarts.
      */
-    internal fun discardStaleArtwork(cacheDir: File, scope: CoroutineScope) {
+    internal fun cleanUpArtworkCache(cacheDir: File, scope: CoroutineScope) {
       val stalePrefix = "$ARTWORK_SUBDIR-stale-"
       val artworkDir = File(cacheDir, ARTWORK_SUBDIR)
-      val renamed = runCatching {
-        artworkDir.renameTo(File(cacheDir, stalePrefix + System.nanoTime()))
-      }
-      if (renamed.getOrNull() != true && artworkDir.exists()) {
-        Timber.w(
-          "Could not rename the stale artwork in $artworkDir; it stays, pruned to the cache limit"
-        )
-      }
       scope.launch {
         cacheDir
           .listFiles { f -> f.name.startsWith(stalePrefix) }
           ?.forEach { runCatching { it.deleteRecursively() } }
+        artworkDir
+          .listFiles { f -> f.isFile && f.name.endsWith(".png.tmp") }
+          ?.forEach { runCatching { it.delete() } }
       }
     }
   }

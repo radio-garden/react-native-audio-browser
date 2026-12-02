@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -19,7 +18,7 @@ class DiscardStaleArtworkTest {
 
   @Before
   fun setUp() {
-    cacheDir = Files.createTempDirectory("discard-stale-artwork").toFile()
+    cacheDir = Files.createTempDirectory("clean-up-artwork-cache").toFile()
   }
 
   @After
@@ -27,7 +26,8 @@ class DiscardStaleArtworkTest {
     cacheDir.deleteRecursively()
   }
 
-  private fun filesUnderCache(): List<File> = cacheDir.walkTopDown().filter { it.isFile }.toList()
+  private fun filesUnderCache(): List<String> =
+    cacheDir.walkTopDown().filter { it.isFile }.map { it.name }.sorted().toList()
 
   private fun writeArtwork(dir: File, name: String) {
     dir.mkdirs()
@@ -35,45 +35,33 @@ class DiscardStaleArtworkTest {
   }
 
   @Test
-  fun `the files are deleted on the scope, not by the caller`() = runTest {
-    writeArtwork(File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR), "a.png")
-
-    ArtworkContentProvider.discardStaleArtwork(
-      cacheDir,
-      CoroutineScope(StandardTestDispatcher(testScheduler)),
-    )
-
-    assertFalse(File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR).exists())
-    assertEquals(listOf("a.png"), filesUnderCache().map { it.name })
-    advanceUntilIdle()
-    assertEquals(emptyList<File>(), filesUnderCache())
-  }
-
-  @Test
-  fun `a file written after the call survives the delete`() = runTest {
+  fun `cached png files survive startup cleanup`() = runTest {
     val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
-    writeArtwork(artworkDir, "old.png")
+    writeArtwork(artworkDir, "a.png")
+    writeArtwork(artworkDir, "b.png")
 
-    ArtworkContentProvider.discardStaleArtwork(
+    ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
     )
-    writeArtwork(artworkDir, "new.png")
     advanceUntilIdle()
 
-    assertEquals(listOf("new.png"), filesUnderCache().map { it.name })
+    assertEquals(listOf("a.png", "b.png"), filesUnderCache())
   }
 
   @Test
-  fun `a delete a previous process left unfinished is finished`() = runTest {
+  fun `orphaned tmp files and legacy stale directories are removed`() = runTest {
+    val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
+    writeArtwork(artworkDir, "kept.png")
+    writeArtwork(artworkDir, "partial.png.tmp")
     writeArtwork(File(cacheDir, "${ArtworkContentProvider.ARTWORK_SUBDIR}-stale-1"), "left.png")
 
-    ArtworkContentProvider.discardStaleArtwork(
+    ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
     )
     advanceUntilIdle()
 
-    assertEquals(emptyList<File>(), filesUnderCache())
+    assertEquals(listOf("kept.png"), filesUnderCache())
   }
 }

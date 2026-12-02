@@ -121,8 +121,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
           player.browser?.browserManager?.displayArtworkSource(url, ImageContext(size, size))
         },
       )
-    // Before the provider can serve, so it never reads or writes the stale files.
-    ArtworkContentProvider.discardStaleArtwork(cacheDir, artworkScope)
+    ArtworkContentProvider.cleanUpArtworkCache(cacheDir, artworkScope)
     CoilArtworkLoaderHolder.set(artworkProviderDeps!!)
 
     val openAppIntent =
