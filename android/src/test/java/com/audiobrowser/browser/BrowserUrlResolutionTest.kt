@@ -16,6 +16,7 @@ import com.margelo.nitro.core.Promise
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -181,6 +182,7 @@ class BrowserUrlResolutionTest {
   @Test
   fun `resolveMediaUrl falls back to the layered config when media resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
+      val bm = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
       val silent = JsPromise<RequestConfig>()
       bm.config =
         BrowserConfig(
@@ -272,6 +274,7 @@ class BrowserUrlResolutionTest {
   /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
   @Test
   fun `a browseResolver that never answers does not hold a relative media src`() = runTest {
+    val bm = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
     bm.config =
       BrowserConfig(
         requestResolver = { nested(transformableConfig(baseUrl = "https://api.example.com")) },
@@ -289,6 +292,7 @@ class BrowserUrlResolutionTest {
   /** @canon spec-a-browse-resolver-that-never-answers-does-not-hold-media-and-search */
   @Test
   fun `a browseResolver that never answers does not hold now-playing artwork`() = runTest {
+    val bm = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
     val nowPlayingArtwork = artworkConfig(query = mapOf("sig" to "xyz"))
     bm.config =
       BrowserConfig(
@@ -335,6 +339,7 @@ class BrowserUrlResolutionTest {
   @Test
   fun `resolveArtworkUrl gives no artwork when artwork resolveSync never answers`() =
     runTest(timeout = 5.seconds) {
+      val bm = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
       val silent = JsPromise<RequestConfig>()
       bm.config = BrowserConfig(artwork = artworkConfig(resolveSync = { silent.promise }))
       val source =
@@ -356,6 +361,7 @@ class BrowserUrlResolutionTest {
   @Test
   fun `resolveArtworkUrl gives no artwork when the artwork transformSync never answers`() =
     runTest(timeout = 5.seconds) {
+      val bm = BrowserManager(pageContext = StandardTestDispatcher(testScheduler))
       val silent = JsPromise<RequestConfig>()
       bm.config = BrowserConfig(artwork = artworkConfig(transformSync = { silent.promise }))
       val source =
@@ -570,5 +576,71 @@ class BrowserUrlResolutionTest {
   fun `unattributedArtworkSource returns null when there are no static headers`() = runTest {
     bm.config = BrowserConfig()
     assertNull(bm.unattributedArtworkSource("https://img/x.png"))
+  }
+
+  @Test
+  fun `resolveArtworkUrl passes track artwork path to request transform and keeps its rewrite`() =
+    runTest {
+      var seenPath: String? = null
+      bm.config =
+        BrowserConfig(
+          request =
+            transformableConfig()
+              .copy(
+                transform = { config, _ ->
+                  seenPath = config.path
+                  nested(config.copy(path = "/rewritten.png"))
+                }
+              ),
+          artwork = artworkConfig(baseUrl = "https://img.example.com"),
+        )
+      val source = bm.resolveArtworkUrl(track(artwork = "/orig.png"))
+      assertEquals("/orig.png", seenPath)
+      assertEquals("https://img.example.com/rewritten.png", source?.uri)
+    }
+
+  @Test
+  fun `resolveArtworkUrl passes track artwork path to request transformSync`() = runTest {
+    var seenPath: String? = null
+    bm.config =
+      BrowserConfig(
+        request =
+          transformableConfig()
+            .copy(
+              transformSync = { config, _ ->
+                seenPath = config.path
+                JsPromise<RequestConfig>()
+                  .apply { resolve(config.copy(path = "/sync.png")) }
+                  .promise
+              }
+            ),
+        artwork = artworkConfig(baseUrl = "https://img.example.com"),
+      )
+    val source = bm.resolveArtworkUrl(track(artwork = "/orig.png"))
+    assertEquals("/orig.png", seenPath)
+    assertEquals("https://img.example.com/sync.png", source?.uri)
+  }
+
+  @Test
+  fun `resolveArtworkUrl ignores static request path and keeps track artwork`() = runTest {
+    bm.config =
+      BrowserConfig(
+        request = transformableConfig(baseUrl = "https://img.example.com", path = "/ignored.png"),
+        artwork = artworkConfig(),
+      )
+    val source = bm.resolveArtworkUrl(track(artwork = "/orig.png"))
+    assertEquals("https://img.example.com/orig.png", source?.uri)
+  }
+
+  /** @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path */
+  @Test
+  fun `resolveArtworkUrl replaces track artwork when artwork layer sets static path`() = runTest {
+    bm.config =
+      BrowserConfig(
+        request = transformableConfig(baseUrl = "https://img.example.com"),
+        artwork = artworkConfig(path = "/override.png"),
+      )
+    val source = bm.resolveArtworkUrl(track(artwork = "/orig.png"))
+    assertEquals("https://img.example.com/override.png", source?.uri)
   }
 }
