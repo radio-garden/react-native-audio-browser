@@ -28,8 +28,8 @@ final class MediaLoader {
 
   private(set) var asset: AVURLAsset?
 
-  /// Milliseconds, applied as the item's `preferredForwardBufferDuration`.
-  var bufferDuration: Double = 0
+  /// Applied as the item's `preferredForwardBufferDuration`.
+  var bufferDurationMs: Double = 0
 
   enum Event {
     case prepared(AVPlayerItem)
@@ -58,7 +58,7 @@ final class MediaLoader {
   /// flight; the previous asset's loads stay current, and can still report, until the new
   /// resolve loads an asset (an invalid source leaves them current).
   /// - Parameter shortStartBuffer: The item's forward buffer is 1 s, or the configured one when
-  ///   shorter, until its owner restores `bufferDuration`. An item becomes ready only once its
+  ///   shorter, until its owner restores `bufferDurationMs`. An item becomes ready only once its
   ///   forward buffer is filled: by default about 4.5 s of a progressive stream, whatever the bitrate.
   func resolveAndLoad(src: String, track: Track? = nil, shortStartBuffer: Bool = false) {
     mediaResolverTask?.cancel()
@@ -134,8 +134,8 @@ final class MediaLoader {
         }
         let avItem = AVPlayerItem(asset: pendingAsset)
         avItem.preferredForwardBufferDuration = shortStartBuffer
-          ? min(1, bufferDuration > 0 ? bufferDuration / 1000 : 1)
-          : bufferDuration / 1000
+          ? min(1, bufferDurationMs > 0 ? bufferDurationMs / 1000 : 1)
+          : bufferDurationMs / 1000
         onEvent?(.prepared(avItem))
       } catch {
         guard isCurrent(pendingAsset) else { return }
@@ -183,6 +183,7 @@ final class MediaLoader {
     if let userAgent, !userAgent.isEmpty, !merged.hasHeader("User-Agent") {
       merged["User-Agent"] = userAgent
     }
+    // Undocumented AVFoundation option key: Apple provides no public SDK constant for custom HTTP headers on AVURLAsset.
     return merged.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": merged]
   }
 

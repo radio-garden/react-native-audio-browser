@@ -25,10 +25,10 @@ import com.audiobrowser.browser.displayArtworkSource
 import com.audiobrowser.player.Player
 import com.audiobrowser.util.ArtworkContentProvider
 import com.audiobrowser.util.ArtworkProviderDeps
+import com.audiobrowser.util.ArtworkProviderDepsHolder
 import com.audiobrowser.util.BatteryWarningStore
 import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.CoilArtworkLoader
-import com.audiobrowser.util.CoilArtworkLoaderHolder
 import com.audiobrowser.util.CoilBitmapLoader
 import com.audiobrowser.util.SearchParamsFactory
 import com.google.common.util.concurrent.Futures
@@ -122,7 +122,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
         },
       )
     ArtworkContentProvider.cleanUpArtworkCache(cacheDir, artworkScope)
-    CoilArtworkLoaderHolder.set(artworkProviderDeps!!)
+    ArtworkProviderDepsHolder.set(artworkProviderDeps!!)
 
     val openAppIntent =
       packageManager.getLaunchIntentForPackage(packageName)?.apply {
@@ -135,7 +135,9 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       MediaLibrarySession.Builder(this, player.forwardingPlayer, player.getMediaSessionCallback())
         .setBitmapLoader(CacheBitmapLoader(coilBitmapLoader))
         .setPeriodicPositionUpdateEnabled(periodicPositionUpdatesEnabled())
-        // https://github.com/androidx/media/issues/1218
+        // getLaunchIntentForPackage drops Intent extras on notification tap, so the data URI
+        // identifies the launch source and FLAG_CANCEL_CURRENT delivers it fresh
+        // (https://github.com/androidx/media/issues/1218).
         .setSessionActivity(
           PendingIntent.getActivity(
             this,
@@ -312,7 +314,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     // Before player.destroy(), so no in-flight artwork load reaches a destroyed player.
     artworkProviderDeps?.let {
       it.scope.cancel()
-      CoilArtworkLoaderHolder.clearIf(it)
+      ArtworkProviderDepsHolder.clearIf(it)
     }
     artworkProviderDeps = null
     stopFollowingCar?.invoke()

@@ -258,7 +258,7 @@ final class RequestPipeline {
       let uri = RequestLayer.buildUrl(request)
       // The unfilled `{id}` stays in the URL, so the request fails visibly.
       if RequestLayer.hasUnfilledIdToken(request) {
-        logger.warning("nowPlayingArtwork: track has no id — '{id}' left unfilled in \(uri)")
+        logger.warning("artwork: track has no id — '{id}' left unfilled in \(uri)")
       }
       logger.debug("Artwork URL transformed: \(artworkUrl ?? "nil") -> \(uri)")
       return ImageSource(
@@ -278,21 +278,15 @@ final class RequestPipeline {
   // MARK: - Config Utilities
 
   /// Awaits an async config callback, which crosses the bridge as `Promise<Promise<…>>` (the
-  /// bridge hop, then the JS promise): a single await hands a `Promise` downstream. Copies the
-  /// result out. Throws `CallbackTimeoutError` after `callbackTimeout`.
+  /// bridge hop, then the JS promise): a single await hands a `Promise` downstream.
+  /// Throws `CallbackTimeoutError` after `callbackTimeout`.
   func awaitAsyncConfig(_ promise: Promise<Promise<RequestConfig>>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitNested(timeout: callbackTimeout))
+    try await promise.awaitNested(timeout: callbackTimeout)
   }
 
-  /// Awaits a sync config callback (one bridge await) and copies the result out, timing out as
-  /// `awaitAsyncConfig` does.
+  /// Awaits a sync config callback (one bridge await), timing out as `awaitAsyncConfig` does.
   func awaitSyncConfig(_ promise: Promise<RequestConfig>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitOrTimeout(callbackTimeout))
-  }
-
-  /// A copy of `config`, so nothing reads the Nitro bridge's value after its Promise is gone.
-  func extractConfig(_ config: RequestConfig) -> RequestConfig {
-    RequestConfig(fieldsOf: config)
+    try await promise.awaitOrTimeout(callbackTimeout)
   }
 }
 

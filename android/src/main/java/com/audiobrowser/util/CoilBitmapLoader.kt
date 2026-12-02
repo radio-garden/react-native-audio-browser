@@ -40,9 +40,7 @@ class CoilBitmapLoader(
   private val core = CoilArtworkLoader(context, imageLoader, defaultArtworkSizePixels)
 
   override fun supportsMimeType(mimeType: String): Boolean {
-    return mimeType.startsWith("image/") ||
-      mimeType == "image/svg+xml" ||
-      mimeType == "application/svg+xml"
+    return mimeType.startsWith("image/") || mimeType == "application/svg+xml"
   }
 
   /** Media3 calls this on the main thread for artwork embedded in the stream. */
@@ -70,7 +68,7 @@ class CoilBitmapLoader(
         val finalUrl = source?.uri ?: originalUrl
         val headers = source?.headers?.toMap() ?: emptyMap()
 
-        val isSvg = SvgArtworkRenderer.isSvgUrl(finalUrl)
+        val isSvg = SvgArtworkDetector.isSvgUrl(finalUrl)
 
         Timber.d("Loading artwork: $finalUrl (headers: ${headers.keys}, svg: $isSvg)")
 

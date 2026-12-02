@@ -54,7 +54,7 @@ struct MediaLoaderInitialStateTests {
 
   @Test func bufferDurationIsZero() {
     let (loader, _) = makeLoader()
-    #expect(loader.bufferDuration == 0)
+    #expect(loader.bufferDurationMs == 0)
   }
 }
 
@@ -207,7 +207,7 @@ struct AsyncLoadingTests {
     var buffers: [Double] = []
     for shortStartBuffer in [false, true] {
       let (loader, spy) = makeLoader()
-      loader.bufferDuration = configuredMs
+      loader.bufferDurationMs = configuredMs
       loader.resolveAndLoad(src: url.absoluteString, shortStartBuffer: shortStartBuffer)
       let deadline = ContinuousClock.now + .seconds(5)
       while spy.preparedItems.isEmpty, ContinuousClock.now < deadline {

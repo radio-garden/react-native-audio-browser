@@ -71,8 +71,6 @@ func clampedVolume(_ level: Double) -> Float? {
   ///   seconds AVPlayer otherwise waits for, then buffers as configured.
   func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool)
   func cancelLoading()
-  /// Drops the asset and stops observing the item, leaving the item in place for the reload.
-  func dropAsset()
   /// Drops the asset and removes the item.
   func clearItem()
   /// Drops the asset and its connection, leaving in the item's place one with no media that carries

@@ -125,6 +125,15 @@ struct PlaybackPersistenceTests {
     #expect(persistence.load()?.queue?.map(\.id) == ["abc"])
   }
 
+  @Test func anEmptyQueueKeepsTheLastSavedQueue() {
+    let defaults = freshDefaults()
+    let persistence = PlaybackPersistence(defaults: defaults) { state() }
+    persistence.save()
+    persistence.saveQueue([Track(id: "abc", src: "/listen/abc/channel.mp3")])
+    persistence.saveQueue([])
+    #expect(persistence.load()?.queue?.map(\.id) == ["abc"])
+  }
+
   @Test func aMalformedQueueLoadsAsNoneAndKeepsTheTrack() {
     let defaults = freshDefaults()
     let persistence = PlaybackPersistence(defaults: defaults) { state() }

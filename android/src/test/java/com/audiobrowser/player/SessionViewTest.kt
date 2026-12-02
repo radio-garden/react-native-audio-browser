@@ -88,7 +88,7 @@ class SessionViewTest {
   fun `an error a rebuild dropped reads paused`() {
     failTerminally()
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(PlaybackState.ERROR, player.playbackState)
@@ -123,7 +123,7 @@ class SessionViewTest {
     play(RetryPolicy.Default, folder.silentWavUri(Duration.ofMillis(500)))
     idleUntil("ENDED") { player.playbackState == PlaybackState.ENDED }
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)

@@ -48,11 +48,11 @@ internal data class EnginePlayback(
         mediaItems = (0 until exoPlayer.mediaItemCount).map { exoPlayer.getMediaItemAt(it) },
         index = exoPlayer.currentMediaItemIndex,
         positionMs =
-          exoPlayer.currentPosition.takeUnless {
-            exoPlayer.isCurrentMediaItemLive ||
-              it == 0L ||
-              exoPlayer.playbackState == MediaPlayer.STATE_ENDED
-          } ?: C.TIME_UNSET,
+          restorablePositionMs(
+            positionMs = exoPlayer.currentPosition,
+            isLive = exoPlayer.isCurrentMediaItemLive,
+            playbackState = exoPlayer.playbackState,
+          ),
         prepared =
           exoPlayer.playbackState !in setOf(MediaPlayer.STATE_IDLE, MediaPlayer.STATE_ENDED),
         playWhenReady = exoPlayer.playWhenReady,
@@ -65,3 +65,7 @@ internal data class EnginePlayback(
       )
   }
 }
+
+internal fun restorablePositionMs(positionMs: Long, isLive: Boolean, playbackState: Int): Long =
+  positionMs.takeUnless { isLive || it == 0L || playbackState == MediaPlayer.STATE_ENDED }
+    ?: C.TIME_UNSET

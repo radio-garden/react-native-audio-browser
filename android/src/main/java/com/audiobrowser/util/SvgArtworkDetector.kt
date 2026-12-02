@@ -2,8 +2,8 @@ package com.audiobrowser.util
 
 import android.net.Uri
 
-/** Detects SVG URLs only; SVG decoding happens in [CoilArtworkLoader] through Coil's SvgDecoder. */
-object SvgArtworkRenderer {
+/** Detects SVG URLs; SVG decoding happens in [CoilArtworkLoader] through Coil's SvgDecoder. */
+object SvgArtworkDetector {
 
   /**
    * Whether the URL is an `image/svg+xml` `data:` URL, or its path ends in `.svg`, ignoring case

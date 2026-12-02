@@ -11,11 +11,11 @@ class PlayerEngineFactoryTest {
     val config =
       bufferConfig(
         PlayerSetupOptions(
-          minBuffer = 1000.0,
-          maxBuffer = 5000.0,
-          playBuffer = 1500.0,
-          backBuffer = 2000.0,
-          rebufferBuffer = 3000.0,
+          minBufferMs = 1000.0,
+          maxBufferMs = 5000.0,
+          playBufferMs = 1500.0,
+          backBufferMs = 2000.0,
+          rebufferBufferMs = 3000.0,
         )
       )
     assertEquals(1000, config.minBufferMs)
@@ -27,7 +27,7 @@ class PlayerEngineFactoryTest {
 
   @Test
   fun `automatic rebuffer falls back to playBuffer`() {
-    val config = bufferConfig(PlayerSetupOptions(playBuffer = 1500.0, rebufferBuffer = null))
+    val config = bufferConfig(PlayerSetupOptions(playBufferMs = 1500.0, rebufferBufferMs = null))
     assertEquals(1500, config.bufferForPlaybackAfterRebufferMs)
   }
 }

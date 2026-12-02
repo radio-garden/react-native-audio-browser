@@ -38,12 +38,12 @@ ktfmt {
 }
 
 tasks.register("format") {
-  dependsOn "ktfmtFormat"
+  dependsOn "ktfmtFormat", "ktfmtFormatInactiveCast"
 }
 
 // Fails instead of rewriting — what CI runs.
 tasks.register("formatCheck") {
-  dependsOn "ktfmtCheck"
+  dependsOn "ktfmtCheck", "ktfmtCheckInactiveCast"
 }
 
 def getExtOrDefault(name) {
@@ -60,6 +60,26 @@ def kotlin_version = getExtOrDefault("kotlinVersion") ?: "1.9.0"
 // gradle.properties, or rootProject.ext.castEnabled), so apps that don't cast don't ship
 // Play Services' Cast framework.
 def castEnabled = (getExtOrDefault("castEnabled") ?: "false").toString().toBoolean()
+
+def inactiveCastDirs = castEnabled ? ["src/nocast/java"] : ["src/cast/java", "src/testCast/java"]
+
+tasks.register("ktfmtFormatInactiveCast", com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask) {
+  source = files(inactiveCastDirs)
+  include("**/*.kt")
+}
+
+tasks.register("ktfmtCheckInactiveCast", com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask) {
+  source = files(inactiveCastDirs)
+  include("**/*.kt")
+}
+
+tasks.named("ktfmtFormat") {
+  dependsOn("ktfmtFormatInactiveCast")
+}
+
+tasks.named("ktfmtCheck") {
+  dependsOn("ktfmtCheckInactiveCast")
+}
 
 android {
   namespace "com.audiobrowser"

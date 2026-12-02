@@ -35,6 +35,4 @@ Second, the docs claimed that server-supplied `favorited` populates the favorite
 - **Contextual `__trackId` carries the identity**, not the raw `src`, so resume state persisted before this change degrades gracefully, once: the track resumes without its contextual queue expansion, and the next save writes the identity.
 - **[#43](https://github.com/radio-garden/react-native-audio-browser/issues/43) is obsoleted** (no extractor needed once identity is uniform) and **[#42](https://github.com/radio-garden/react-native-audio-browser/issues/42) is fixed** — a caller-set `favorited` wins on all platforms.
 
-**Since then (November 2026):** the platforms disagree on a whitespace-only `id`. TS (`getTrackIdentity`) and iOS (`Track.identity`) treat only an empty `id` as unset, so `"  "` is the identity there. Android (`Track.identity` in `TrackIdentity.kt`) treats a blank `id` as unset and falls back to `src`.
-
 _Amended by ADR 0016: Android playable browse rows carry their contextual path as `mediaId` instead of the bare `id`, while queue items keep the stable `id`._

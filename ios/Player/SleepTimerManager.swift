@@ -78,10 +78,10 @@ final class SleepTimerManager {
 
   var isFading: Bool { fader.isActive }
 
-  /// The deadline in seconds since 1970, or -1 when there is none.
-  private(set) var sleepTimerTime: TimeInterval = -1 {
+  /// The deadline in seconds since 1970, or nil when there is none.
+  private(set) var sleepTimerTime: TimeInterval? {
     didSet {
-      if sleepTimerTime > -1 {
+      if sleepTimerTime != nil {
         willSleepWhenCurrentItemReachesEnd = false
       } else {
         cancelSleepTimerJob()
@@ -92,7 +92,7 @@ final class SleepTimerManager {
   private(set) var willSleepWhenCurrentItemReachesEnd: Bool = false {
     didSet {
       if willSleepWhenCurrentItemReachesEnd {
-        sleepTimerTime = -1
+        sleepTimerTime = nil
       }
     }
   }
@@ -108,9 +108,9 @@ final class SleepTimerManager {
   /// was set.
   @discardableResult
   func clear() -> Bool {
-    let hasSleepTimer = sleepTimerTime > -1 || willSleepWhenCurrentItemReachesEnd
+    let hasSleepTimer = sleepTimerTime != nil || willSleepWhenCurrentItemReachesEnd
     if !hasSleepTimer { return false }
-    sleepTimerTime = -1
+    sleepTimerTime = nil
     willSleepWhenCurrentItemReachesEnd = false
     fader.cancel(restoringVolume: true)
     onChanged?(.first(NullType.null))
@@ -119,16 +119,11 @@ final class SleepTimerManager {
 
   /// The active timer, its deadline in milliseconds since 1970; nil when none is set.
   func get() -> SleepTimerState? {
-    let sleepOnEnd = willSleepWhenCurrentItemReachesEnd
-    let hasSleepTimerTime = sleepTimerTime > -1
-
-    if !hasSleepTimerTime, !sleepOnEnd { return nil }
-
-    if hasSleepTimerTime {
+    if let sleepTimerTime {
       return .second(SleepTimerTime(time: sleepTimerTime * 1000))
     }
 
-    if sleepOnEnd {
+    if willSleepWhenCurrentItemReachesEnd {
       return .third(SleepTimerEndOfTrack(sleepWhenPlayedToEnd: true))
     }
 
@@ -188,7 +183,7 @@ final class SleepTimerManager {
   }
 
   private func complete() {
-    sleepTimerTime = -1
+    sleepTimerTime = nil
     willSleepWhenCurrentItemReachesEnd = false
     onChanged?(.first(NullType.null))
     fader.resolve { onComplete?() }

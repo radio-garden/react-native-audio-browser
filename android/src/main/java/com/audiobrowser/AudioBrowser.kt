@@ -24,8 +24,8 @@ import com.audiobrowser.browser.RestoreExpansion
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.browser.handleTrackLoad
 import com.audiobrowser.browser.resolveMediaUrl
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
 import com.audiobrowser.extension.indexOfTappedTrack
+import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.extension.toQueueIndex
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -947,9 +947,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun getProgress(): Progress =
     readPlayer(Progress(duration = 0.0, position = 0.0, buffered = 0.0)) { player ->
       Progress(
-        duration = player.duration.toSeconds(),
-        position = player.position.toSeconds(),
-        buffered = player.bufferedPosition.toSeconds(),
+        duration = player.duration.msToSeconds(),
+        position = player.position.msToSeconds(),
+        buffered = player.bufferedPosition.msToSeconds(),
       )
     }
 

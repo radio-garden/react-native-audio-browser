@@ -21,6 +21,7 @@ describe('getTrackIdentity', () => {
   it('falls back to src when id is absent or blank', () => {
     expect(getTrackIdentity(srcOnly)).toBe(srcOnly.src)
     expect(getTrackIdentity({ id: '', src: 's' })).toBe('s')
+    expect(getTrackIdentity({ id: '  ', src: 's' })).toBe('s')
   })
 
   it('is undefined for a browsable-only track', () => {

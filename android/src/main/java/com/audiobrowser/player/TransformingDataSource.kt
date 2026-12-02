@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.audiobrowser.http.HttpClient
 import com.audiobrowser.util.BrowserPathHelper
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import java.io.IOException
@@ -26,10 +27,6 @@ class TransformingDataSource(private val upstream: DataSource, private val facto
   DataSource {
 
   companion object {
-    // Matches the default request property MediaFactory sets upstream; a config with this user
-    // agent adds no User-Agent header of its own.
-    private const val DEFAULT_USER_AGENT = "react-native-audio-browser"
-
     private const val OPEN_ENDED_RANGE = "bytes=0-"
 
     /**
@@ -69,7 +66,7 @@ class TransformingDataSource(private val upstream: DataSource, private val facto
       val headerAgent =
         keys.filter { it.equals("User-Agent", ignoreCase = true) }.map { remove(it) }.lastOrNull()
       // Under this exact name, so it replaces MediaFactory's default rather than sitting beside it.
-      val agent = if (userAgent != DEFAULT_USER_AGENT) userAgent else headerAgent
+      val agent = if (userAgent != HttpClient.DEFAULT_USER_AGENT) userAgent else headerAgent
       agent?.let { put("User-Agent", it) }
     }
     val mergedHeaders =
@@ -154,15 +151,15 @@ class TransformingDataSource(private val upstream: DataSource, private val facto
       if (requestConfig != null) {
         val finalUrl = requestConfig.url()
         val headers = requestConfig.headers ?: emptyMap()
-        val userAgent = requestConfig.userAgent ?: DEFAULT_USER_AGENT
+        val userAgent = requestConfig.userAgent ?: HttpClient.DEFAULT_USER_AGENT
 
         Triple(finalUrl, headers, userAgent)
       } else {
-        Triple(originalUrl, emptyMap(), DEFAULT_USER_AGENT)
+        Triple(originalUrl, emptyMap(), HttpClient.DEFAULT_USER_AGENT)
       }
     } catch (e: Exception) {
       Timber.e(e, "Error resolving media request config for URL: $originalUrl")
-      Triple(originalUrl, emptyMap(), DEFAULT_USER_AGENT)
+      Triple(originalUrl, emptyMap(), HttpClient.DEFAULT_USER_AGENT)
     }
   }
 

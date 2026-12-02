@@ -33,11 +33,11 @@ internal class PlayerEngine(
  */
 internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
   BufferConfig(
-    minBufferMs = options.minBuffer.toInt(),
-    maxBufferMs = options.maxBuffer.toInt(),
-    bufferForPlaybackMs = options.playBuffer.toInt(),
-    bufferForPlaybackAfterRebufferMs = (options.rebufferBuffer ?: options.playBuffer).toInt(),
-    backBufferMs = options.backBuffer.toInt(),
+    minBufferMs = options.minBufferMs.toInt(),
+    maxBufferMs = options.maxBufferMs.toInt(),
+    bufferForPlaybackMs = options.playBufferMs.toInt(),
+    bufferForPlaybackAfterRebufferMs = (options.rebufferBufferMs ?: options.playBufferMs).toInt(),
+    backBufferMs = options.backBufferMs.toInt(),
   )
 
 /**

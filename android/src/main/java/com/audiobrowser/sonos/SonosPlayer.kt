@@ -107,10 +107,11 @@ internal class SonosPlayer(
   private var readPositionMs = 0L
   private var playingSinceReadAtMs: Long? = null
 
-  // The URL the speaker holds for us, until stopped or taken over; `ready`: held so that play
-  // resumes it without loading again; `seenPlaying`: it has read as playing since it was loaded.
+  // The URL the speaker holds for us, until stopped or taken over; `resumableOnSpeaker`: held so
+  // that play resumes it without loading again; `seenPlaying`: it has read as playing since it was
+  // loaded.
   private var loadedUrl: String? = null
-  private var ready = false
+  private var resumableOnSpeaker = false
   private var seenPlaying = false
 
   // A failed fatal command is an error only while no later one has been made. A poll that
@@ -175,7 +176,7 @@ internal class SonosPlayer(
       return done()
     }
     if (!isPrepared) return done()
-    if (ready) {
+    if (resumableOnSpeaker) {
       command { control.play() }
     } else {
       load(C.TIME_UNSET)
@@ -200,7 +201,7 @@ internal class SonosPlayer(
   ): ListenableFuture<*> {
     val current = item ?: return done()
     if (!isPrepared) return done()
-    if (current.isRemoteLive || positionMs == C.TIME_UNSET || !ready) {
+    if (current.isRemoteLive || positionMs == C.TIME_UNSET || !resumableOnSpeaker) {
       load(positionMs)
       return done()
     }
@@ -220,7 +221,7 @@ internal class SonosPlayer(
     freezePosition()
     if (loadedUrl != null) command { control.stop() }
     loadedUrl = null
-    ready = false
+    resumableOnSpeaker = false
     playbackState = Player.STATE_IDLE
     timedMetadata = null
     return done()
@@ -258,7 +259,7 @@ internal class SonosPlayer(
     val seekMs = startPositionMs.takeIf { !live && it != C.TIME_UNSET && it > 0 }
     playbackState = Player.STATE_BUFFERING
     loadedUrl = url
-    ready = true
+    resumableOnSpeaker = true
     seenPlaying = false
     timedMetadata = null
     durationMs = C.TIME_UNSET
@@ -323,7 +324,7 @@ internal class SonosPlayer(
   /** Idle, with the room still held, so what plays on there still hears pause and stop. */
   private fun fail(e: PlaybackException) {
     playbackState = Player.STATE_IDLE
-    ready = false
+    resumableOnSpeaker = false
     freezePosition()
     stopPolling()
     invalidateState()
@@ -439,7 +440,7 @@ internal class SonosPlayer(
   /** Another app plays on the room: this player reads as paused and leaves the room alone. */
   private fun onTakenOver() {
     loadedUrl = null
-    ready = false
+    resumableOnSpeaker = false
     timedMetadata = null
     playbackState = Player.STATE_READY
     position = PositionSupplier.getConstant(0)
@@ -460,7 +461,7 @@ internal class SonosPlayer(
       return
     }
     if (!seenPlaying) return
-    ready = false
+    resumableOnSpeaker = false
     if (trackEnded()) {
       playbackState = Player.STATE_ENDED
       position = PositionSupplier.getConstant(durationMs)

@@ -80,7 +80,6 @@ class AutomaticBufferManager(
 
   // region Player.Listener
 
-  private var lastBufferLogTimeMs: Long = 0
   private val bufferLogIntervalMs = 2_000L
 
   override fun onPlaybackStateChanged(playbackState: Int) {
@@ -100,7 +99,6 @@ class AutomaticBufferManager(
         if (!wasReady) {
           playbackStartTimeMs = clock()
           bufferAtPlaybackStartMs = exoPlayer?.totalBufferedDuration ?: 0
-          lastBufferLogTimeMs = playbackStartTimeMs
 
           val bufferingDurationMs =
             if (bufferingStartTimeMs > 0) {

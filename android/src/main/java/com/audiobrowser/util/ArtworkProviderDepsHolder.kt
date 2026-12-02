@@ -22,7 +22,7 @@ data class ArtworkProviderDeps(
  * itself and may create before the Service exists: [get] is null until then. Read on binder
  * threads, written on the main thread.
  */
-object CoilArtworkLoaderHolder {
+object ArtworkProviderDepsHolder {
   @Volatile private var deps: ArtworkProviderDeps? = null
 
   fun set(deps: ArtworkProviderDeps) {

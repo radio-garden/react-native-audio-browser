@@ -138,7 +138,7 @@ class PlayerSetupEndedTest {
     end(tracks)
 
     val before = states().size
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     disableAudio()
     idleFor(2)
     assertEquals(emptyList<PlaybackState>(), states().drop(before))

@@ -178,13 +178,13 @@ final class RemoteCommandController {
         return .commandFailed
       }
       if command == .skipForward {
-        callbacks?.remoteJumpForward(interval: interval.doubleValue)
+        callbacks?.remoteJumpForward(intervalSeconds: interval.doubleValue)
       } else {
-        callbacks?.remoteJumpBackward(interval: interval.doubleValue)
+        callbacks?.remoteJumpBackward(intervalSeconds: interval.doubleValue)
       }
     case .changePlaybackPosition:
       guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-      callbacks?.remoteSeek(position: event.positionTime)
+      callbacks?.remoteSeek(positionSeconds: event.positionTime)
     case .changeRepeatMode:
       guard let event = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
       callbacks?.remoteChangeRepeatMode(mode: RepeatMode(from: event.repeatType))

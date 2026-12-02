@@ -213,7 +213,7 @@ internal class InterceptingPlayer(
   override fun seekForward() =
     intercept({
       it.handleRemoteJumpForward(
-        RemoteJumpForwardEvent(interval = optionsProvider().forwardJumpInterval)
+        RemoteJumpForwardEvent(interval = optionsProvider().forwardJumpIntervalSeconds)
       )
     }) {
       super.seekForward()
@@ -222,7 +222,7 @@ internal class InterceptingPlayer(
   override fun seekBack() =
     intercept({
       it.handleRemoteJumpBackward(
-        RemoteJumpBackwardEvent(interval = optionsProvider().backwardJumpInterval)
+        RemoteJumpBackwardEvent(interval = optionsProvider().backwardJumpIntervalSeconds)
       )
     }) {
       super.seekBack()

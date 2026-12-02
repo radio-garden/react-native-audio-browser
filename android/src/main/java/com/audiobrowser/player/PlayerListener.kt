@@ -10,7 +10,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.StuckPlayerException
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
+import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.PlaybackMetadata
 import com.audiobrowser.util.MetadataAdapter
 import com.audiobrowser.util.RepeatModeFactory
@@ -72,9 +72,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-    player.callbacks?.onTrackMetadata(
-      MetadataAdapter.Companion.trackMetadataFromMediaMetadata(mediaMetadata)
-    )
+    player.callbacks?.onTrackMetadata(MetadataAdapter.trackMetadataFromMediaMetadata(mediaMetadata))
   }
 
   override fun onPositionDiscontinuity(
@@ -102,7 +100,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
     player.liveConnectionDropped = false
-    val lastPosition = player.oldPosition.toSeconds()
+    val lastPosition = player.oldPosition.msToSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(
         lastIndex = player.lastIndex?.toDouble(),

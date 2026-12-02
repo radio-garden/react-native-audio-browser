@@ -92,9 +92,13 @@ if [ -n "$(matching 'android/*.kt')" ]; then
   if [ -z "$ANDROID_HOME" ] && [ -z "$ANDROID_SDK_ROOT" ] && [ -d "$HOME/Library/Android/sdk" ]; then
     export ANDROID_HOME="$HOME/Library/Android/sdk"
   fi
+  if ! command -v java >/dev/null 2>&1 && [ -d "$HOME/.local/share/mise/shims" ]; then
+    PATH="$HOME/.local/share/mise/shims:$PATH"
+    export PATH
+  fi
   if [ -x "$gradlew" ]; then
     (cd apps/example-native/android && ./gradlew -q --build-cache \
-      :react-native-audio-browser:ktfmtFormat >/dev/null 2>&1) ||
+      :react-native-audio-browser:format >/dev/null 2>&1) ||
       echo "pre-commit: ktfmt failed, skipping; run \`yarn android:format\` (needs a JDK, \`yarn install\` and ANDROID_HOME)" >&2
   else
     echo "pre-commit: $gradlew missing, skipping ktfmt" >&2

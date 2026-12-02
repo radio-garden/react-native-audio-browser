@@ -113,7 +113,7 @@ object TrackFactory {
     val track = navigationTrack(section, viewMoreTitle)
     val icon =
       if (section.style?.display == StyleDisplay.GRID) {
-        artwork?.let { routes.route(it, null, SvgArtworkRenderer.isSvgUrl(it), pinned = true) }
+        artwork?.let { routes.route(it, null, SvgArtworkDetector.isSvgUrl(it), pinned = true) }
           ?: routes.route(
             "android.resource://${routes.packageName}/${R.drawable.audio_browser_view_more}",
             null,
@@ -187,8 +187,8 @@ object TrackFactory {
   }
 
   private fun isSvg(track: Track): Boolean =
-    SvgArtworkRenderer.isSvgUrl(artworkUri(track)) ||
-      SvgArtworkRenderer.isSvgUrl(track.artwork?.url)
+    SvgArtworkDetector.isSvgUrl(artworkUri(track)) ||
+      SvgArtworkDetector.isSvgUrl(track.artwork?.url)
 
   private fun artworkUri(track: Track): String? = track.artworkSource?.uri ?: track.artwork?.url
 

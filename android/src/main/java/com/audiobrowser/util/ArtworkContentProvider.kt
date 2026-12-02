@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.annotation.VisibleForTesting
 import com.audiobrowser.browser.ResolvedArtwork
 import java.io.File
 import java.io.IOException
@@ -32,13 +33,17 @@ class ArtworkContentProvider : ContentProvider() {
 
   private val gate = Semaphore(MAX_CONCURRENT)
 
+  @VisibleForTesting internal var maxCacheFiles: Int = MAX_CACHE_FILES
+  @VisibleForTesting internal var resolveTimeoutMs: Long = RESOLVE_TIMEOUT_MS
+  @VisibleForTesting internal var nowMs: () -> Long = System::currentTimeMillis
+
   override fun onCreate(): Boolean = true
 
   override fun getType(uri: Uri): String = "image/png"
 
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
     val token = ArtworkUris.parseToken(uri) ?: return null
-    val deps = CoilArtworkLoaderHolder.get() ?: return null
+    val deps = ArtworkProviderDepsHolder.get() ?: return null
     val art: ResolvedArtwork = deps.registry.lookup(token) ?: return null
     val context = context ?: return null
     if (!ArtworkUris.isServable(Uri.parse(art.finalUrl), context.packageName)) return null
@@ -47,7 +52,7 @@ class ArtworkContentProvider : ContentProvider() {
     val cacheKey = if (sizeHint != null) "${token}_$sizeHint" else token
     val artworkDir = File(context.cacheDir, ARTWORK_SUBDIR)
     val file = File(artworkDir, "$cacheKey.png")
-    val now = (nowMsOverride ?: System::currentTimeMillis)()
+    val now = nowMs()
 
     if (isFresh(file, now)) {
       file.setLastModified(now)
@@ -66,7 +71,7 @@ class ArtworkContentProvider : ContentProvider() {
     }
     try {
       // Another request may have produced the file while this one waited; if pruned since, produce.
-      val postGateNow = (nowMsOverride ?: System::currentTimeMillis)()
+      val postGateNow = nowMs()
       if (isFresh(file, postGateNow)) {
         file.setLastModified(postGateNow)
         val fd =
@@ -139,9 +144,7 @@ class ArtworkContentProvider : ContentProvider() {
     if (sizeHint == null) return art
     val source =
       try {
-        withTimeoutOrNull(resolveTimeoutMsOverride ?: RESOLVE_TIMEOUT_MS) {
-          deps.resolveBrowseArtwork(art.finalUrl, sizeHint)
-        }
+        withTimeoutOrNull(resolveTimeoutMs) { deps.resolveBrowseArtwork(art.finalUrl, sizeHint) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -151,7 +154,7 @@ class ArtworkContentProvider : ContentProvider() {
     if (!ArtworkUris.isServable(Uri.parse(source.uri), packageName)) return art
     // A URL resolved at size is its own source: a registered SVG may resolve to a raster.
     val isSvg =
-      if (source.uri == art.finalUrl) art.isSvg else SvgArtworkRenderer.isSvgUrl(source.uri)
+      if (source.uri == art.finalUrl) art.isSvg else SvgArtworkDetector.isSvgUrl(source.uri)
     return ResolvedArtwork(source.uri, source.headers, isSvg)
   }
 
@@ -180,12 +183,6 @@ class ArtworkContentProvider : ContentProvider() {
     const val MAX_CACHE_FILES = 512
     internal const val MAX_CACHE_AGE_MS = 7L * 24 * 60 * 60 * 1000
     internal const val TMP_MAX_AGE_MS = 60_000L
-    /** Tests only. */
-    @JvmField internal var maxCacheFilesOverride: Int? = null
-    /** Tests only. */
-    @JvmField internal var resolveTimeoutMsOverride: Long? = null
-    /** Tests only. */
-    @JvmField internal var nowMsOverride: (() -> Long)? = null
 
     private fun isFresh(file: File, now: Long): Boolean =
       file.exists() && file.length() > 0 && now - file.lastModified() <= MAX_CACHE_AGE_MS
@@ -217,7 +214,7 @@ class ArtworkContentProvider : ContentProvider() {
   }
 
   private fun pruneCache(dir: File) {
-    val limit = maxCacheFilesOverride ?: MAX_CACHE_FILES
+    val limit = maxCacheFiles
     val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: return
     if (files.size <= limit) return
     files

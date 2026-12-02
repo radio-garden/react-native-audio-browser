@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class ServiceEngineOptionsTest {
   private val appOptions =
-    PlayerSetupOptions(maxBuffer = 120_000.0, retryPolicy = RetryPolicy.Infinite())
+    PlayerSetupOptions(maxBufferMs = 120_000.0, retryPolicy = RetryPolicy.Infinite())
 
   @Test
   fun `a recreated service builds its engine from the options the app last set up`() {
@@ -53,7 +53,7 @@ class ServiceEngineOptionsTest {
 
   @Test
   fun `a locked cache folder builds the defaults and keeps the stored options`() {
-    val withCache = PlayerSetupOptions(maxCacheSize = 10.0)
+    val withCache = PlayerSetupOptions(maxCacheSizeMb = 10.0)
     buildService().apply { get().player.setup(withCache) }.destroy()
     val context = RuntimeEnvironment.getApplication()
     // A second SimpleCache on the folder throws, as the engine's would.
@@ -87,7 +87,7 @@ class ServiceEngineOptionsTest {
 
   private fun assertReplacedAfter(failure: Exception) {
     val context = RuntimeEnvironment.getApplication()
-    EngineOptionsStore.save(context, PlayerSetupOptions(maxCacheSize = 10.0))
+    EngineOptionsStore.save(context, PlayerSetupOptions(maxCacheSizeMb = 10.0))
     val unreadableCache =
       object : ContextWrapper(context) {
         override fun getApplicationContext() = this

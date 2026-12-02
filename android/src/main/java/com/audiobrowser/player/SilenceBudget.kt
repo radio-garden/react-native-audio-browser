@@ -7,11 +7,14 @@ package com.audiobrowser.player
  * on its own. Every input can move the deadline, so read [deadlineMs] again after each.
  */
 class SilenceBudget(
-  var recoveryMs: Long = 120_000,
-  var firstConnectMs: Long = 12_000,
+  var recoveryMs: Long = DEFAULT_RECOVERY_MS,
+  var firstConnectMs: Long = DEFAULT_FIRST_CONNECT_MS,
   private var online: Boolean,
 ) {
   companion object {
+    const val DEFAULT_RECOVERY_MS = 120_000L
+    const val DEFAULT_FIRST_CONNECT_MS = 12_000L
+
     /** The audio a silence needs, in a row, to end; a shorter burst leaves its deadline. */
     const val AUDIBLE_TO_END_SILENCE_MS = 5_000L
   }
