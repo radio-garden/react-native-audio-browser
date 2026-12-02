@@ -148,8 +148,9 @@ internal constructor(
       // A permanent loss pauses, as media3 does while playing.
       onLoss = { playWhenReady = false },
       onSuppressionChanged = {
-        // Posted: it changes the play intent the loop is reporting from.
-        mainHandler.post {
+        // Front of queue: a 0-delay reconnect may already be posted at `now`, and must not fire
+        // before suppression drops the loop's play intent.
+        mainHandler.postAtFrontOfQueue {
           retryLoop?.playIntentChanged(shouldPlayWhenReady)
           refreshPlayingState()
           nowPlaying.renderIfPlayWhenReadyChanged()
@@ -1394,8 +1395,15 @@ internal constructor(
 
   /** An ended queue stays ended, as on an ended engine. */
   fun prepare() {
-    if (liveStreamParked) return
-    if (currentTrack != null && playbackState != PlaybackState.ENDED) sessionPlayer.prepare()
+    if (liveStreamParked || currentTrack == null || playbackState == PlaybackState.ENDED) return
+    if (
+      sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
+        (currentTrack?.live == true || isCurrentItemLive) &&
+        !liveItemPausable
+    ) {
+      sessionPlayer.seekToDefaultPosition()
+    }
+    sessionPlayer.prepare()
   }
 
   fun pause() {
