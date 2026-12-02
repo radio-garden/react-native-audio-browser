@@ -147,13 +147,92 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
     }
   }
 
+  private struct Callbacks {
+    var onPathChanged: (String) -> Void = { _ in }
+    var onContentChanged: (ResolvedTrack?) -> Void = { _ in }
+    var onTabsChanged: ([Track]) -> Void = { _ in }
+    var onNavigationError: (NavigationErrorEvent) -> Void = { _ in }
+    var onFormattedNavigationError: (FormattedNavigationError?) -> Void = { _ in }
+    var resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> = HybridAudioBrowser.defaultResolveGate
+    var onGate: (GateEvent) -> Void = { _ in }
+    var onChapterMetadata: ([ChapterMetadata]) -> Void = { _ in }
+    var onTrackMetadata: (TrackMetadata) -> Void = { _ in }
+    var onTimedMetadata: (TimedMetadata) -> Void = { _ in }
+    var onPlaybackActiveTrackChanged: (PlaybackActiveTrackChangedEvent) -> Void = { _ in }
+    var onPlaybackError: (PlaybackErrorEvent) -> Void = { _ in }
+    var onPlaybackPlayWhenReadyChanged: (PlaybackPlayWhenReadyChangedEvent) -> Void = { _ in }
+    var onPlaybackPlayingState: (PlayingState) -> Void = { _ in }
+    var onPlaybackProgressUpdated: (PlaybackProgressUpdatedEvent) -> Void = { _ in }
+    var onPlaybackInterval: () -> Void = {}
+    var onPlaybackQueueEnded: (PlaybackQueueEndedEvent) -> Void = { _ in }
+    var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
+    var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
+    var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
+    var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
+    var onPlaybackChanged: (Playback) -> Void = { _ in }
+    var onRemoteJumpBackward: (RemoteJumpBackwardEvent) -> Void = { _ in }
+    var onRemoteJumpForward: (RemoteJumpForwardEvent) -> Void = { _ in }
+    var onRemoteNext: () -> Void = {}
+    var onRemotePause: () -> Void = {}
+    var onRemotePlay: () -> Void = {}
+    var onRemotePlayId: (RemotePlayIdEvent) -> Void = { _ in }
+    var onRemotePlaySearch: (RemotePlaySearchEvent) -> Void = { _ in }
+    var onRemotePrevious: () -> Void = {}
+    var onRemoteSeek: (RemoteSeekEvent) -> Void = { _ in }
+    var onRemoteSkip: (RemoteSkipEvent) -> Void = { _ in }
+    var onRemoteStop: () -> Void = {}
+    var handleRemoteJumpBackward: ((RemoteJumpBackwardEvent) -> Void)?
+    var handleRemoteJumpForward: ((RemoteJumpForwardEvent) -> Void)?
+    var handleRemoteNext: (() -> Void)?
+    var handleRemotePause: (() -> Void)?
+    var handleRemotePlay: (() -> Void)?
+    var handleRemotePlayId: ((RemotePlayIdEvent) -> Void)?
+    var handleRemotePlaySearch: ((RemotePlaySearchEvent) -> Void)?
+    var handleRemotePrevious: (() -> Void)?
+    var handleRemoteSeek: ((RemoteSeekEvent) -> Void)?
+    var handleRemoteSkip: (() -> Void)?
+    var handleRemoteStop: (() -> Void)?
+    var onOptionsChanged: (Options) -> Void = { _ in }
+    var onFavoriteChanged: (FavoriteChangedEvent) -> Void = { _ in }
+    var onNowPlayingChanged: (NowPlayingMetadata) -> Void = { _ in }
+    var onOnlineChanged: (Bool) -> Void = { _ in }
+    var onEqualizerChanged: (EqualizerSettings) -> Void = { _ in }
+    var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Void = { _ in }
+    var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Void = { _ in }
+    var onSystemVolumeChanged: (Double) -> Void = { _ in }
+    var onOutputChanged: (Output) -> Void = { _ in }
+    var onCarConnectedChanged: (Bool) -> Void = { _ in }
+  }
+
+  /// Nitro sets these on the JS thread while the player reads them on main.
+  private let callbacks = Locked(Callbacks())
+
   // MARK: - Browser Callbacks
 
-  public var onPathChanged: (String) -> Void = { _ in }
-  public var onContentChanged: (ResolvedTrack?) -> Void = { _ in }
-  public var onTabsChanged: ([Track]) -> Void = { _ in }
-  public var onNavigationError: (NavigationErrorEvent) -> Void = { _ in }
-  public var onFormattedNavigationError: (FormattedNavigationError?) -> Void = { _ in }
+  public var onPathChanged: (String) -> Void {
+    get { callbacks.read(\.onPathChanged) }
+    set { callbacks.write { $0.onPathChanged = newValue } }
+  }
+
+  public var onContentChanged: (ResolvedTrack?) -> Void {
+    get { callbacks.read(\.onContentChanged) }
+    set { callbacks.write { $0.onContentChanged = newValue } }
+  }
+
+  public var onTabsChanged: ([Track]) -> Void {
+    get { callbacks.read(\.onTabsChanged) }
+    set { callbacks.write { $0.onTabsChanged = newValue } }
+  }
+
+  public var onNavigationError: (NavigationErrorEvent) -> Void {
+    get { callbacks.read(\.onNavigationError) }
+    set { callbacks.write { $0.onNavigationError = newValue } }
+  }
+
+  public var onFormattedNavigationError: (FormattedNavigationError?) -> Void {
+    get { callbacks.read(\.onFormattedNavigationError) }
+    set { callbacks.write { $0.onFormattedNavigationError = newValue } }
+  }
 
   /// Whether a browse path or search interaction is gated, and with what gate; set by JS. The
   /// outer Promise resolves to JS's Promise, the inner to the decision.
@@ -162,7 +241,10 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   /// resolved but JS has not (re)bound its resolver (a JS reload, CarPlay deciding its tabs at
   /// scene connect); serving content there would leak, like the resolver-error path in
   /// `BrowseGate.decide`. Android defaults the same way.
-  public var resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> = HybridAudioBrowser.defaultResolveGate
+  public var resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> {
+    get { callbacks.read(\.resolveGate) }
+    set { callbacks.write { $0.resolveGate = newValue } }
+  }
 
   static var defaultResolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> {
     { _ in
@@ -170,78 +252,260 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
     }
   }
 
-  public var onGate: (GateEvent) -> Void = { _ in }
+  public var onGate: (GateEvent) -> Void {
+    get { callbacks.read(\.onGate) }
+    set { callbacks.write { $0.onGate = newValue } }
+  }
 
   // MARK: - Player Callbacks
 
-  public var onChapterMetadata: ([ChapterMetadata]) -> Void = { _ in }
-  public var onTrackMetadata: (TrackMetadata) -> Void = { _ in }
-  public var onTimedMetadata: (TimedMetadata) -> Void = { _ in }
-  public var onPlaybackActiveTrackChanged: (PlaybackActiveTrackChangedEvent) -> Void = { _ in }
-  public var onPlaybackError: (PlaybackErrorEvent) -> Void = { _ in }
-  public var onPlaybackPlayWhenReadyChanged: (PlaybackPlayWhenReadyChangedEvent) -> Void = { _ in }
-  public var onPlaybackPlayingState: (PlayingState) -> Void = { _ in }
-  public var onPlaybackProgressUpdated: (PlaybackProgressUpdatedEvent) -> Void = { _ in }
-  public var onPlaybackInterval: () -> Void = {}
-  public var onPlaybackQueueEnded: (PlaybackQueueEndedEvent) -> Void = { _ in }
-  public var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
-  public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
-  public var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
-  public var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
-  public var onPlaybackChanged: (Playback) -> Void = { _ in }
+  public var onChapterMetadata: ([ChapterMetadata]) -> Void {
+    get { callbacks.read(\.onChapterMetadata) }
+    set { callbacks.write { $0.onChapterMetadata = newValue } }
+  }
+
+  public var onTrackMetadata: (TrackMetadata) -> Void {
+    get { callbacks.read(\.onTrackMetadata) }
+    set { callbacks.write { $0.onTrackMetadata = newValue } }
+  }
+
+  public var onTimedMetadata: (TimedMetadata) -> Void {
+    get { callbacks.read(\.onTimedMetadata) }
+    set { callbacks.write { $0.onTimedMetadata = newValue } }
+  }
+
+  public var onPlaybackActiveTrackChanged: (PlaybackActiveTrackChangedEvent) -> Void {
+    get { callbacks.read(\.onPlaybackActiveTrackChanged) }
+    set { callbacks.write { $0.onPlaybackActiveTrackChanged = newValue } }
+  }
+
+  public var onPlaybackError: (PlaybackErrorEvent) -> Void {
+    get { callbacks.read(\.onPlaybackError) }
+    set { callbacks.write { $0.onPlaybackError = newValue } }
+  }
+
+  public var onPlaybackPlayWhenReadyChanged: (PlaybackPlayWhenReadyChangedEvent) -> Void {
+    get { callbacks.read(\.onPlaybackPlayWhenReadyChanged) }
+    set { callbacks.write { $0.onPlaybackPlayWhenReadyChanged = newValue } }
+  }
+
+  public var onPlaybackPlayingState: (PlayingState) -> Void {
+    get { callbacks.read(\.onPlaybackPlayingState) }
+    set { callbacks.write { $0.onPlaybackPlayingState = newValue } }
+  }
+
+  public var onPlaybackProgressUpdated: (PlaybackProgressUpdatedEvent) -> Void {
+    get { callbacks.read(\.onPlaybackProgressUpdated) }
+    set { callbacks.write { $0.onPlaybackProgressUpdated = newValue } }
+  }
+
+  public var onPlaybackInterval: () -> Void {
+    get { callbacks.read(\.onPlaybackInterval) }
+    set { callbacks.write { $0.onPlaybackInterval = newValue } }
+  }
+
+  public var onPlaybackQueueEnded: (PlaybackQueueEndedEvent) -> Void {
+    get { callbacks.read(\.onPlaybackQueueEnded) }
+    set { callbacks.write { $0.onPlaybackQueueEnded = newValue } }
+  }
+
+  public var onPlaybackQueueChanged: ([Track]) -> Void {
+    get { callbacks.read(\.onPlaybackQueueChanged) }
+    set { callbacks.write { $0.onPlaybackQueueChanged = newValue } }
+  }
+
+  public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void {
+    get { callbacks.read(\.onPlaybackRepeatModeChanged) }
+    set { callbacks.write { $0.onPlaybackRepeatModeChanged = newValue } }
+  }
+
+  public var onPlaybackShuffleModeChanged: (Bool) -> Void {
+    get { callbacks.read(\.onPlaybackShuffleModeChanged) }
+    set { callbacks.write { $0.onPlaybackShuffleModeChanged = newValue } }
+  }
+
+  public var onSleepTimerChanged: (SleepTimer?) -> Void {
+    get { callbacks.read(\.onSleepTimerChanged) }
+    set { callbacks.write { $0.onSleepTimerChanged = newValue } }
+  }
+
+  public var onPlaybackChanged: (Playback) -> Void {
+    get { callbacks.read(\.onPlaybackChanged) }
+    set { callbacks.write { $0.onPlaybackChanged = newValue } }
+  }
 
   // MARK: - Remote Callbacks
 
-  public var onRemoteJumpBackward: (RemoteJumpBackwardEvent) -> Void = { _ in }
-  public var onRemoteJumpForward: (RemoteJumpForwardEvent) -> Void = { _ in }
-  public var onRemoteNext: () -> Void = {}
-  public var onRemotePause: () -> Void = {}
-  public var onRemotePlay: () -> Void = {}
-  public var onRemotePlayId: (RemotePlayIdEvent) -> Void = { _ in }
-  public var onRemotePlaySearch: (RemotePlaySearchEvent) -> Void = { _ in }
-  public var onRemotePrevious: () -> Void = {}
-  public var onRemoteSeek: (RemoteSeekEvent) -> Void = { _ in }
-  public var onRemoteSkip: (RemoteSkipEvent) -> Void = { _ in }
-  public var onRemoteStop: () -> Void = {}
+  public var onRemoteJumpBackward: (RemoteJumpBackwardEvent) -> Void {
+    get { callbacks.read(\.onRemoteJumpBackward) }
+    set { callbacks.write { $0.onRemoteJumpBackward = newValue } }
+  }
+
+  public var onRemoteJumpForward: (RemoteJumpForwardEvent) -> Void {
+    get { callbacks.read(\.onRemoteJumpForward) }
+    set { callbacks.write { $0.onRemoteJumpForward = newValue } }
+  }
+
+  public var onRemoteNext: () -> Void {
+    get { callbacks.read(\.onRemoteNext) }
+    set { callbacks.write { $0.onRemoteNext = newValue } }
+  }
+
+  public var onRemotePause: () -> Void {
+    get { callbacks.read(\.onRemotePause) }
+    set { callbacks.write { $0.onRemotePause = newValue } }
+  }
+
+  public var onRemotePlay: () -> Void {
+    get { callbacks.read(\.onRemotePlay) }
+    set { callbacks.write { $0.onRemotePlay = newValue } }
+  }
+
+  public var onRemotePlayId: (RemotePlayIdEvent) -> Void {
+    get { callbacks.read(\.onRemotePlayId) }
+    set { callbacks.write { $0.onRemotePlayId = newValue } }
+  }
+
+  public var onRemotePlaySearch: (RemotePlaySearchEvent) -> Void {
+    get { callbacks.read(\.onRemotePlaySearch) }
+    set { callbacks.write { $0.onRemotePlaySearch = newValue } }
+  }
+
+  public var onRemotePrevious: () -> Void {
+    get { callbacks.read(\.onRemotePrevious) }
+    set { callbacks.write { $0.onRemotePrevious = newValue } }
+  }
+
+  public var onRemoteSeek: (RemoteSeekEvent) -> Void {
+    get { callbacks.read(\.onRemoteSeek) }
+    set { callbacks.write { $0.onRemoteSeek = newValue } }
+  }
+
+  public var onRemoteSkip: (RemoteSkipEvent) -> Void {
+    get { callbacks.read(\.onRemoteSkip) }
+    set { callbacks.write { $0.onRemoteSkip = newValue } }
+  }
+
+  public var onRemoteStop: () -> Void {
+    get { callbacks.read(\.onRemoteStop) }
+    set { callbacks.write { $0.onRemoteStop = newValue } }
+  }
 
   // MARK: - Remote Handlers (optional overrides from JS)
 
-  public var handleRemoteJumpBackward: ((RemoteJumpBackwardEvent) -> Void)?
-  public var handleRemoteJumpForward: ((RemoteJumpForwardEvent) -> Void)?
-  public var handleRemoteNext: (() -> Void)?
-  public var handleRemotePause: (() -> Void)?
-  public var handleRemotePlay: (() -> Void)?
-  public var handleRemotePlayId: ((RemotePlayIdEvent) -> Void)?
-  public var handleRemotePlaySearch: ((RemotePlaySearchEvent) -> Void)?
-  public var handleRemotePrevious: (() -> Void)?
-  public var handleRemoteSeek: ((RemoteSeekEvent) -> Void)?
-  public var handleRemoteSkip: (() -> Void)?
-  public var handleRemoteStop: (() -> Void)?
+  public var handleRemoteJumpBackward: ((RemoteJumpBackwardEvent) -> Void)? {
+    get { callbacks.read(\.handleRemoteJumpBackward) }
+    set { callbacks.write { $0.handleRemoteJumpBackward = newValue } }
+  }
+
+  public var handleRemoteJumpForward: ((RemoteJumpForwardEvent) -> Void)? {
+    get { callbacks.read(\.handleRemoteJumpForward) }
+    set { callbacks.write { $0.handleRemoteJumpForward = newValue } }
+  }
+
+  public var handleRemoteNext: (() -> Void)? {
+    get { callbacks.read(\.handleRemoteNext) }
+    set { callbacks.write { $0.handleRemoteNext = newValue } }
+  }
+
+  public var handleRemotePause: (() -> Void)? {
+    get { callbacks.read(\.handleRemotePause) }
+    set { callbacks.write { $0.handleRemotePause = newValue } }
+  }
+
+  public var handleRemotePlay: (() -> Void)? {
+    get { callbacks.read(\.handleRemotePlay) }
+    set { callbacks.write { $0.handleRemotePlay = newValue } }
+  }
+
+  public var handleRemotePlayId: ((RemotePlayIdEvent) -> Void)? {
+    get { callbacks.read(\.handleRemotePlayId) }
+    set { callbacks.write { $0.handleRemotePlayId = newValue } }
+  }
+
+  public var handleRemotePlaySearch: ((RemotePlaySearchEvent) -> Void)? {
+    get { callbacks.read(\.handleRemotePlaySearch) }
+    set { callbacks.write { $0.handleRemotePlaySearch = newValue } }
+  }
+
+  public var handleRemotePrevious: (() -> Void)? {
+    get { callbacks.read(\.handleRemotePrevious) }
+    set { callbacks.write { $0.handleRemotePrevious = newValue } }
+  }
+
+  public var handleRemoteSeek: ((RemoteSeekEvent) -> Void)? {
+    get { callbacks.read(\.handleRemoteSeek) }
+    set { callbacks.write { $0.handleRemoteSeek = newValue } }
+  }
+
+  public var handleRemoteSkip: (() -> Void)? {
+    get { callbacks.read(\.handleRemoteSkip) }
+    set { callbacks.write { $0.handleRemoteSkip = newValue } }
+  }
+
+  public var handleRemoteStop: (() -> Void)? {
+    get { callbacks.read(\.handleRemoteStop) }
+    set { callbacks.write { $0.handleRemoteStop = newValue } }
+  }
 
   // MARK: - Other Callbacks
 
-  public var onOptionsChanged: (Options) -> Void = { _ in }
-  public var onFavoriteChanged: (FavoriteChangedEvent) -> Void = { _ in }
-  public var onNowPlayingChanged: (NowPlayingMetadata) -> Void = { _ in }
-  public var onOnlineChanged: (Bool) -> Void = { _ in } {
-    didSet {
+  public var onOptionsChanged: (Options) -> Void {
+    get { callbacks.read(\.onOptionsChanged) }
+    set { callbacks.write { $0.onOptionsChanged = newValue } }
+  }
+
+  public var onFavoriteChanged: (FavoriteChangedEvent) -> Void {
+    get { callbacks.read(\.onFavoriteChanged) }
+    set { callbacks.write { $0.onFavoriteChanged = newValue } }
+  }
+
+  public var onNowPlayingChanged: (NowPlayingMetadata) -> Void {
+    get { callbacks.read(\.onNowPlayingChanged) }
+    set { callbacks.write { $0.onNowPlayingChanged = newValue } }
+  }
+
+  public var onOnlineChanged: (Bool) -> Void {
+    get { callbacks.read(\.onOnlineChanged) }
+    set {
+      callbacks.write { $0.onOnlineChanged = newValue }
       // A new subscriber hears the current state at once.
-      onOnlineChanged(networkMonitor.isOnline)
+      newValue(networkMonitor.isOnline)
     }
   }
 
-  public var onEqualizerChanged: (EqualizerSettings) -> Void = { _ in }
-  public var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Void = { _ in }
-  public var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Void = { _ in }
-  public var onSystemVolumeChanged: (Double) -> Void = { _ in }
+  public var onEqualizerChanged: (EqualizerSettings) -> Void {
+    get { callbacks.read(\.onEqualizerChanged) }
+    set { callbacks.write { $0.onEqualizerChanged = newValue } }
+  }
 
-  public var onOutputChanged: (Output) -> Void = { _ in }
+  public var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Void {
+    get { callbacks.read(\.onBatteryWarningPendingChanged) }
+    set { callbacks.write { $0.onBatteryWarningPendingChanged = newValue } }
+  }
 
-  public var onCarConnectedChanged: (Bool) -> Void = { _ in } {
-    didSet {
+  public var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Void {
+    get { callbacks.read(\.onBatteryOptimizationStatusChanged) }
+    set { callbacks.write { $0.onBatteryOptimizationStatusChanged = newValue } }
+  }
+
+  public var onSystemVolumeChanged: (Double) -> Void {
+    get { callbacks.read(\.onSystemVolumeChanged) }
+    set { callbacks.write { $0.onSystemVolumeChanged = newValue } }
+  }
+
+  public var onOutputChanged: (Output) -> Void {
+    get { callbacks.read(\.onOutputChanged) }
+    set { callbacks.write { $0.onOutputChanged = newValue } }
+  }
+
+  public var onCarConnectedChanged: (Bool) -> Void {
+    get { callbacks.read(\.onCarConnectedChanged) }
+    set {
+      callbacks.write { $0.onCarConnectedChanged = newValue }
       // A new subscriber hears the current state at once: the scene may have connected before
       // this JS runtime subscribed.
-      onCarConnectedChanged(HybridAudioBrowser.carPlayConnected)
+      newValue(HybridAudioBrowser.carPlayConnected)
     }
   }
 

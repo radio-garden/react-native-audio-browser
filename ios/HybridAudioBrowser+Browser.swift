@@ -111,7 +111,11 @@ public extension HybridAudioBrowser {
 
   /// Static because the CarPlay scene can connect before JS creates the shared instance
   /// (cold start in the car).
-  internal nonisolated(unsafe) static var carPlayConnected = false
+  private static let _carPlayConnected = Locked(false)
+  internal static var carPlayConnected: Bool {
+    get { _carPlayConnected.read { $0 } }
+    set { _carPlayConnected.write { $0 = newValue } }
+  }
 
   /// Called by the CarPlay scene delegate on scene connect/disconnect only, not on controller
   /// start/stop, which also cycle on a JS reload and would emit spurious changes.
