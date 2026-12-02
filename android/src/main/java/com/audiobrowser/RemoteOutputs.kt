@@ -61,6 +61,11 @@ object RemoteOutputs {
   // category's routes, as the app's discovery preference empties on the next GC.
   private var router: MediaRouter? = null
 
+  @VisibleForTesting
+  internal var mediaRouterProvider: (Context) -> MediaRouter = { context ->
+    MediaRouter.getInstance(context.applicationContext)
+  }
+
   private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
   private val onSonosSelectionChanged: () -> Unit = { router?.let(::update) }
@@ -124,7 +129,7 @@ object RemoteOutputs {
   private fun start(context: Context) {
     if (router != null || !OutputSwitcher.isSupported()) return
     warnWithoutTransferReceiver(context)
-    val router = MediaRouter.getInstance(context.applicationContext)
+    val router = mediaRouterProvider(context)
     this.router = router
     SonosOutputs.addListener(onSonosSelectionChanged)
     listen(router)
@@ -132,7 +137,7 @@ object RemoteOutputs {
 
   private fun listen(router: MediaRouter) {
     router.removeCallback(callback)
-    router.addCallback(selector, callback, MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
+    router.addCallback(selector, callback)
     update(router)
   }
 
