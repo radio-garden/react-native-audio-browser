@@ -1,4 +1,4 @@
-import type { Adb } from './metro-host'
+import type { Adb } from './metro-host.ts'
 
 const ANDROID_RUNTIME_PERMISSIONS = [
   'android.permission.ACCESS_LOCAL_NETWORK'

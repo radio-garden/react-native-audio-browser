@@ -278,4 +278,22 @@ class GenerationMemoTest {
       val outcome = waiting.await()
       assertTrue(outcome.exceptionOrNull() is CancellationException)
     }
+
+  @Test
+  fun `concurrent callers across threads share one run per generation`() =
+    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Default) {
+      val memo = GenerationMemo<Int>(this)
+      val runs = AtomicInteger(0)
+      val results =
+        (1..16).map {
+          async {
+            memo.value {
+              Thread.sleep(20)
+              runs.incrementAndGet()
+            }
+          }
+        }
+      assertEquals(List(16) { 1 }, results.map { it.await() })
+      assertEquals(1, runs.get())
+    }
 }

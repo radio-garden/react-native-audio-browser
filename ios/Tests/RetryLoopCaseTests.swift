@@ -92,7 +92,7 @@ struct RetryLoopJsonCaseTests {
           await clock.run(until: step.at)
           #expect(!gaveUp, "at \(step.at): gave up")
           #expect(loop.reconnectDueMs == nil, "at \(step.at): no reconnect is scheduled")
-          if engineIdle { #expect(loop.pendingTask != nil, "at \(step.at): waits for the network") }
+          if engineIdle { #expect(loop.isRetrying, "at \(step.at): waits for the network") }
         case let .after(ms):
           await clock.run(until: step.at)
           #expect(!gaveUp, "at \(step.at): gave up")

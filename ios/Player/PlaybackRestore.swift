@@ -24,7 +24,7 @@ enum PlaybackRestore {
     static func capture(from player: Player) -> Baseline {
       Baseline(
         queueVersion: player.queueVersion,
-        clearGeneration: PlaybackPersistence.clearGeneration,
+        clearGeneration: player.persistence.clearGeneration,
         repeatModeVersion: player.repeatModeVersion,
         shuffleVersion: player.shuffleVersion,
       )
@@ -89,7 +89,7 @@ enum PlaybackRestore {
   ) async {
     guard player.currentTrack == nil,
           player.queueVersion == baseline.queueVersion,
-          PlaybackPersistence.clearGeneration == baseline.clearGeneration
+          player.persistence.clearGeneration == baseline.clearGeneration
     else { return }
     let track = session.track.toNitro()
     player.previewNowPlaying(track)
@@ -104,7 +104,7 @@ enum PlaybackRestore {
       }
     }
     guard isCurrent(), player.queueVersion == baseline.queueVersion else { return }
-    guard PlaybackPersistence.clearGeneration == baseline.clearGeneration else {
+    guard player.persistence.clearGeneration == baseline.clearGeneration else {
       player.endNowPlayingPreview()
       return
     }

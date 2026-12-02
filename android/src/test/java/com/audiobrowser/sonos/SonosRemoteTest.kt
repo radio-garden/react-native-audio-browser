@@ -1,7 +1,7 @@
 package com.audiobrowser.sonos
 
 import androidx.media3.common.PlaybackException
-import com.audiobrowser.idleUntil as sharedIdleUntil
+import com.audiobrowser.idleUntil
 import com.audiobrowser.remote.RemotePlayback
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -107,10 +107,6 @@ class SonosRemoteTest {
     assertFalse(SonosOutputs.hasSession("A"))
     assertEquals(emptyList<Boolean>(), sessions)
   }
-
-  /** Polls, since commands run on a background thread that idling the main looper doesn't reach. */
-  private fun idleUntil(what: String, condition: () -> Boolean) =
-    sharedIdleUntil(what, condition = condition)
 
   private fun room(id: String) =
     SonosRoom(

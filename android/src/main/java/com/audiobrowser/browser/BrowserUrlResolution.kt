@@ -197,7 +197,7 @@ suspend fun BrowserManager.unattributedArtworkSource(uri: String): ImageSource? 
   var merged =
     RequestConfig(
       method = null,
-      path = uri,
+      path = null,
       baseUrl = null,
       headers = null,
       query = null,

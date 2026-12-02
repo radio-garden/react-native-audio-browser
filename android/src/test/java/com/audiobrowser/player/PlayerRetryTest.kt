@@ -253,6 +253,34 @@ class PlayerRetryTest {
     assertTrue(player.exoPlayer.currentPosition >= 30_000L)
   }
 
+  @Test
+  fun `retry on a failed undeclared live stream does not seek to default position`() {
+    play(folder.liveHlsUri(segments = 3), retryPolicy = RetryPolicy.Limited(maxRetries = 0))
+    idleUntil("the live window") { liveWindow()?.isPlaceholder == false }
+
+    player.seekTo(10, TimeUnit.SECONDS)
+    shadowOf(Looper.getMainLooper()).idle()
+    val beforeError = player.exoPlayer.currentPosition
+    assertTrue("expected position >= 10_000, was $beforeError", beforeError >= 10_000L)
+
+    player.exoPlayer.stop()
+    player.playerListener.onPlayerError(
+      PlaybackException("bad", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+    )
+    idleUntil("terminal error") { player.playbackState == PlaybackState.ERROR }
+
+    player.prepare()
+    idleUntil("the recovery") {
+      player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE &&
+        player.playbackState in
+          setOf(PlaybackState.LOADING, PlaybackState.BUFFERING, PlaybackState.PLAYING)
+    }
+    assertTrue(
+      "expected position >= 10_000, was ${player.exoPlayer.currentPosition}",
+      player.exoPlayer.currentPosition >= 10_000L,
+    )
+  }
+
   /** Not playing, the engine loaded: READY once a load finishes while paused. */
   private fun assertPausedInPlace() {
     assertTrue(player.playbackState in setOf(PlaybackState.PAUSED, PlaybackState.READY))

@@ -295,7 +295,7 @@ final class Player {
     // with no transition to start the watch.
     if newValue, state.awaitsData { retry.startStallWatch() }
     // Left to run, the retry would give up on the dropped intent and surface .error.
-    if !newValue, retry.pendingTask != nil { parkForReloadOnPlay() }
+    if !newValue, retry.isRetrying { parkForReloadOnPlay() }
     // A pause during the sleep fade ends the timer early, restoring the pre-fade volume.
     if !newValue, sleepTimerManager.isFading { sleepTimerManager.clear() }
     publish()

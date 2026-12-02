@@ -481,6 +481,20 @@ struct RetryLoopHandleErrorTests {
     #expect(record.reloads.isEmpty)
     #expect(record.errors.isEmpty)
   }
+
+  @Test func cancellingWhileWaitingForNetworkClearsIsRetrying() async {
+    let (loop, record) = makeLoop()
+    loop.onlineChanged(false)
+    loop.handleError(URLError(.timedOut), context: .playback)
+    #expect(loop.isRetrying)
+    #expect(loop.pendingTask == nil)
+
+    loop.cancel()
+    #expect(!loop.isRetrying)
+    loop.onlineChanged(true)
+    await loop.pendingTask?.value
+    #expect(record.reloads.isEmpty)
+  }
 }
 
 @MainActor

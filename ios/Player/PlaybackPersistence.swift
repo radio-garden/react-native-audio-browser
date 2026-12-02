@@ -9,6 +9,7 @@ final class PlaybackPersistence {
   private let defaults: UserDefaults
   private static let key = "playbackState.v1"
   private static let queueKey = "playbackQueue.v1"
+  private static let clearGenerationKey = "playbackClearGeneration.v1"
   private let saveInterval: Duration
   private let snapshot: @MainActor () -> PersistedPlaybackState?
   private var periodicSave: Task<Void, Never>?
@@ -50,12 +51,16 @@ final class PlaybackPersistence {
     return snapshot
   }
 
+  /// Moves on each `clear` on this store, so a restore begun before one can tell it happened.
+  var clearGeneration: Int { defaults.integer(forKey: Self.clearGenerationKey) }
+
   /// Moves on each `clear`, so a restore begun before one can tell it happened.
   private(set) static var clearGeneration = 0
 
   /// Deletes the saved session and its queue (`clearPersistedSession`).
   static func clear(defaults: UserDefaults = standardDefaults) {
     clearGeneration += 1
+    defaults.set(defaults.integer(forKey: clearGenerationKey) + 1, forKey: clearGenerationKey)
     defaults.removeObject(forKey: key)
     defaults.removeObject(forKey: queueKey)
   }

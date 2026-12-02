@@ -93,7 +93,7 @@ let package = Package(
         "Extension/CGSize+AspectFit.swift",
         "Extension/UIImage+Adaptive.swift",
         "Util/SlotFit.swift",
-        "Util/Locked.swift",
+        "Util/Guarded.swift",
         "Util/ScaledDownsamplingProcessor.swift",
         "Util/SlotCanvasProcessor.swift",
         "Extension/Capability+RemoteCommand.swift",

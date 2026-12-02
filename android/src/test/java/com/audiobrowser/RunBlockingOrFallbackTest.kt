@@ -66,4 +66,18 @@ class RunBlockingOrFallbackTest {
       scope.cancel()
     }
   }
+
+  @Test
+  fun `cancellation thrown by block while scope is active propagates`() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    try {
+      assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+        scope.runBlockingOrFallback("fallback") {
+          throw kotlinx.coroutines.CancellationException("block failed")
+        }
+      }
+    } finally {
+      scope.cancel()
+    }
+  }
 }

@@ -115,6 +115,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -1677,7 +1678,8 @@ internal fun <T> CoroutineScope.launchSettled(settle: (Result<T>) -> Unit, run: 
 internal fun <T> CoroutineScope.runBlockingOrFallback(fallback: T, block: suspend () -> T): T =
   try {
     runBlocking(coroutineContext) { block() }
-  } catch (_: CancellationException) {
+  } catch (e: CancellationException) {
+    if (isActive) throw e
     fallback
   }
 

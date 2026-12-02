@@ -91,9 +91,8 @@ final class RetryLoop {
 
   /// The retry in flight; session release waits while there is one.
   private(set) var pendingTask: Task<Void, Never>?
-  private(set) var reconnectDueMs: Int?
-  private var waitToken = 0
-  private var activeWait: (token: Int, wake: () -> Void)?
+  private var pendingStartFromCurrentTime: Bool?
+  var isRetrying: Bool { pendingStartFromCurrentTime != nil }
 
   /// How long a connect or a stall may go without new data before it counts as a failure. Longer
   /// than AVPlayer takes to fail a stalled item itself, so its error, which says more, is usually
@@ -124,6 +123,10 @@ final class RetryLoop {
   /// Whether the current Load has produced audio (docs/adr/0004).
   var hasPlayed: Bool { budget.hasPlayed }
   var deadlineMs: Int? { budget.deadlineMs }
+  var reconnectDueMs: Int? {
+    guard isRetrying, case let .after(ms) = pacer.wait(atMs: clock.nowMs) else { return nil }
+    return clock.nowMs + ms
+  }
 
   // MARK: - Configuration
 
@@ -144,7 +147,9 @@ final class RetryLoop {
     }
     logger.debug("Retry enabled: \(self.isEnabled), max retries \(String(describing: self.pacer.maxRetries))")
     armDeadline()
-    wakeActiveWait()
+    if let startFromCurrentTime = pendingStartFromCurrentTime {
+      scheduleReconnect(startFromCurrentTime: startFromCurrentTime)
+    }
   }
 
   // MARK: - Inputs
@@ -200,7 +205,7 @@ final class RetryLoop {
     }
     if online, connectionWentOffline {
       connectionWentOffline = false
-      if stallTask != nil, pendingTask == nil, playIntent, isEnabled {
+      if stallTask != nil, !isRetrying, playIntent, isEnabled {
         logger.info("Back online on a stalled connection that was offline: reconnecting now")
         handleFailure(.stall)
       } else {
@@ -211,7 +216,9 @@ final class RetryLoop {
     budget.onlineChanged(online)
     pacer.onlineChanged(online)
     armDeadline()
-    wakeActiveWait()
+    if let startFromCurrentTime = pendingStartFromCurrentTime {
+      scheduleReconnect(startFromCurrentTime: startFromCurrentTime)
+    }
   }
 
   /// A seek's wait for data is the seek's, not the drop's: its data lies outside the range the drop
@@ -282,102 +289,45 @@ final class RetryLoop {
     }
     onRetryingError?(failure.error)
     armDeadline()
+    scheduleReconnect(startFromCurrentTime: context.startFromCurrentTime)
+  }
+
+  private func scheduleReconnect(startFromCurrentTime: Bool) {
     pendingTask?.cancel()
-    wakeActiveWait()
-    pendingTask = Task { [weak self] in
-      await self?.reconnect(startFromCurrentTime: context.startFromCurrentTime)
-    }
-  }
-
-  private func reconnect(startFromCurrentTime: Bool) async {
-    while !Task.isCancelled {
-      if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
-        reconnectDueMs = nil
-        return giveUp(lastFailure ?? .playbackStalled)
+    pendingTask = nil
+    pendingStartFromCurrentTime = startFromCurrentTime
+    if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
+      pendingTask = Task { [weak self] in
+        guard let self, !Task.isCancelled else { return }
+        giveUp(lastFailure ?? .playbackStalled)
       }
-      switch pacer.wait(atMs: clock.nowMs) {
-      case .giveUp:
-        reconnectDueMs = nil
-        logger.info("Max retries (\(self.pacer.maxRetries ?? 0)) exceeded, giving up")
-        return giveUp(lastFailure ?? .playbackStalled)
-      case .untilOnline:
-        reconnectDueMs = nil
-        await waitUntilWoken()
-      case let .after(ms):
-        if ms == 0 {
-          reconnectDueMs = nil
-          if Task.isCancelled { return }
-          pendingTask = nil
-          logger.info("Reconnecting")
-          onRetry?(startFromCurrentTime)
-          return
+      return
+    }
+    switch pacer.wait(atMs: clock.nowMs) {
+    case .giveUp:
+      logger.info("Max retries (\(self.pacer.maxRetries ?? 0)) exceeded, giving up")
+      pendingTask = Task { [weak self] in
+        guard let self, !Task.isCancelled else { return }
+        giveUp(lastFailure ?? .playbackStalled)
+      }
+    case .untilOnline:
+      break
+    case let .after(ms):
+      pendingTask = Task { [weak self] in
+        if ms > 0 {
+          // Cancelled by a track change, stop, or rescheduled wait: stay silent.
+          guard let self, await (try? sleep(ms)) != nil else { return }
         }
-        reconnectDueMs = clock.nowMs + ms
-        // Cancelled by a track change or stop: stay silent, or the new track or the stop would
-        // flip to .error. The canceller owns `pendingTask`.
-        guard await sleepOrWake(ms: ms) else { return }
-      }
-    }
-    reconnectDueMs = nil
-  }
-
-  private func wakeActiveWait() {
-    let wait = activeWait
-    activeWait = nil
-    wait?.wake()
-  }
-
-  private func waitUntilWoken() async {
-    @MainActor final class Gate {
-      var continuation: CheckedContinuation<Void, Never>?
-      func resume() {
-        continuation?.resume()
-        continuation = nil
-      }
-    }
-    waitToken += 1
-    let token = waitToken
-    let gate = Gate()
-    defer {
-      if activeWait?.token == token { activeWait = nil }
-      gate.resume()
-    }
-    await withTaskCancellationHandler {
-      await withCheckedContinuation(isolation: MainActor.shared) { cont in
-        if Task.isCancelled {
-          cont.resume()
-        } else {
-          gate.continuation = cont
-          activeWait = (token, { gate.resume() })
+        guard let self, !Task.isCancelled else { return }
+        if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
+          return giveUp(lastFailure ?? .playbackStalled)
         }
-      }
-    } onCancel: {
-      Task { @MainActor in
-        gate.resume()
+        pendingTask = nil
+        pendingStartFromCurrentTime = nil
+        logger.info("Reconnecting")
+        onRetry?(startFromCurrentTime)
       }
     }
-  }
-
-  /// Sleeps for `ms` or until `wakeActiveWait()` fires; returns false if the outer task was cancelled.
-  private func sleepOrWake(ms: Int) async -> Bool {
-    waitToken += 1
-    let token = waitToken
-    var woken = false
-    let sleep = self.sleep
-    let sleepTask = Task { try await sleep(ms) }
-    activeWait = (token, {
-      woken = true
-      sleepTask.cancel()
-    })
-    defer { if activeWait?.token == token { activeWait = nil } }
-    let result = await withTaskCancellationHandler {
-      await sleepTask.result
-    } onCancel: {
-      sleepTask.cancel()
-    }
-    if Task.isCancelled { return false }
-    if case .failure = result, !woken { return false }
-    return true
   }
 
   private func giveUp(_ error: TrackPlayerError.PlaybackError) {
@@ -389,8 +339,7 @@ final class RetryLoop {
   func cancel() {
     pendingTask?.cancel()
     pendingTask = nil
-    reconnectDueMs = nil
-    wakeActiveWait()
+    pendingStartFromCurrentTime = nil
     stopStallWatch()
     deadlineTask?.cancel()
     deadlineTask = nil
@@ -434,7 +383,7 @@ final class RetryLoop {
       guard let self, !Task.isCancelled else { return }
       stallTask = nil
       if bufferedPosition() > buffered { return startStallWatch() }
-      guard pendingTask == nil, playIntent else { return }
+      guard !isRetrying, playIntent else { return }
       handleFailure(.stall)
     }
   }

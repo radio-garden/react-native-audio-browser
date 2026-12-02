@@ -29,39 +29,56 @@ class DiscardStaleArtworkTest {
   private fun filesUnderCache(): List<String> =
     cacheDir.walkTopDown().filter { it.isFile }.map { it.name }.sorted().toList()
 
-  private fun writeArtwork(dir: File, name: String) {
+  private fun writeArtwork(dir: File, name: String, lastModifiedMs: Long = 10_000L): File {
     dir.mkdirs()
-    File(dir, name).writeText("png")
+    return File(dir, name).apply {
+      writeText("png")
+      setLastModified(lastModifiedMs)
+    }
   }
 
   @Test
-  fun `cached png files survive startup cleanup`() = runTest {
+  fun `fresh cached png files survive startup cleanup while expired ones are removed`() = runTest {
+    val now = ArtworkContentProvider.MAX_CACHE_AGE_MS + 100_000L
     val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
-    writeArtwork(artworkDir, "a.png")
-    writeArtwork(artworkDir, "b.png")
+    writeArtwork(artworkDir, "fresh.png", lastModifiedMs = now - 1_000L)
+    writeArtwork(
+      artworkDir,
+      "expired.png",
+      lastModifiedMs = now - ArtworkContentProvider.MAX_CACHE_AGE_MS - 1L,
+    )
 
     ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
+      nowMs = { now },
     )
     advanceUntilIdle()
 
-    assertEquals(listOf("a.png", "b.png"), filesUnderCache())
+    assertEquals(listOf("fresh.png"), filesUnderCache())
   }
 
   @Test
-  fun `orphaned tmp files and legacy stale directories are removed`() = runTest {
+  fun `only old tmp files and superseded artwork directories are removed`() = runTest {
+    val now = ArtworkContentProvider.MAX_CACHE_AGE_MS + 100_000L
     val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
-    writeArtwork(artworkDir, "kept.png")
-    writeArtwork(artworkDir, "partial.png.tmp")
-    writeArtwork(File(cacheDir, "${ArtworkContentProvider.ARTWORK_SUBDIR}-stale-1"), "left.png")
+    writeArtwork(artworkDir, "kept.png", lastModifiedMs = now - 1_000L)
+    writeArtwork(artworkDir, "inflight.png.tmp", lastModifiedMs = now - 1_000L)
+    writeArtwork(
+      artworkDir,
+      "orphan.png.tmp",
+      lastModifiedMs = now - ArtworkContentProvider.TMP_MAX_AGE_MS - 1L,
+    )
+    writeArtwork(File(cacheDir, "audiobrowser-artwork"), "unversioned.png")
+    writeArtwork(File(cacheDir, "audiobrowser-artwork-stale-1"), "left.png")
 
     ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
+      nowMs = { now },
     )
     advanceUntilIdle()
 
-    assertEquals(listOf("kept.png"), filesUnderCache())
+    assertEquals(listOf("inflight.png.tmp", "kept.png"), filesUnderCache())
   }
 }

@@ -1199,12 +1199,11 @@ struct PlayerRecoveringTests {
     player.play()
     player.transition(.avPlayerWaiting)
     engine.emit(.failed(URLError(.timedOut), httpStatusCode: nil))
-    let retrying = player.retry.pendingTask
     let loadsBefore = engine.resolveAndLoadCalls.count
 
     player.networkStatusDidChange(isOnline: false)
     player.networkStatusDidChange(isOnline: true)
-    await retrying?.value
+    await player.retry.pendingTask?.value
 
     #expect(player.state == .loading)
     #expect(engine.resolveAndLoadCalls.count == loadsBefore + 1)

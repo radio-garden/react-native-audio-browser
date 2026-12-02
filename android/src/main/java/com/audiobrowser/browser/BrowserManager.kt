@@ -148,12 +148,16 @@ class BrowserManager(
   var config: BrowserConfig = BrowserConfig()
     set(value) {
       field = value
-      layerGeneration += 1
-      requestLayer.invalidate()
-      browseLayer.invalidate()
-      artworkResolutions.clear()
-      onArtworkRegistriesCleared?.invoke()
+      startNewGeneration()
     }
+
+  private fun startNewGeneration() {
+    layerGeneration += 1
+    requestLayer.invalidate()
+    browseLayer.invalidate()
+    artworkResolutions.clear()
+    onArtworkRegistriesCleared?.invoke()
+  }
 
   // Request/browse resolver layers, each resolved once per generation and merged per request. The
   // generation moves on a new config or clearContentCache (invalidateAllContent).
@@ -605,11 +609,7 @@ class BrowserManager(
       clearEpoch += 1
       lastSearch = null
     }
-    layerGeneration += 1
-    requestLayer.invalidate()
-    browseLayer.invalidate()
-    artworkResolutions.clear()
-    onArtworkRegistriesCleared?.invoke()
+    startNewGeneration()
     Timber.d("Cleared all content cache")
   }
 
