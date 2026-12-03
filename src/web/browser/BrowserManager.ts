@@ -32,6 +32,16 @@ import {
 /** The page a linked path queues marks the tapped track disabled: the tap plays nothing. */
 export class DisabledOnLinkedPageError extends Error {}
 
+function hasRouteSource(route: {
+  browseCallback?: unknown
+  browseStatic?: unknown
+  browseConfig?: unknown
+}): boolean {
+  return Boolean(
+    route.browseCallback || route.browseStatic || route.browseConfig
+  )
+}
+
 /**
  * Manages browser navigation, route resolution, and content loading.
  * Coordinates between HTTP client, favorite manager, and error manager.
@@ -449,7 +459,7 @@ export class BrowserManager {
 
   /**
    * Resolves content for a single route entry (callback, static, or config).
-   * Returns `undefined` only when the route defines no source; any failure
+   * Throws `content-not-found` when the route defines no source; any failure
    * throws so `navigate` turns it into a navigation error and `queryTabs` can
    * keep prior tabs without surfacing an error.
    */
@@ -473,7 +483,7 @@ export class BrowserManager {
     },
     path: string,
     routeParams: Record<string, string>
-  ): Promise<ResolvedTrack | undefined> {
+  ): Promise<ResolvedTrack> {
     if (route.browseCallback) {
       const browseCallback = route.browseCallback
       const result = await runCallback(() =>
@@ -503,7 +513,9 @@ export class BrowserManager {
       )
     }
 
-    return undefined
+    throw Object.assign(new Error('Content not found'), {
+      code: 'content-not-found' satisfies NavigationErrorType
+    })
   }
 
   /**
@@ -732,7 +744,9 @@ export class BrowserManager {
       )
     }
 
-    return undefined
+    throw Object.assign(new Error('Content not found'), {
+      code: 'content-not-found' satisfies NavigationErrorType
+    })
   }
 
   /**
@@ -748,11 +762,12 @@ export class BrowserManager {
       return []
     }
 
+    if (!hasRouteSource(tabsRoute)) {
+      return []
+    }
+
     try {
       const result = await this.resolveRouteContent(tabsRoute, '/', {})
-      if (!result) {
-        return []
-      }
       // Tabs are a flat list, not a page — a sectioned tabs source flattens.
       const tabs = flattenSections(result.sections)
 

@@ -320,6 +320,45 @@ describe('NativeAudioBrowser sleep-fade halt order', () => {
     expect(order[0]).toBe('pause')
     expect(order).toContain('volume')
   })
+
+  it('removing the last track halts before restoring the fading volume', () => {
+    const order: string[] = []
+    class FadeQueueBrowser extends NativeAudioBrowser {
+      constructor() {
+        super()
+        this.element = {
+          play: () => Promise.resolve(),
+          pause: () => {
+            order.push('pause')
+          },
+          get volume() {
+            return 1
+          },
+          set volume(_v: number) {
+            order.push('volume')
+          }
+        } as unknown as HTMLMediaElement
+        this.player = {
+          load: () => Promise.resolve(),
+          unload: () => {
+            order.push('unload')
+            return Promise.resolve()
+          }
+        } as unknown as typeof this.player
+      }
+    }
+    const browser = new FadeQueueBrowser()
+    browser.setQueue([track], 0)
+    ;(
+      browser as unknown as { sleepFader: { start(d: number): void } }
+    ).sleepFader.start(10)
+    order.length = 0
+
+    browser.remove([0])
+
+    expect(browser.getPlayback().state).toBe('none')
+    expect(order).toEqual(['unload', 'volume'])
+  })
 })
 
 describe('NativeAudioBrowser setQueue start position', () => {
@@ -575,5 +614,91 @@ describe('NativeAudioBrowser playback error lifecycle', () => {
     browser.setErrorState('shaka-3016')
 
     expect(events).toEqual(['shaka-1001', 'shaka-3016'])
+  })
+})
+
+describe('NativeAudioBrowser setQueue active-track lastTrack', () => {
+  const track2: Track = {
+    id: 't2',
+    src: 'https://example.com/audio2.mp3',
+    title: 'Test Track 2'
+  }
+
+  class ElementPositionBrowser extends TestBrowser {
+    position = 0
+    constructor() {
+      super()
+      this.element = {
+        get currentTime() {
+          return 12
+        },
+        set currentTime(_v: number) {},
+        duration: 100,
+        buffered: { length: 0, end: () => 0 },
+        play: () => Promise.resolve(),
+        pause: () => {}
+      } as unknown as HTMLMediaElement
+    }
+  }
+
+  it('reports the outgoing active track as lastTrack when setQueue starts a new index', () => {
+    const browser = new ElementPositionBrowser()
+    browser.setQueue([track, track2], 1)
+
+    const events: Array<{
+      lastTrack?: Track
+      lastIndex?: number
+      lastPosition?: number
+      index?: number
+      track?: Track
+    }> = []
+    browser.onPlaybackActiveTrackChanged = (event) => events.push(event)
+
+    browser.setQueue([track], 0)
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        lastTrack: expect.objectContaining({ id: 't2' }),
+        lastIndex: 1,
+        lastPosition: 12,
+        index: 0,
+        track: expect.objectContaining({ id: 't1' })
+      })
+    ])
+  })
+
+  it('still announces active-track change when setQueue starts on the same track', () => {
+    const browser = new ElementPositionBrowser()
+    browser.setQueue([track], 0)
+
+    const events: Array<{ lastTrack?: Track; track?: Track }> = []
+    browser.onPlaybackActiveTrackChanged = (event) => events.push(event)
+
+    browser.setQueue([track], 0)
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        lastTrack: expect.objectContaining({ id: 't1' }),
+        track: expect.objectContaining({ id: 't1' })
+      })
+    ])
+  })
+
+  it('does not leak lastTrack into a later load when setQueue has no startIndex', () => {
+    const browser = new ElementPositionBrowser()
+    browser.setQueue([track], 0)
+    browser.setQueue([track2])
+
+    const events: Array<{ lastTrack?: Track; track?: Track }> = []
+    browser.onPlaybackActiveTrackChanged = (event) => events.push(event)
+
+    browser.load(track)
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        lastTrack: undefined,
+        track: expect.objectContaining({ id: 't1' })
+      })
+    ])
   })
 })

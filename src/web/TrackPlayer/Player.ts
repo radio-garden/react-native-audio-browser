@@ -158,14 +158,16 @@ export class Player {
       throw new Error('Browser not supported.')
     }
 
-    // build dom element and attach shaka-player
+    // build dom element and attach shaka-player before appending so a failed
+    // attach() does not leak an orphaned <audio> element into the DOM.
     const element = document.createElement('audio')
     element.setAttribute('id', 'react-native-audio-browser')
-    document.body.appendChild(element)
-    this.element = element
 
     const player = new shaka.Player()
     await player.attach(element)
+
+    document.body.appendChild(element)
+    this.element = element
     this.player = player
 
     // Apply the media config's headers to Shaka's requests, as native does to
@@ -336,6 +338,7 @@ export class Player {
    */
   protected beginLoadAttempt(): LoadAttempt {
     this._attempt?.cancel()
+    this._pendingSeek = undefined
     const attempt = new LoadAttempt()
     this._attempt = attempt
     return attempt
@@ -344,6 +347,7 @@ export class Player {
   /** Abandons the attempt in flight without starting another — `stop()`. */
   protected cancelLoadAttempt(): void {
     this._attempt?.cancel()
+    this._pendingSeek = undefined
     this._attempt = undefined
   }
 
@@ -417,7 +421,10 @@ export class Player {
       })
   }
 
-  public stop(onComplete?: () => void): void {
+  protected halt(
+    state: typeof State.Stopped | typeof State.None,
+    onComplete?: () => void
+  ): void {
     const player = this.requirePlayer()
 
     // Whatever was loading no longer owns the player: its continuations, at
@@ -430,9 +437,8 @@ export class Player {
     this.rememberResumePosition()
     this._isStopped = true
     this._loadInProgress = false
-    this._pendingSeek = undefined
     this.playWhenReady = false
-    this.state = { state: State.Stopped }
+    this.state = { state }
 
     player
       .unload()
@@ -441,6 +447,10 @@ export class Player {
         console.error('Error unloading player:', err)
         onComplete?.() // Still call onComplete so callers aren't left hanging
       })
+  }
+
+  public stop(onComplete?: () => void): void {
+    this.halt(State.Stopped, onComplete)
   }
 
   /**

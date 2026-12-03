@@ -13,14 +13,19 @@ import { BrowserPathHelper } from '../util/BrowserPathHelper'
 import { awaitCallback } from '../util/callback'
 
 /**
- * Appends query parameters to a URL, handling existing query strings. A
- * `data:` URL comes back unchanged: what follows its comma is the payload.
+ * Appends query parameters to a URL, handling existing query strings. `data:`
+ * and `blob:` URLs come back unchanged: a `data:` URL carries its payload after
+ * its comma, and a `blob:` URL is an opaque object reference.
  */
 function appendQueryParams(
   url: string,
   query: Record<string, string | undefined> | undefined
 ): string {
-  if (!query || Object.keys(query).length === 0 || /^data:/i.test(url)) {
+  if (
+    !query ||
+    Object.keys(query).length === 0 ||
+    /^(?:data|blob):/i.test(url)
+  ) {
     return url
   }
 

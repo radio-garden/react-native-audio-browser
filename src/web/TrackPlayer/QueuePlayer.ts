@@ -178,7 +178,7 @@ export class QueuePlayer extends Player {
         break
       case 'emptied':
         this.current = undefined
-        this.stop()
+        this.halt(State.None)
         break
     }
   }

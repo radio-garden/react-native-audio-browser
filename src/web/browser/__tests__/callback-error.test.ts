@@ -121,6 +121,22 @@ describe('a JS callback that fails', () => {
     })
   })
 
+  it('fails the navigation with callback-error when a request resolver throws synchronously', async () => {
+    const error = await navigationErrorOf(
+      {
+        requestResolver: () => {
+          throw new Error('sync signed out')
+        }
+      },
+      '/a'
+    )
+
+    expect(error).toMatchObject({
+      code: 'callback-error',
+      message: 'sync signed out'
+    })
+  })
+
   it('fails the navigation with callback-error when a browse resolver throws a non-Error', async () => {
     const error = await navigationErrorOf(
       {
@@ -285,6 +301,96 @@ describe('a JS callback that fails', () => {
     expect(manager.content?.title).toBe('A')
     expect(manager.tabs).toEqual([])
     expect(errors.getNavigationError()).toBeUndefined()
+  })
+
+  it('keeps loaded page content and prior tabs when a tabs callback throws or layer resolver rejects', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errors = new NavigationErrorManager()
+    const manager = new BrowserManager(
+      { executeRequest: vi.fn() } as unknown as HttpClient,
+      new FavoriteManager(),
+      errors
+    )
+    const pageA = {
+      path: '/a',
+      browseStatic: { path: '/a', title: 'A', children: [] }
+    }
+    manager.configuration = {
+      path: '/a',
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseStatic: {
+            path: '__tabs__',
+            title: 'Tabs',
+            children: [{ title: 'Home', path: '/a' }]
+          }
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+
+    manager.configuration = {
+      path: '/a',
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseCallback: () => {
+            throw new Error('tabs blew up')
+          }
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.content?.title).toBe('A')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    expect(errors.getNavigationError()).toBeUndefined()
+
+    manager.configuration = {
+      path: '/a',
+      requestResolver: () => Promise.reject(new Error('auth failed')),
+      routes: [
+        pageA,
+        {
+          path: '__tabs__',
+          browseConfig: { baseUrl: 'https://api.example.com', path: '/tabs' }
+        }
+      ]
+    }
+    await manager.navigatePath('/a')
+    expect(manager.content?.title).toBe('A')
+    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    expect(errors.getNavigationError()).toBeUndefined()
+  })
+
+  it('fails the navigation with content-not-found when a matched route has no source', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const errors = new NavigationErrorManager()
+    const manager = new BrowserManager(
+      { executeRequest: vi.fn() } as unknown as HttpClient,
+      new FavoriteManager(),
+      errors
+    )
+    manager.configuration = {
+      routes: [{ path: '/empty' }, { path: '__default__' }]
+    }
+
+    await manager.navigatePath('/empty')
+    expect(manager.content).toBeUndefined()
+    expect(errors.getNavigationError()).toMatchObject({
+      code: 'content-not-found',
+      message: 'Content not found'
+    })
+
+    await manager.navigatePath('/unmatched')
+    expect(manager.content).toBeUndefined()
+    expect(errors.getNavigationError()).toMatchObject({
+      code: 'content-not-found',
+      message: 'Content not found'
+    })
   })
 
   describe('that never settles', () => {
