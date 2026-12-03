@@ -232,13 +232,13 @@ describe('a JS callback that fails', () => {
     ).toBe('https://img.example.com/a.png')
   })
 
-  it('keeps loaded page content and prior tabs when a tabs callback errors or browseConfig fails', async () => {
+  async function setupTabsBrowser(
+    executeRequest = vi.fn().mockRejectedValue(new Error('tabs HTTP 500'))
+  ) {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const errors = new NavigationErrorManager()
     const manager = new BrowserManager(
-      {
-        executeRequest: vi.fn().mockRejectedValue(new Error('tabs HTTP 500'))
-      } as unknown as HttpClient,
+      { executeRequest } as unknown as HttpClient,
       new FavoriteManager(),
       errors
     )
@@ -262,6 +262,11 @@ describe('a JS callback that fails', () => {
     }
     await manager.navigatePath('/a')
     expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    return { manager, errors, pageA }
+  }
+
+  it('keeps loaded page content and prior tabs when a tabs callback errors or browseConfig fails', async () => {
+    const { manager, errors, pageA } = await setupTabsBrowser()
 
     manager.configuration = {
       path: '/a',
@@ -304,33 +309,7 @@ describe('a JS callback that fails', () => {
   })
 
   it('keeps loaded page content and prior tabs when a tabs callback throws or layer resolver rejects', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    const errors = new NavigationErrorManager()
-    const manager = new BrowserManager(
-      { executeRequest: vi.fn() } as unknown as HttpClient,
-      new FavoriteManager(),
-      errors
-    )
-    const pageA = {
-      path: '/a',
-      browseStatic: { path: '/a', title: 'A', children: [] }
-    }
-    manager.configuration = {
-      path: '/a',
-      routes: [
-        pageA,
-        {
-          path: '__tabs__',
-          browseStatic: {
-            path: '__tabs__',
-            title: 'Tabs',
-            children: [{ title: 'Home', path: '/a' }]
-          }
-        }
-      ]
-    }
-    await manager.navigatePath('/a')
-    expect(manager.tabs?.map((t) => t.title)).toEqual(['Home'])
+    const { manager, errors, pageA } = await setupTabsBrowser(vi.fn())
 
     manager.configuration = {
       path: '/a',
@@ -366,7 +345,7 @@ describe('a JS callback that fails', () => {
     expect(errors.getNavigationError()).toBeUndefined()
   })
 
-  it('fails the navigation with content-not-found when a matched route has no source', async () => {
+  it('fails the navigation with content-not-found when a matched route or fallback has no source', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const errors = new NavigationErrorManager()
     const manager = new BrowserManager(
@@ -385,6 +364,21 @@ describe('a JS callback that fails', () => {
       message: 'Content not found'
     })
 
+    await manager.navigatePath('/unmatched')
+    expect(manager.content).toBeUndefined()
+    expect(errors.getNavigationError()).toMatchObject({
+      code: 'content-not-found',
+      message: 'Content not found'
+    })
+
+    manager.configuration = {
+      routes: [
+        {
+          path: '/other',
+          browseStatic: { path: '/other', title: 'Other', children: [] }
+        }
+      ]
+    }
     await manager.navigatePath('/unmatched')
     expect(manager.content).toBeUndefined()
     expect(errors.getNavigationError()).toMatchObject({

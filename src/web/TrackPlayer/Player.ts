@@ -84,7 +84,6 @@ export class Player {
   protected _state: Playback = { state: State.None }
   protected _isStopped = false
   protected _loadInProgress = false
-  protected _pendingSeek: number | undefined
   /**
    * Headers for the track currently loaded, applied by the request filter
    * installed in `setupPlayer`. On the instance rather than per request so the
@@ -338,7 +337,6 @@ export class Player {
    */
   protected beginLoadAttempt(): LoadAttempt {
     this._attempt?.cancel()
-    this._pendingSeek = undefined
     const attempt = new LoadAttempt()
     this._attempt = attempt
     return attempt
@@ -347,7 +345,6 @@ export class Player {
   /** Abandons the attempt in flight without starting another — `stop()`. */
   protected cancelLoadAttempt(): void {
     this._attempt?.cancel()
-    this._pendingSeek = undefined
     this._attempt = undefined
   }
 
@@ -382,7 +379,6 @@ export class Player {
 
     if (!playbackSrc) {
       this._loadInProgress = false
-      this._pendingSeek = undefined
       const error: PlaybackError = {
         kind: 'unplayable',
         code: 'invalid_track',
@@ -403,9 +399,9 @@ export class Player {
         onLoaded?.(track)
 
         // Execute any pending seek that arrived during loading
-        if (this._pendingSeek !== undefined) {
-          this.requireElement().currentTime = this._pendingSeek
-          this._pendingSeek = undefined
+        if (attempt.pendingSeek !== undefined) {
+          this.requireElement().currentTime = attempt.pendingSeek
+          attempt.pendingSeek = undefined
         }
 
         // Auto-play if playWhenReady is true
@@ -416,7 +412,6 @@ export class Player {
       .catch((err: unknown) => {
         if (!attempt.isCurrent) return
         this._loadInProgress = false
-        this._pendingSeek = undefined
         this.onError(this.toNormalizedError(err))
       })
   }
@@ -627,8 +622,8 @@ export class Player {
   }
 
   public seekBy(offset: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = (this._pendingSeek ?? 0) + offset
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = (this._attempt.pendingSeek ?? 0) + offset
       return
     }
     const element = this.requireElement()
@@ -636,8 +631,8 @@ export class Player {
   }
 
   public seekTo(seconds: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = seconds
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = seconds
       return
     }
     const element = this.requireElement()

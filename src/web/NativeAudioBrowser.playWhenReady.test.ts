@@ -625,7 +625,6 @@ describe('NativeAudioBrowser setQueue active-track lastTrack', () => {
   }
 
   class ElementPositionBrowser extends TestBrowser {
-    position = 0
     constructor() {
       super()
       this.element = {

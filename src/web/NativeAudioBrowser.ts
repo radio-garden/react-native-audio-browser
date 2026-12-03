@@ -743,9 +743,10 @@ export class NativeAudioBrowser
     // A re-prepare of the item already current is not a transition, and must
     // not be announced as one: ExoPlayer's `prepare()` does not re-fire
     // `onMediaItemTransition` for an unchanged media item, so a consumer that
-    // resets on a track change would have its UI wiped by every retry. The
-    // `lastTrack === track` payload was the tell.
-    const isTransition = from !== undefined || this.current !== track
+    // resets on a track change would have its UI wiped by every retry.
+    // `setQueue()` clears `this.current` first, so replacing the queue with the
+    // same track still announces a transition.
+    const isTransition = this.current !== track
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
     // a handler and so `getNowPlaying()` publishes the new track's metadata. It
@@ -885,7 +886,6 @@ export class NativeAudioBrowser
       // awaits between the guard above and `super.load()`, so the attempt
       // cannot have changed. Add an await there and this needs the check back.
       this._loadInProgress = false
-      this._pendingSeek = undefined
       console.error('Error loading track:', error)
       const message =
         error instanceof Error ? error.message : 'Failed to load track'
