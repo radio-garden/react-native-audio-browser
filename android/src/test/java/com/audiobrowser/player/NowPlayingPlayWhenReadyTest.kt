@@ -9,6 +9,7 @@ import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
@@ -27,7 +28,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +37,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 // SDK 28 and the disabled audio track as in PlayerRetryTest.
 @RunWith(RobolectricTestRunner::class)
@@ -233,14 +232,6 @@ class NowPlayingPlayWhenReadyTest {
       .lastAudioFocusRequest
       .listener
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail("timed out waiting for $what: ${player.playbackState}")
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(what, describe = { "${player.playbackState}" }, condition = condition)
 }

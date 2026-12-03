@@ -14,6 +14,7 @@ import {
   type StreamCase
 } from './judge.ts'
 import { pointAppAtMetro, type Adb } from './metro-host.ts'
+import { grantAndroidPermissions } from './permissions.ts'
 import { selectCases } from './select.ts'
 
 const APP_ID = 'com.audiobrowserexample'
@@ -247,6 +248,7 @@ try {
     adb('reverse', `tcp:${metroPort}`, `tcp:${metroPort}`)
     adb('reverse', `tcp:${stream.port}`, `tcp:${stream.port}`)
     pointAppAtMetro(runAdb, APP_ID, `localhost:${metroPort}`, undo)
+    grantAndroidPermissions(runAdb, APP_ID)
     // monkey refuses to run on a device with no hardware keys.
     adb('shell', 'am', 'start', '-n', `${APP_ID}/.MainActivity`)
   } else {

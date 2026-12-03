@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -19,7 +18,7 @@ class DiscardStaleArtworkTest {
 
   @Before
   fun setUp() {
-    cacheDir = Files.createTempDirectory("discard-stale-artwork").toFile()
+    cacheDir = Files.createTempDirectory("clean-up-artwork-cache").toFile()
   }
 
   @After
@@ -27,53 +26,59 @@ class DiscardStaleArtworkTest {
     cacheDir.deleteRecursively()
   }
 
-  private fun filesUnderCache(): List<File> = cacheDir.walkTopDown().filter { it.isFile }.toList()
+  private fun filesUnderCache(): List<String> =
+    cacheDir.walkTopDown().filter { it.isFile }.map { it.name }.sorted().toList()
 
-  private fun writeArtwork(dir: File, name: String) {
+  private fun writeArtwork(dir: File, name: String, lastModifiedMs: Long = 10_000L): File {
     dir.mkdirs()
-    File(dir, name).writeText("png")
+    return File(dir, name).apply {
+      writeText("png")
+      setLastModified(lastModifiedMs)
+    }
   }
 
   @Test
-  fun `the files are deleted on the scope, not by the caller`() = runTest {
-    writeArtwork(File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR), "a.png")
-
-    ArtworkContentProvider.discardStaleArtwork(
-      cacheDir,
-      CoroutineScope(StandardTestDispatcher(testScheduler)),
-    )
-
-    assertFalse(File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR).exists())
-    assertEquals(listOf("a.png"), filesUnderCache().map { it.name })
-    advanceUntilIdle()
-    assertEquals(emptyList<File>(), filesUnderCache())
-  }
-
-  @Test
-  fun `a file written after the call survives the delete`() = runTest {
+  fun `fresh cached png files survive startup cleanup while expired ones are removed`() = runTest {
+    val now = ArtworkContentProvider.MAX_CACHE_AGE_MS + 100_000L
     val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
-    writeArtwork(artworkDir, "old.png")
+    writeArtwork(artworkDir, "fresh.png", lastModifiedMs = now - 1_000L)
+    writeArtwork(
+      artworkDir,
+      "expired.png",
+      lastModifiedMs = now - ArtworkContentProvider.MAX_CACHE_AGE_MS - 1L,
+    )
 
-    ArtworkContentProvider.discardStaleArtwork(
+    ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
+      nowMs = { now },
     )
-    writeArtwork(artworkDir, "new.png")
     advanceUntilIdle()
 
-    assertEquals(listOf("new.png"), filesUnderCache().map { it.name })
+    assertEquals(listOf("fresh.png"), filesUnderCache())
   }
 
   @Test
-  fun `a delete a previous process left unfinished is finished`() = runTest {
-    writeArtwork(File(cacheDir, "${ArtworkContentProvider.ARTWORK_SUBDIR}-stale-1"), "left.png")
+  fun `only old tmp files and superseded artwork directories are removed`() = runTest {
+    val now = ArtworkContentProvider.MAX_CACHE_AGE_MS + 100_000L
+    val artworkDir = File(cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
+    writeArtwork(artworkDir, "kept.png", lastModifiedMs = now - 1_000L)
+    writeArtwork(artworkDir, "inflight.png.tmp", lastModifiedMs = now - 1_000L)
+    writeArtwork(
+      artworkDir,
+      "orphan.png.tmp",
+      lastModifiedMs = now - ArtworkContentProvider.TMP_MAX_AGE_MS - 1L,
+    )
+    writeArtwork(File(cacheDir, "audiobrowser-artwork"), "unversioned.png")
+    writeArtwork(File(cacheDir, "audiobrowser-artwork-stale-1"), "left.png")
 
-    ArtworkContentProvider.discardStaleArtwork(
+    ArtworkContentProvider.cleanUpArtworkCache(
       cacheDir,
       CoroutineScope(StandardTestDispatcher(testScheduler)),
+      nowMs = { now },
     )
     advanceUntilIdle()
 
-    assertEquals(emptyList<File>(), filesUnderCache())
+    assertEquals(listOf("inflight.png.tmp", "kept.png"), filesUnderCache())
   }
 }

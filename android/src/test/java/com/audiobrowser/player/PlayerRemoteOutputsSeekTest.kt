@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.idleUntil
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavBytes
@@ -14,7 +15,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -22,9 +22,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 /** With a remote output configured but no session, a seek right after a load lands on the phone. */
 @RunWith(RobolectricTestRunner::class)
@@ -53,15 +51,13 @@ class PlayerRemoteOutputsSeekTest {
 
   @After fun release() = player.destroy()
 
-  private fun idleUntilReady() {
-    repeat(200) {
-      if (player.exoPlayer.playbackState == MediaPlayer.STATE_READY) return
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(looper).idle()
+  private fun idleUntilReady() =
+    idleUntil(
+      "the engine to become ready",
+      describe = { "in state ${player.exoPlayer.playbackState}" },
+    ) {
+      player.exoPlayer.playbackState == MediaPlayer.STATE_READY
     }
-    fail("the engine never became ready, in state ${player.exoPlayer.playbackState}")
-  }
 
   private fun track() =
     TestFixtures.track(id = "a", src = folder.silentWavUri(Duration.ofMinutes(2)))

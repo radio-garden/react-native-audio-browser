@@ -115,6 +115,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -775,7 +776,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   override fun setFavorites(favorites: Array<String>) {
-    runBlockingOnMain {
+    runBlockingOnMain(Unit) {
       val change = browserManager.setFavorites(favorites.toList()) ?: return@runBlockingOnMain
       connectedPlayer?.applyFavoriteChange(change)
     }
@@ -873,7 +874,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     // Blocks rather than launches: updateFromBridge mutates the holder in place on the JS thread
     // and applyOptions reads it on main (Media3 asserts main), so blocking keeps the two ordered.
     connectedService?.let { service ->
-      runBlockingOnMain { service.player.applyOptions(updateOptions) }
+      runBlockingOnMain(Unit) { service.player.applyOptions(updateOptions) }
     }
   }
 
@@ -888,7 +889,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun load(track: Track) {
     // Throws without a player, as on iOS: a track asked for and silently dropped hides a mistake.
     // Blocks rather than launching, so a track the player refuses fails this call.
-    runBlockingOnMain { player.load(track) }
+    runBlockingOnMain(Unit) { player.load(track) }
   }
 
   override fun reset() =
@@ -907,17 +908,20 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun stop() = commandPlayer("stop") { it.stop() }
 
-  override fun setPlayWhenReady(playWhenReady: Boolean) = runBlockingOnMain {
-    connectedService?.player?.let { it.playWhenReady = playWhenReady }
-      ?: run { pendingPlayWhenReady = playWhenReady }
-  }
+  override fun setPlayWhenReady(playWhenReady: Boolean) =
+    runBlockingOnMain(Unit) {
+      connectedService?.player?.let { it.playWhenReady = playWhenReady }
+        ?: run { pendingPlayWhenReady = playWhenReady }
+    }
 
   // On main, with the setup that reads the session and the restore that checks the clear.
-  override fun clearPersistedSession() = runBlockingOnMain { PlaybackStateStore.clear(context) }
+  override fun clearPersistedSession() =
+    runBlockingOnMain(Unit) { PlaybackStateStore.clear(context) }
 
-  override fun getPlayWhenReady(): Boolean = runBlockingOnMain {
-    connectedService?.player?.playWhenReady ?: pendingPlayWhenReady ?: false
-  }
+  override fun getPlayWhenReady(): Boolean =
+    runBlockingOnMain(false) {
+      connectedService?.player?.playWhenReady ?: pendingPlayWhenReady ?: false
+    }
 
   override fun seekTo(position: Double) =
     commandPlayer("seekTo") { player ->
@@ -955,13 +959,15 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun getPlayingState(): PlayingState =
     readPlayer(PlayingState(playing = false, buffering = false)) { it.getPlayingState() }
 
-  override fun getRepeatMode(): RepeatMode = runBlockingOnMain {
-    connectedService?.player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF
-  }
+  override fun getRepeatMode(): RepeatMode =
+    runBlockingOnMain(RepeatMode.OFF) {
+      connectedService?.player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF
+    }
 
-  override fun setRepeatMode(mode: RepeatMode) = runBlockingOnMain {
-    connectedService?.player?.let { it.repeatMode = mode } ?: run { pendingRepeatMode = mode }
-  }
+  override fun setRepeatMode(mode: RepeatMode) =
+    runBlockingOnMain(Unit) {
+      connectedService?.player?.let { it.repeatMode = mode } ?: run { pendingRepeatMode = mode }
+    }
 
   override fun getShuffleEnabled(): Boolean = readPlayer(false) { it.shuffleMode }
 
@@ -1288,9 +1294,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   // For calls arriving on the JS thread: called on main it waits on itself and deadlocks.
-  private fun <T> runBlockingOnMain(block: suspend () -> T): T {
-    return runBlocking(mainScope.coroutineContext) { block() }
-  }
+  private fun <T> runBlockingOnMain(fallback: T, block: suspend () -> T): T =
+    mainScope.runBlockingOrFallback(fallback, block)
 
   private val service: Service
     get() = connectedService ?: throw Exception("Player not initialized")
@@ -1299,20 +1304,22 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     get() = connectedService?.player
 
   /** What [read] gets from the player, or without one [fallback], the answer iOS gives then. */
-  private fun <T> readPlayer(fallback: T, read: suspend (Player) -> T): T = runBlockingOnMain {
-    val player = connectedPlayer ?: return@runBlockingOnMain fallback
-    read(player)
-  }
+  private fun <T> readPlayer(fallback: T, read: suspend (Player) -> T): T =
+    runBlockingOnMain(fallback) {
+      val player = connectedPlayer ?: return@runBlockingOnMain fallback
+      read(player)
+    }
 
   /** Runs [command] on the player; without one it is dropped with a warning, as iOS drops it. */
-  private fun commandPlayer(name: String, command: suspend (Player) -> Unit) = runBlockingOnMain {
-    val player = connectedPlayer
-    if (player == null) {
-      Timber.w("$name before the player is set up, or while its service restarts: ignored")
-    } else {
-      command(player)
+  private fun commandPlayer(name: String, command: suspend (Player) -> Unit) =
+    runBlockingOnMain(Unit) {
+      val player = connectedPlayer
+      if (player == null) {
+        Timber.w("$name before the player is set up, or while its service restarts: ignored")
+      } else {
+        command(player)
+      }
     }
-  }
 
   internal val player
     get() = service.player
@@ -1667,6 +1674,14 @@ internal fun <T> CoroutineScope.launchSettled(settle: (Result<T>) -> Unit, run: 
     )
   }
 }
+
+internal fun <T> CoroutineScope.runBlockingOrFallback(fallback: T, block: suspend () -> T): T =
+  try {
+    runBlocking(coroutineContext) { block() }
+  } catch (e: CancellationException) {
+    if (isActive) throw e
+    fallback
+  }
 
 private fun httpStatusText(statusCode: Int): String {
   return when (statusCode) {

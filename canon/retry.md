@@ -192,7 +192,7 @@ Untested on: android
 
 This follows because an old position in a live stream is gone.
 
-Untested on: android, ios
+Untested on: ios
 
 ### @spec retry-does-not-set-the-play-intent
 

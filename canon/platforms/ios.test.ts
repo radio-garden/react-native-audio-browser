@@ -760,6 +760,127 @@ ios('RetryCaseTests › runs › maxRetries 0 on a stream that played: a drop re
 ios('RetryCaseTests › runs › before a load ever played, a blip offline drops the 12 s deadline until the next online failure', () => {})
 
 /**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-load-that-never-played-gives-up-12-s-after-its-first-failure
+ */
+ios('RetryLoopJsonCaseTests › runs › a dead address that never played gives up 12 s after its first failure', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-load-that-played-gives-up-120-s-after-its-audio-stops
+ * @canon spec-the-wait-after-silent-connections-grows-to-5-s
+ */
+ios('RetryLoopJsonCaseTests › runs › a stream that played and whose server is gone gives up after 120 s of silence, the backoff capped at 5 s', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-connection-that-delivered-audio-reconnects-with-no-backoff
+ */
+ios('RetryLoopJsonCaseTests › runs › a stream that closes every 10 s reconnects at once and keeps playing past 120 s', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-stall-gives-up-at-its-deadline-without-another-failure
+ */
+ios('RetryLoopJsonCaseTests › runs › a stall that no connection end follows still gives up 120 s into its silence', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-silence-ends-only-after-5-s-of-unbroken-audio
+ */
+ios('RetryLoopJsonCaseTests › runs › 4.9 s of audio leaves a silence\'s deadline where it was, and 5 s ends the silence', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-the-wait-after-silent-connections-grows-to-5-s
+ */
+ios('RetryLoopJsonCaseTests › runs › the backoff grows with each connection that delivers nothing and starts over after one that delivers audio', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-counts-toward-the-silence
+ */
+ios('RetryLoopJsonCaseTests › runs › offline during the silence of a played stream: the time counts, and the connect goes out when the network returns', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-does-not-spend-the-first-connect-budget
+ */
+ios('RetryLoopJsonCaseTests › runs › offline before a load ever played: the first-connect clock restarts at the next online failure, and the silence still counts', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-dropped-play-intent-clears-the-deadline
+ */
+ios('RetryLoopJsonCaseTests › runs › a play intent that goes down clears the deadline, and one that comes up starts a new silence', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-new-load-starts-the-budgets-over
+ */
+ios('RetryLoopJsonCaseTests › runs › a new load starts over: the short budget again, and the first backoff', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ */
+ios('RetryLoopJsonCaseTests › runs › maxRetries 2 gives up on the third connection in a row that delivers nothing', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ * @canon spec-connects-start-at-least-1-s-apart
+ */
+ios('RetryLoopJsonCaseTests › runs › maxRetries counts in a row: a connection that delivers audio starts the count over, one that ends offline leaves it', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-new-load-starts-the-budgets-over
+ */
+ios('RetryLoopJsonCaseTests › runs › a restart after giving up is a new load: the waits and the deadline start over', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-the-network-returning-drops-the-wait
+ */
+ios('RetryLoopJsonCaseTests › runs › back online, the next connect goes out at once: what remains of the backoff is dropped', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-a-silence-ends-only-after-5-s-of-unbroken-audio
+ */
+ios('RetryLoopJsonCaseTests › runs › a stream that closes every 5 s, audible 4.2 s of each, gives up 120 s after its load: no run reaches 5 s', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-max-retries-counts-connections-in-a-row-that-delivered-nothing
+ */
+ios('RetryLoopJsonCaseTests › runs › maxRetries 0 on a stream that played: a drop reconnects once, and that connection delivering nothing gives up', () => {})
+
+/**
+ * ios/Tests/RetryLoopCaseTests.swift (spec/retry-cases.json)
+ *
+ * @canon spec-time-offline-does-not-spend-the-first-connect-budget
+ */
+ios('RetryLoopJsonCaseTests › runs › before a load ever played, a blip offline drops the 12 s deadline until the next online failure', () => {})
+
+/**
  * ios/Tests/RetryLoopTests.swift
  *
  * @canon spec-an-error-that-cannot-be-retried-is-final-at-once

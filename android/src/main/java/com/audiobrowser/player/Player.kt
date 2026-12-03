@@ -148,8 +148,9 @@ internal constructor(
       // A permanent loss pauses, as media3 does while playing.
       onLoss = { playWhenReady = false },
       onSuppressionChanged = {
-        // Posted: it changes the play intent the loop is reporting from.
-        mainHandler.post {
+        // Front of queue: a 0-delay reconnect may already be posted at `now`, and must not fire
+        // before suppression drops the loop's play intent.
+        mainHandler.postAtFrontOfQueue {
           retryLoop?.playIntentChanged(shouldPlayWhenReady)
           refreshPlayingState()
           nowPlaying.renderIfPlayWhenReadyChanged()
@@ -432,17 +433,20 @@ internal constructor(
       // No-op unless the engine is idle, so this reconnects only after a stop, an error, a
       // cancelled retry or a rebuild, and never re-buffers a healthy stream. Reconnecting is also
       // how a live stream rejoins its live edge. Not while the retry loop paces the reconnect.
-      if (
-        value &&
-          currentTrack != null &&
-          retryView(sessionPlayer.playbackState) == MediaPlayer.STATE_IDLE
-      ) {
-        // An idle engine keeps its position, a seek's while parked included: within a live
-        // window, the reconnect would resume there.
-        if (currentTrack?.live == true && !liveItemPausable) sessionPlayer.seekToDefaultPosition()
+      val engineState = retryView(sessionPlayer.playbackState)
+      if (value && currentTrack != null && engineState == MediaPlayer.STATE_IDLE) {
+        rejoinLiveEdgeIfIdle(engineState)
         sessionPlayer.prepare()
       }
     }
+
+  private fun rejoinLiveEdgeIfIdle(engineState: Int) {
+    // An idle engine keeps its position, a seek's while parked included: within a live
+    // window, the reconnect would resume there.
+    if (engineState == MediaPlayer.STATE_IDLE && currentTrack?.live == true && !liveItemPausable) {
+      sessionPlayer.seekToDefaultPosition()
+    }
+  }
 
   /**
    * The intent a setup carries, raised without loading: a setup repeats, as on a JS reload, and
@@ -1394,8 +1398,10 @@ internal constructor(
 
   /** An ended queue stays ended, as on an ended engine. */
   fun prepare() {
-    if (liveStreamParked) return
-    if (currentTrack != null && playbackState != PlaybackState.ENDED) sessionPlayer.prepare()
+    if (liveStreamParked || currentTrack == null || playbackState == PlaybackState.ENDED) return
+    // Raw state rather than retryView: explicit retry() reconnects at once even mid-backoff.
+    rejoinLiveEdgeIfIdle(sessionPlayer.playbackState)
+    sessionPlayer.prepare()
   }
 
   fun pause() {

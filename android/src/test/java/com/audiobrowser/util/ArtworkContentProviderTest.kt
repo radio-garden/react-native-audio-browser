@@ -54,6 +54,7 @@ class ArtworkContentProviderTest {
   fun tearDown() {
     CoilArtworkLoaderHolder.get()?.let { CoilArtworkLoaderHolder.clearIf(it) }
     ArtworkContentProvider.resolveTimeoutMsOverride = null
+    ArtworkContentProvider.nowMsOverride = null
     val context = RuntimeEnvironment.getApplication()
     File(context.cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR).deleteRecursively()
   }
@@ -276,5 +277,61 @@ class ArtworkContentProviderTest {
       1,
       loadCount,
     )
+  }
+
+  @Test
+  fun `openFile caches separately per artworkSizeHint`() {
+    var loadCount = 0
+    var hint = 256
+    val context = RuntimeEnvironment.getApplication()
+    val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    val countingLoader =
+      CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { loadCount++ })
+    CoilArtworkLoaderHolder.set(
+      ArtworkProviderDeps(
+        countingLoader,
+        registry,
+        CoroutineScope(Dispatchers.IO),
+        artworkSizeHint = { hint },
+        resolveBrowseArtwork = { _, _ -> null },
+      )
+    )
+
+    val token = ArtworkUris.tokenFor("https://cdn/sized.png")
+    registry.register(token, ResolvedArtwork("https://cdn/sized.png", null, isSvg = false))
+
+    assertNotNull(provider.openFile(uri(token), "r"))
+    hint = 512
+    assertNotNull(provider.openFile(uri(token), "r"))
+
+    assertEquals("Each size hint should decode its own cached PNG", 2, loadCount)
+  }
+
+  @Test
+  fun `openFile re-fetches expired cached PNGs`() {
+    var loadCount = 0
+    var now = System.currentTimeMillis()
+    ArtworkContentProvider.nowMsOverride = { now }
+    val context = RuntimeEnvironment.getApplication()
+    val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    val countingLoader =
+      CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { loadCount++ })
+    CoilArtworkLoaderHolder.set(
+      ArtworkProviderDeps(
+        countingLoader,
+        registry,
+        CoroutineScope(Dispatchers.IO),
+        resolveBrowseArtwork = { _, _ -> null },
+      )
+    )
+
+    val token = ArtworkUris.tokenFor("https://cdn/expiring.png")
+    registry.register(token, ResolvedArtwork("https://cdn/expiring.png", null, isSvg = false))
+
+    assertNotNull(provider.openFile(uri(token), "r"))
+    now += ArtworkContentProvider.MAX_CACHE_AGE_MS + 60_000L
+    assertNotNull(provider.openFile(uri(token), "r"))
+
+    assertEquals("Expired cache entry should be re-decoded", 2, loadCount)
   }
 }

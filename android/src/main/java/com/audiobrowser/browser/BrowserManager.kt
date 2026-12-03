@@ -11,6 +11,7 @@ import com.audiobrowser.http.HttpClient
 import com.audiobrowser.http.HttpFreshness
 import com.audiobrowser.http.RequestConfigBuilder
 import com.audiobrowser.util.BrowserPathHelper
+import com.audiobrowser.util.GenerationMemo
 import com.audiobrowser.util.SearchParamsFactory
 import com.audiobrowser.util.TrackFactory
 import com.audiobrowser.util.artworkOf
@@ -147,16 +148,22 @@ class BrowserManager(
   var config: BrowserConfig = BrowserConfig()
     set(value) {
       field = value
-      layerGeneration += 1
-      artworkResolutions.clear()
-      onArtworkRegistriesCleared?.invoke()
+      startNewGeneration()
     }
+
+  private fun startNewGeneration() {
+    layerGeneration += 1
+    requestLayer.invalidate()
+    browseLayer.invalidate()
+    artworkResolutions.clear()
+    onArtworkRegistriesCleared?.invoke()
+  }
 
   // Request/browse resolver layers, each resolved once per generation and merged per request. The
   // generation moves on a new config or clearContentCache (invalidateAllContent).
   @Volatile private var layerGeneration = 0
-  private val requestLayer = ResolvedLayer({ config.request }, { config.requestResolver })
-  private val browseLayer = ResolvedLayer({ config.browse }, { config.browseResolver })
+  private val requestLayer = GenerationMemo<TransformableRequestConfig?>(pageScope)
+  private val browseLayer = GenerationMemo<TransformableRequestConfig?>(pageScope)
 
   // Cached on the same generation, but resolved lazily: only a browse that appends a "view more"
   // row asks for it.
@@ -602,9 +609,7 @@ class BrowserManager(
       clearEpoch += 1
       lastSearch = null
     }
-    layerGeneration += 1
-    artworkResolutions.clear()
-    onArtworkRegistriesCleared?.invoke()
+    startNewGeneration()
     Timber.d("Cleared all content cache")
   }
 
@@ -1193,40 +1198,23 @@ class BrowserManager(
     return resolvedTrack.flattenedChildren?.toTypedArray() ?: emptyArray()
   }
 
-  /**
-   * One resolver layer, cached apart from the other so a throwing browseResolver leaves the request
-   * layer to media, artwork and search. A resolver that throws caches nothing, so the next read
-   * retries.
-   */
-  private inner class ResolvedLayer(
-    private val staticConfig: () -> TransformableRequestConfig?,
-    private val resolver:
-      () -> Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
-  ) {
-    // One field, so a reader on another thread never pairs a generation with another's layer.
-    @Volatile private var cached: Pair<Int, TransformableRequestConfig?>? = null
-
-    suspend fun get(): TransformableRequestConfig? {
-      val current = layerGeneration
-      cached?.let { (generation, layer) -> if (generation == current) return layer }
-      val resolve = resolver()
-      // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
-      val resolved =
-        if (resolve == null) staticConfig()
-        else fromCallback { resolve.invoke().awaitNestedOrTimeout() }
-      if (current == layerGeneration) cached = current to resolved
-      return resolved
-    }
-  }
+  private suspend fun resolveLayer(
+    staticConfig: TransformableRequestConfig?,
+    resolver: Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
+  ): TransformableRequestConfig? =
+    if (resolver == null) staticConfig
+    else fromCallback { resolver.invoke().awaitNestedOrTimeout() }
 
   /**
    * The request layer for the current generation. Media URLs and artwork read it through here,
    * never `config.request`, which a resolver-only config leaves unset.
    */
-  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? = requestLayer.get()
+  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? =
+    requestLayer.value { resolveLayer(config.request, config.requestResolver) }
 
   /** The browse layer for the current generation. */
-  internal suspend fun resolvedBrowseConfig(): TransformableRequestConfig? = browseLayer.get()
+  internal suspend fun resolvedBrowseConfig(): TransformableRequestConfig? =
+    browseLayer.value { resolveLayer(config.browse, config.browseResolver) }
 
   /**
    * The title of the "view more" row appended to a pathed section where the header can't be tapped

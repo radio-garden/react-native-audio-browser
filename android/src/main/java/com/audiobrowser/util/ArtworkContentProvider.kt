@@ -43,10 +43,14 @@ class ArtworkContentProvider : ContentProvider() {
     val context = context ?: return null
     if (!ArtworkUris.isServable(Uri.parse(art.finalUrl), context.packageName)) return null
 
+    val sizeHint = deps.artworkSizeHint()
+    val cacheKey = if (sizeHint != null) "${token}_$sizeHint" else token
     val artworkDir = File(context.cacheDir, ARTWORK_SUBDIR)
-    val file = File(artworkDir, "$token.png")
+    val file = File(artworkDir, "$cacheKey.png")
+    val now = (nowMsOverride ?: System::currentTimeMillis)()
 
-    if (file.exists() && file.length() > 0) {
+    if (isFresh(file, now)) {
+      file.setLastModified(now)
       return try {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
       } catch (e: Throwable) {
@@ -62,7 +66,9 @@ class ArtworkContentProvider : ContentProvider() {
     }
     try {
       // Another request may have produced the file while this one waited; if pruned since, produce.
-      if (file.exists() && file.length() > 0) {
+      val postGateNow = (nowMsOverride ?: System::currentTimeMillis)()
+      if (isFresh(file, postGateNow)) {
+        file.setLastModified(postGateNow)
         val fd =
           try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -81,7 +87,6 @@ class ArtworkContentProvider : ContentProvider() {
         try {
           runBlocking {
             withTimeout(LOAD_TIMEOUT_MS) {
-              val sizeHint = deps.artworkSizeHint()
               val sized = sizedArtwork(deps, art, sizeHint, token, context.packageName)
               deps.loader.load(sized.finalUrl, sized.headers, sizeHint, sized.isSvg)
             }
@@ -170,33 +175,43 @@ class ArtworkContentProvider : ContentProvider() {
     private const val LOAD_TIMEOUT_MS = 8_000L
     /** Within [LOAD_TIMEOUT_MS], leaving the fetch most of it. */
     internal const val RESOLVE_TIMEOUT_MS = 2_000L
-    internal const val ARTWORK_SUBDIR = "audiobrowser-artwork"
+    private const val ARTWORK_SUBDIR_PREFIX = "audiobrowser-artwork"
+    internal const val ARTWORK_SUBDIR = "$ARTWORK_SUBDIR_PREFIX-v1"
     const val MAX_CACHE_FILES = 512
+    internal const val MAX_CACHE_AGE_MS = 7L * 24 * 60 * 60 * 1000
+    internal const val TMP_MAX_AGE_MS = 60_000L
     /** Tests only. */
     @JvmField internal var maxCacheFilesOverride: Int? = null
     /** Tests only. */
     @JvmField internal var resolveTimeoutMsOverride: Long? = null
+    /** Tests only. */
+    @JvmField internal var nowMsOverride: (() -> Long)? = null
+
+    private fun isFresh(file: File, now: Long): Boolean =
+      file.exists() && file.length() > 0 && now - file.lastModified() <= MAX_CACHE_AGE_MS
 
     /**
-     * Discards the previous process's artwork files, which are stale. Best-effort. The directory is
-     * renamed at once, so files the provider writes next never land in it, and deleted on [scope],
-     * along with any stale directory a killed process left behind.
+     * Sweeps superseded artwork cache directories, expired `.png` entries, and orphaned `.png.tmp`
+     * files older than [TMP_MAX_AGE_MS] so active encodes are left alone.
      */
-    internal fun discardStaleArtwork(cacheDir: File, scope: CoroutineScope) {
-      val stalePrefix = "$ARTWORK_SUBDIR-stale-"
+    internal fun cleanUpArtworkCache(
+      cacheDir: File,
+      scope: CoroutineScope,
+      nowMs: () -> Long = System::currentTimeMillis,
+    ) {
       val artworkDir = File(cacheDir, ARTWORK_SUBDIR)
-      val renamed = runCatching {
-        artworkDir.renameTo(File(cacheDir, stalePrefix + System.nanoTime()))
-      }
-      if (renamed.getOrNull() != true && artworkDir.exists()) {
-        Timber.w(
-          "Could not rename the stale artwork in $artworkDir; it stays, pruned to the cache limit"
-        )
-      }
       scope.launch {
+        val now = nowMs()
         cacheDir
-          .listFiles { f -> f.name.startsWith(stalePrefix) }
+          .listFiles { f -> f.name.startsWith(ARTWORK_SUBDIR_PREFIX) && f.name != ARTWORK_SUBDIR }
           ?.forEach { runCatching { it.deleteRecursively() } }
+        artworkDir
+          .listFiles { f ->
+            f.isFile &&
+              ((f.name.endsWith(".png") && now - f.lastModified() > MAX_CACHE_AGE_MS) ||
+                (f.name.endsWith(".png.tmp") && now - f.lastModified() > TMP_MAX_AGE_MS))
+          }
+          ?.forEach { runCatching { it.delete() } }
       }
     }
   }

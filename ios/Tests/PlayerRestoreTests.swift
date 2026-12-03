@@ -227,7 +227,7 @@ struct PlaybackRestoreTests {
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.removePersistentDomain(forName: suite)
     let engine = MockPlayerEngine()
-    let player = makePlayer(engine: engine)
+    let player = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
     var saved = station("b")
     saved.path = "/page?__trackId=b"
     let baseline = PlaybackRestore.Baseline.capture(from: player)

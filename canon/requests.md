@@ -20,7 +20,6 @@ How a request is built from its layers, and what the library does when one of th
   - [`@spec a-resolver-is-reused-within-a-generation`](#spec-a-resolver-is-reused-within-a-generation) — A second request in the same generation reuses the layer the resolver returned.
   - [`@spec a-new-generation-runs-the-resolver-again`](#spec-a-new-generation-runs-the-resolver-again) — The first request after the content cache is cleared runs the resolver again.
   - [`@spec requests-during-a-run-share-it`](#spec-requests-during-a-run-share-it) — A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
-    - [`@bug requests-during-a-run-each-start-one-on-android`](#bug-requests-during-a-run-each-start-one-on-android) — Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
   - [`@spec a-failed-resolve-is-not-kept`](#spec-a-failed-resolve-is-not-kept) — When a resolver throws or rejects, the generation keeps no result, so the next request runs the resolver again.
 - [`@spec a-throwing-callback-costs-only-its-own-layer`](#spec-a-throwing-callback-costs-only-its-own-layer) — A callback that throws costs the request its own layer. A request that does not need that layer is served as if the callback had not run.
   - [`@spec a-throwing-layer-resolver-fails-the-browse-with-callback-error`](#spec-a-throwing-layer-resolver-fails-the-browse-with-callback-error) — When `requestResolver` or `browseResolver` throws or rejects, a browse fails with the `callback-error` code.
@@ -92,7 +91,7 @@ Untested on: ios
 
 This follows because an artwork request has no content path of its own: the track's artwork URL is its base.
 
-Untested on: android, web
+Untested on: web
 
 ### @spec media-is-built-from-the-request-layer-then-the-media-layer-then-resolve
 
@@ -120,25 +119,17 @@ This follows because a resolver may cost the app a network call or a sign-in, an
 
 This follows because the layer holds for the whole generation.
 
-Untested on: android
-
 ### @spec a-new-generation-runs-the-resolver-again
 
 > The first request after the content cache is cleared runs the resolver again.
 
 This follows because a new generation means the content, and so the layer, may have changed.
 
-Untested on: android
-
 ### @spec requests-during-a-run-share-it
 
 > A request that arrives while the resolver's run is in progress waits on that run, and starts no other.
 
 This follows because a second run costs the app the same call again, for the same layer.
-
-#### @bug requests-during-a-run-each-start-one-on-android
-
-> Android starts a run for each request that finds no layer for the generation, so requests that arrive together call the resolver once each.
 
 ### @spec a-failed-resolve-is-not-kept
 

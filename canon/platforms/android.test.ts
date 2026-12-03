@@ -109,9 +109,9 @@ android('BrowserManagerLayerResolutionTest › a timed-out layer resolver is not
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
  *
- * @canon bug-requests-during-a-run-each-start-one-on-android
+ * @canon spec-requests-during-a-run-share-it
  */
-android.fails('BrowserManagerLayerResolutionTest › requests that arrive while a resolver runs share its run', () => {})
+android('BrowserManagerLayerResolutionTest › requests that arrive while a resolver runs share its run', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerSearchFailureTest.kt
@@ -224,6 +224,13 @@ android('BrowserUrlResolutionTest › resolveArtworkUrl gives no artwork when ar
  * @canon spec-a-transform-or-resolve-that-never-answers-falls-back-after-10-s
  */
 android('BrowserUrlResolutionTest › resolveArtworkUrl gives no artwork when the artwork transformSync never answers', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/browser/BrowserUrlResolutionTest.kt
+ *
+ * @canon spec-an-artwork-layers-static-path-replaces-the-artworks-path
+ */
+android('BrowserUrlResolutionTest › resolveArtworkUrl replaces track artwork when artwork layer sets static path', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/browser/SectionScopeTest.kt
@@ -462,6 +469,13 @@ android('PlayerRestoreTest › shuffle turned off during the expansion is kept',
  * @canon spec-a-repeat-mode-or-shuffle-change-during-restore-stands
  */
 android('PlayerRestoreTest › a controller repeat or shuffle change during the expansion is kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/PlayerRetryTest.kt
+ *
+ * @canon spec-a-recovery-of-a-live-stream-starts-at-the-live-edge
+ */
+android('PlayerRetryTest › retry on a failed live stream seeks to the live edge before preparing', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/player/PlayerRetryTest.kt
@@ -788,3 +802,31 @@ android('TappedListQueueTest › a tap on an already-subscribed list queues its 
  * @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
  */
 android('TappedListQueueTest › tapping the second copy of a duplicate track with an id queues that copy\'s section and index', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
+ *
+ * @canon spec-requests-during-a-run-share-it
+ */
+android('GenerationMemoTest › concurrent callers share one computation', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
+ *
+ * @canon spec-a-resolver-is-reused-within-a-generation
+ */
+android('GenerationMemoTest › keeps the value within a generation', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
+ *
+ * @canon spec-a-new-generation-runs-the-resolver-again
+ */
+android('GenerationMemoTest › invalidate computes again', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
+ *
+ * @canon spec-a-failed-resolve-is-not-kept
+ */
+android('GenerationMemoTest › a failure is not kept', () => {})

@@ -3,7 +3,7 @@ import AVKit
 import Foundation
 import MediaPlayer
 import NitroModules
-import os.log
+import os
 
 public extension HybridAudioBrowser {
   /// Navigates the in-app browser, superseding a configuration's pending start path, and reports
@@ -111,14 +111,19 @@ public extension HybridAudioBrowser {
 
   /// Static because the CarPlay scene can connect before JS creates the shared instance
   /// (cold start in the car).
-  internal nonisolated(unsafe) static var carPlayConnected = false
+  private static let carPlayConnectedLock = OSAllocatedUnfairLock(initialState: false)
+  internal static var carPlayConnected: Bool { carPlayConnectedLock.withLock { $0 } }
 
   /// Called by the CarPlay scene delegate on scene connect/disconnect only, not on controller
   /// start/stop, which also cycle on a JS reload and would emit spurious changes.
   @MainActor
   internal static func setCarPlayConnected(_ connected: Bool) {
-    guard carPlayConnected != connected else { return }
-    carPlayConnected = connected
+    let changed = carPlayConnectedLock.withLock { state -> Bool in
+      guard state != connected else { return false }
+      state = connected
+      return true
+    }
+    guard changed else { return }
     carConnection.scene = connected
     shared?.onCarConnectedChanged(connected)
   }

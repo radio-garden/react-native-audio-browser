@@ -271,9 +271,8 @@ struct RetryLoopCaseTests {
     rig.play(Rig.fails(afterMs: 50))
     rig.clock.at(60_000) { rig.loop.onlineChanged(true) }
     await rig.run(untilMs: 300_000)
-    // Offline, the wait asks again every half second from the failure at 50 ms.
-    #expect(rig.connects.prefix(2) == [0, 60_050])
-    #expect(rig.errors.map(\.atMs) == [72_100])
+    #expect(rig.connects.prefix(2) == [0, 60_000])
+    #expect(rig.errors.map(\.atMs) == [72_050])
   }
 
   /// A silence that ends with no failure after audio played is a stall, not the failure before it.
@@ -481,6 +480,20 @@ struct RetryLoopHandleErrorTests {
     await task?.value
     #expect(record.reloads.isEmpty)
     #expect(record.errors.isEmpty)
+  }
+
+  @Test func cancellingWhileWaitingForNetworkClearsIsRetrying() async {
+    let (loop, record) = makeLoop()
+    loop.onlineChanged(false)
+    loop.handleError(URLError(.timedOut), context: .playback)
+    #expect(loop.isRetrying)
+    #expect(loop.pendingTask == nil)
+
+    loop.cancel()
+    #expect(!loop.isRetrying)
+    loop.onlineChanged(true)
+    await loop.pendingTask?.value
+    #expect(record.reloads.isEmpty)
   }
 }
 

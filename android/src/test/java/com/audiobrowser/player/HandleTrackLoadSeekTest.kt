@@ -10,6 +10,7 @@ import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.buildService
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.session
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.JsPromise
@@ -24,7 +25,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -34,9 +34,7 @@ import org.mockito.Mockito.mock
 import org.mockito.stubbing.Answer
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * A controller's set of media items reaches handleTrackLoad with the position it asked for, and
@@ -146,15 +144,12 @@ class HandleTrackLoadSeekTest {
     idleUntil("media3 to apply the items") { (appliedAfterHandler ?: 0) >= 1 }
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    repeat(200) {
-      if (condition()) return
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-    fail("timed out waiting for $what, the engine in state ${player.exoPlayer.playbackState}")
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      describe = { "the engine in state ${player.exoPlayer.playbackState}" },
+      condition = condition,
+    )
 
   private fun silentTrack(duration: Duration) =
     TestFixtures.track(id = "a", src = folder.silentWavUri(duration))

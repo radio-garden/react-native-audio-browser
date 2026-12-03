@@ -91,6 +91,8 @@ final class RetryLoop {
 
   /// The retry in flight; session release waits while there is one.
   private(set) var pendingTask: Task<Void, Never>?
+  private var pendingStartFromCurrentTime: Bool?
+  var isRetrying: Bool { pendingStartFromCurrentTime != nil }
 
   /// How long a connect or a stall may go without new data before it counts as a failure. Longer
   /// than AVPlayer takes to fail a stalled item itself, so its error, which says more, is usually
@@ -120,6 +122,11 @@ final class RetryLoop {
 
   /// Whether the current Load has produced audio (docs/adr/0004).
   var hasPlayed: Bool { budget.hasPlayed }
+  var deadlineMs: Int? { budget.deadlineMs }
+  var reconnectDueMs: Int? {
+    guard isRetrying, case let .after(ms) = pacer.wait(atMs: clock.nowMs) else { return nil }
+    return clock.nowMs + ms
+  }
 
   // MARK: - Configuration
 
@@ -140,6 +147,9 @@ final class RetryLoop {
     }
     logger.debug("Retry enabled: \(self.isEnabled), max retries \(String(describing: self.pacer.maxRetries))")
     armDeadline()
+    if let startFromCurrentTime = pendingStartFromCurrentTime {
+      scheduleReconnect(startFromCurrentTime: startFromCurrentTime)
+    }
   }
 
   // MARK: - Inputs
@@ -195,7 +205,7 @@ final class RetryLoop {
     }
     if online, connectionWentOffline {
       connectionWentOffline = false
-      if stallTask != nil, pendingTask == nil, playIntent, isEnabled {
+      if stallTask != nil, !isRetrying, playIntent, isEnabled {
         logger.info("Back online on a stalled connection that was offline: reconnecting now")
         handleFailure(.stall)
       } else {
@@ -206,6 +216,9 @@ final class RetryLoop {
     budget.onlineChanged(online)
     pacer.onlineChanged(online)
     armDeadline()
+    if let startFromCurrentTime = pendingStartFromCurrentTime {
+      scheduleReconnect(startFromCurrentTime: startFromCurrentTime)
+    }
   }
 
   /// A seek's wait for data is the seek's, not the drop's: its data lies outside the range the drop
@@ -276,38 +289,45 @@ final class RetryLoop {
     }
     onRetryingError?(failure.error)
     armDeadline()
-    pendingTask?.cancel()
-    pendingTask = Task { [weak self] in
-      await self?.reconnect(startFromCurrentTime: context.startFromCurrentTime)
-    }
+    scheduleReconnect(startFromCurrentTime: context.startFromCurrentTime)
   }
 
-  /// Asks the pacer again every half second at most, so a change in connectivity or a passed
-  /// deadline is seen without waiting out the whole wait.
-  private func reconnect(startFromCurrentTime: Bool) async {
-    while !Task.isCancelled {
-      if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
-        return giveUp(lastFailure ?? .playbackStalled)
-      }
-      let waitMs: Int
-      switch pacer.wait(atMs: clock.nowMs) {
-      case .giveUp:
-        logger.info("Max retries (\(self.pacer.maxRetries ?? 0)) exceeded, giving up")
-        return giveUp(lastFailure ?? .playbackStalled)
-      case .untilOnline:
-        waitMs = 500
-      case let .after(ms):
-        waitMs = min(ms, 500)
-      }
-      if waitMs == 0 { break }
-      // Cancelled by a track change or stop: stay silent, or the new track or the stop would
-      // flip to .error. The canceller owns `pendingTask`.
-      guard await (try? sleep(waitMs)) != nil else { return }
-    }
-    if Task.isCancelled { return }
+  private func scheduleReconnect(startFromCurrentTime: Bool) {
+    pendingTask?.cancel()
     pendingTask = nil
-    logger.info("Reconnecting")
-    onRetry?(startFromCurrentTime)
+    pendingStartFromCurrentTime = startFromCurrentTime
+    if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
+      pendingTask = Task { [weak self] in
+        guard let self, !Task.isCancelled else { return }
+        giveUp(lastFailure ?? .playbackStalled)
+      }
+      return
+    }
+    switch pacer.wait(atMs: clock.nowMs) {
+    case .giveUp:
+      logger.info("Max retries (\(self.pacer.maxRetries ?? 0)) exceeded, giving up")
+      pendingTask = Task { [weak self] in
+        guard let self, !Task.isCancelled else { return }
+        giveUp(lastFailure ?? .playbackStalled)
+      }
+    case .untilOnline:
+      break
+    case let .after(ms):
+      pendingTask = Task { [weak self] in
+        if ms > 0 {
+          // Cancelled by a track change, stop, or rescheduled wait: stay silent.
+          guard let self, await (try? sleep(ms)) != nil else { return }
+        }
+        guard let self, !Task.isCancelled else { return }
+        if let deadline = budget.deadlineMs, deadline <= clock.nowMs {
+          return giveUp(lastFailure ?? .playbackStalled)
+        }
+        pendingTask = nil
+        pendingStartFromCurrentTime = nil
+        logger.info("Reconnecting")
+        onRetry?(startFromCurrentTime)
+      }
+    }
   }
 
   private func giveUp(_ error: TrackPlayerError.PlaybackError) {
@@ -319,6 +339,7 @@ final class RetryLoop {
   func cancel() {
     pendingTask?.cancel()
     pendingTask = nil
+    pendingStartFromCurrentTime = nil
     stopStallWatch()
     deadlineTask?.cancel()
     deadlineTask = nil
@@ -362,7 +383,7 @@ final class RetryLoop {
       guard let self, !Task.isCancelled else { return }
       stallTask = nil
       if bufferedPosition() > buffered { return startStallWatch() }
-      guard pendingTask == nil, playIntent else { return }
+      guard !isRetrying, playIntent else { return }
       handleFailure(.stall)
     }
   }

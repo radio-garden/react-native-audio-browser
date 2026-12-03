@@ -100,7 +100,7 @@ suspend fun BrowserManager.resolveArtworkUrl(
     var mergedConfig =
       RequestConfig(
         method = null,
-        path = null,
+        path = trackArtwork,
         baseUrl = null,
         headers = null,
         query = null,
@@ -110,9 +110,6 @@ suspend fun BrowserManager.resolveArtworkUrl(
       )
     resolvedRequestConfigOrNull("artwork")?.let {
       mergedConfig = RequestConfigBuilder.mergeConfigOrBase(mergedConfig, it, emptyMap())
-    }
-    if (trackArtwork != null) {
-      mergedConfig = mergedConfig.copy(path = trackArtwork)
     }
 
     val resolvedConfig =
