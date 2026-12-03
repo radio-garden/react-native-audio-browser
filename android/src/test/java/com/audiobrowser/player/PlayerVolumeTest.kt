@@ -52,10 +52,10 @@ class PlayerVolumeTest {
   fun `out of range and infinite levels clamp to 0 and 1`() {
     player.volume = -0.5f
     assertEquals(0f, player.volume)
-    player.volume = Float.NEGATIVE_INFINITY
-    assertEquals(0f, player.volume)
     player.volume = 1.5f
     assertEquals(1f, player.volume)
+    player.volume = Float.NEGATIVE_INFINITY
+    assertEquals(0f, player.volume)
     player.volume = Float.POSITIVE_INFINITY
     assertEquals(1f, player.volume)
   }
