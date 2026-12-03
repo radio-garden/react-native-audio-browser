@@ -1,3 +1,27 @@
+## [1.0.0-next.31](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.30...v1.0.0-next.31) (2026-12-03)
+
+### Bug Fixes
+
+* address PR [#541](https://github.com/radio-garden/react-native-audio-browser/issues/541) review blockers and nits ([2b34f45](https://github.com/radio-garden/react-native-audio-browser/commit/2b34f45a9d4c75a8bb2384d6f41ef5eee895084b))
+* address review blockers for Cast ktfmt, setup serialization, and sleep timer state ([db60ca5](https://github.com/radio-garden/react-native-audio-browser/commit/db60ca54d600a0292b7dce82a8fcb9a2e9659b64))
+* align header merging, Android NaN volume handling, and Package.swift formatting ([954a1c3](https://github.com/radio-garden/react-native-audio-browser/commit/954a1c339e83a3dfcaf7bd08b5797651c386d198))
+* **android:** drop continuous MediaRouter discovery flag on remote outputs ([104bdb4](https://github.com/radio-garden/react-native-audio-browser/commit/104bdb4853a034216c6e9e1bcf6f72796a734e19))
+* **android:** keep artwork disk cache across process starts ([de5eba3](https://github.com/radio-garden/react-native-audio-browser/commit/de5eba3bf86e20a0cbd1908969cc6cded6cdecee))
+* **android:** pass track artwork path to request-layer transforms ([0976a3a](https://github.com/radio-garden/react-native-audio-browser/commit/0976a3acb433cf22f544517d324cb064bfc21f1b))
+* **android:** return fallback on sync calls after dispose ([9184fa1](https://github.com/radio-garden/react-native-audio-browser/commit/9184fa1e55f039f477347bb4133a6ceb51a4eaa2))
+* **android:** seek to live edge on retry and prioritize focus suppression ([0d1c02a](https://github.com/radio-garden/react-native-audio-browser/commit/0d1c02a44d398f4aba3d41fb3ace9de4894d5d9e))
+* **android:** share in-flight layer resolvers per generation ([dc7e769](https://github.com/radio-garden/react-native-audio-browser/commit/dc7e769f89e4cff93444d411b4821c227dcbb05e))
+* **ios:** synchronize JS callback properties across threads ([bcd9890](https://github.com/radio-garden/react-native-audio-browser/commit/bcd9890099519f7bcb4f508bfa01f4add35e0e6f))
+* **ios:** wake retry loop on connectivity changes and run spec retry cases ([a973be3](https://github.com/radio-garden/react-native-audio-browser/commit/a973be34cf7fc771d32f28a7d3cda3f1ac1a0b98))
+
+### Code Refactors
+
+* Android and iOS naming and cleanup follow-ups ([1420f1c](https://github.com/radio-garden/react-native-audio-browser/commit/1420f1ca05e5b0bd0a34f3a95561478c808fdd74))
+
+### Other changes
+
+* **stream-cases:** grant ACCESS_LOCAL_NETWORK on Android 17 ([934a8ef](https://github.com/radio-garden/react-native-audio-browser/commit/934a8ef950fa0045a825061878df310b1eb475c0))
+
 ## [1.0.0-next.30](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.29...v1.0.0-next.30) (2026-12-02)
 
 ### Features
