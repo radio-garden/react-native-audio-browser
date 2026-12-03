@@ -127,7 +127,7 @@ _Avoid_: Leaf, Song, Media.
 
 ### Identity
 
-What makes two Tracks the same item: the Track's `id` when set (non-empty), falling back to its `src`. Android also treats a whitespace-only `id` as unset, while JS and iOS don't, so never send one.
+What makes two Tracks the same item: the Track's `id` when set (non-blank), falling back to its `src`.
 
 The single comparison rule everywhere Tracks are compared — favorites matching, the CarPlay now-playing row indicator, section scoping and skip-in-place, and contextual queue re-expansion. Compared whole: never a substring, never parsed out of a URL. A Browsable-only Track has no Identity — it is addressed by its **Path**.
 

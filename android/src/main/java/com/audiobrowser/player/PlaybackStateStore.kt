@@ -3,7 +3,6 @@ package com.audiobrowser.player
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.media3.common.C
 import com.audiobrowser.extension.identity
 import com.audiobrowser.util.EMPTY_TRACK_STYLE
 import com.audiobrowser.util.artworkOf
@@ -34,7 +33,7 @@ import timber.log.Timber
 class PlaybackStateStore(private val player: Player) {
   private val prefs: SharedPreferences = prefs(player.context)
 
-  /** [positionMs] is [C.TIME_UNSET] for a live track: Media3 starts it at the live edge. */
+  /** [positionMs] is `C.TIME_UNSET` for a live track: Media3 starts it at the live edge. */
   data class PersistedState(
     val track: Track,
     val positionMs: Long,

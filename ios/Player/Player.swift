@@ -1236,7 +1236,7 @@ final class Player {
     switch status {
     case .paused:
       let duration = engine.duration
-      guard duration <= 0 || engine.currentTime < duration - 0.5 else { return }
+      guard duration <= 0 || engine.currentTime < duration - Self.endOfItemMarginSeconds else { return }
       if !engine.hasLoadedAsset {
         if state != .stopped { transition(.avPlayerPaused(hasAsset: false)) }
       } else if state != .error, state != .stopped, !playWhenReady {
@@ -1305,6 +1305,8 @@ final class Player {
   /// How far playback must progress past where it was proven before a buffer dip counts as a
   /// stall: AVPlayer can flip between playing and waiting as playback starts. Android has no grace.
   private static let stallGraceSeconds: TimeInterval = 0.5
+  /// Margin before `duration` within which an AVPlayer pause is treated as the item reaching its end.
+  private static let endOfItemMarginSeconds: TimeInterval = 0.5
   /// How far behind its live position a live item still plays at its live edge.
   private nonisolated static let liveEdgeToleranceSeconds: TimeInterval = 10
 

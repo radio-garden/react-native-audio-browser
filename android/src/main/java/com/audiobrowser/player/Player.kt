@@ -29,8 +29,8 @@ import com.audiobrowser.browser.resolveArtworkUrl
 import com.audiobrowser.browser.resolveMediaUrl
 import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
 import com.audiobrowser.extension.identity
+import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.EngineOptionsStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -48,7 +48,7 @@ import com.audiobrowser.util.NetworkConnectivityMonitor
 import com.audiobrowser.util.PlayingStateFactory
 import com.audiobrowser.util.RepeatModeFactory
 import com.audiobrowser.util.SearchOfferStore
-import com.audiobrowser.util.SvgArtworkRenderer
+import com.audiobrowser.util.SvgArtworkDetector
 import com.audiobrowser.util.TrackFactory
 import com.audiobrowser.util.TrackFactory.setFavorite
 import com.audiobrowser.util.awaitOrTimeout
@@ -370,9 +370,9 @@ internal constructor(
       val index = currentIndex ?: return@PlaybackTimer
       val event =
         PlaybackProgressUpdatedEvent(
-          position = position.toSeconds(),
-          duration = duration.toSeconds(),
-          buffered = bufferedPosition.toSeconds(),
+          position = position.msToSeconds(),
+          duration = duration.msToSeconds(),
+          buffered = bufferedPosition.msToSeconds(),
           track = index.toDouble(),
         )
       callbacks?.onPlaybackProgressUpdated(event)
@@ -690,12 +690,12 @@ internal constructor(
       Timber.Forest.d("Player cleanup completed")
     }
 
-    if (setupOptions.maxCacheSize > 0) {
+    if (setupOptions.maxCacheSizeMb > 0) {
       // SimpleCache locks its folder: the constructor throws until the previous one is released.
       cache?.release()
       val folder = File(context.cacheDir, "RNAB")
       // MB to bytes
-      val evictor = LeastRecentlyUsedCacheEvictor(setupOptions.maxCacheSize.toLong() * 1_000_000)
+      val evictor = LeastRecentlyUsedCacheEvictor(setupOptions.maxCacheSizeMb.toLong() * 1_000_000)
       val database = StandaloneDatabaseProvider(context)
       cache =
         try {
@@ -1090,7 +1090,7 @@ internal constructor(
             }
           val uri = resolved?.uri?.takeIf { it.isNotEmpty() } ?: return null
           val published =
-            TrackFactory.sessionArtworkUri(uri, resolved.headers, SvgArtworkRenderer.isSvgUrl(uri))
+            TrackFactory.sessionArtworkUri(uri, resolved.headers, SvgArtworkDetector.isSvgUrl(uri))
           // Media3 hands this URI back to the bitmap loader, which re-resolves it with the
           // nowPlayingArtwork config rather than the global artwork config.
           browserManager.artworkResolutions.register(published, track, config)
@@ -1167,8 +1167,8 @@ internal constructor(
             policy.firstConnectMaxRetryDurationMs,
           )
       }
-    val recovery = recoveryMs ?: 120_000
-    val firstConnect = firstConnectMs ?: 12_000
+    val recovery = recoveryMs ?: SilenceBudget.DEFAULT_RECOVERY_MS
+    val firstConnect = firstConnectMs ?: SilenceBudget.DEFAULT_FIRST_CONNECT_MS
     retryLocks =
       RetryLocks(context, options.wakeMode, maxHoldMs = recovery + firstConnect, mainHandler)
     return RetryLoop(
@@ -1672,7 +1672,7 @@ internal constructor(
       if (state == PlaybackState.ENDED && isLastInPlaybackOrder && repeatMode == RepeatMode.OFF) {
         currentIndex?.let { index ->
           val event =
-            PlaybackQueueEndedEvent(track = index.toDouble(), position = position.toSeconds())
+            PlaybackQueueEndedEvent(track = index.toDouble(), position = position.msToSeconds())
           callbacks?.onPlaybackQueueEnded(event)
         }
         playbackStateStore.savePositionZero()
@@ -1684,13 +1684,13 @@ internal constructor(
     }
   }
 
-  /** [interval] in seconds; null stops the progress events. */
-  fun setProgressUpdateInterval(interval: Double?) {
-    progressTimer.setInterval(interval)
+  /** Null stops the progress events. */
+  fun setProgressUpdateInterval(intervalSeconds: Double?) {
+    progressTimer.setIntervalSeconds(intervalSeconds)
   }
 
   fun setPlaybackIntervalEnabled(enabled: Boolean) {
-    intervalTimer.setInterval(if (enabled) 1.0 else null)
+    intervalTimer.setIntervalSeconds(if (enabled) 1.0 else null)
   }
 
   fun applyOptions(options: PlayerUpdateOptions) {
@@ -1700,11 +1700,12 @@ internal constructor(
 
     val skipSilenceChanged = previousOptions.skipSilence != options.skipSilence
     val progressUpdateEventIntervalChanged =
-      previousOptions.progressUpdateEventInterval != options.progressUpdateEventInterval
+      previousOptions.progressUpdateEventIntervalSeconds !=
+        options.progressUpdateEventIntervalSeconds
     val forwardJumpIntervalChanged =
-      previousOptions.forwardJumpInterval != options.forwardJumpInterval
+      previousOptions.forwardJumpIntervalSeconds != options.forwardJumpIntervalSeconds
     val backwardJumpIntervalChanged =
-      previousOptions.backwardJumpInterval != options.backwardJumpInterval
+      previousOptions.backwardJumpIntervalSeconds != options.backwardJumpIntervalSeconds
     val capabilitiesChanged = previousOptions.capabilities != options.capabilities
     val remoteButtonLayoutChanged =
       !previousOptions.remoteButtonLayout.sameAs(options.remoteButtonLayout)
@@ -1735,7 +1736,7 @@ internal constructor(
     }
 
     if (progressUpdateEventIntervalChanged) {
-      setProgressUpdateInterval(options.progressUpdateEventInterval)
+      setProgressUpdateInterval(options.progressUpdateEventIntervalSeconds)
     }
 
     // The jump intervals pick the button icons, so a changed interval rebuilds the layout.
@@ -1749,8 +1750,8 @@ internal constructor(
         mediaSession,
         options.capabilities,
         options.remoteButtonLayout,
-        options.forwardJumpInterval,
-        options.backwardJumpInterval,
+        options.forwardJumpIntervalSeconds,
+        options.backwardJumpIntervalSeconds,
       )
     }
 
@@ -1835,9 +1836,11 @@ internal constructor(
    */
   internal val restorablePositionMs: Long
     get() =
-      position.takeUnless {
-        isCurrentItemLive || it == 0L || sessionPlayer.playbackState == MediaPlayer.STATE_ENDED
-      } ?: C.TIME_UNSET
+      restorablePositionMs(
+        positionMs = position,
+        isLive = isCurrentItemLive,
+        playbackState = sessionPlayer.playbackState,
+      )
 
   // MARK: - Buffer Configuration
 

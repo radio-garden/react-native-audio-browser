@@ -19,14 +19,11 @@
 
   func remotePrevious()
 
-  /// `interval` in seconds.
-  func remoteJumpForward(interval: Double)
+  func remoteJumpForward(intervalSeconds: Double)
 
-  /// `interval` in seconds.
-  func remoteJumpBackward(interval: Double)
+  func remoteJumpBackward(intervalSeconds: Double)
 
-  /// `position` in seconds.
-  func remoteSeek(position: Double)
+  func remoteSeek(positionSeconds: Double)
 
   func remoteChangeRepeatMode(mode: RepeatMode)
 

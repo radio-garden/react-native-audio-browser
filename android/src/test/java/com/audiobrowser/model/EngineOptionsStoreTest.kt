@@ -18,13 +18,13 @@ class EngineOptionsStoreTest {
 
   private val everyFieldSet =
     PlayerSetupOptions(
-      minBuffer = 1.5,
+      minBufferMs = 1.5,
       audioContentType = AndroidAudioContentType.SPEECH,
-      maxBuffer = 2.0,
-      playBuffer = 3.0,
-      rebufferBuffer = 4.0,
-      backBuffer = 5.0,
-      maxCacheSize = 6.0,
+      maxBufferMs = 2.0,
+      playBufferMs = 3.0,
+      rebufferBufferMs = 4.0,
+      backBufferMs = 5.0,
+      maxCacheSizeMb = 6.0,
       handleAudioBecomingNoisy = false,
       wakeMode = AndroidPlayerWakeMode.NETWORK,
       audioOffload = AudioOffloadOptions(gaplessSupportRequired = false),
@@ -48,7 +48,7 @@ class EngineOptionsStoreTest {
   @Test
   fun `options it cannot store leave none stored`() {
     EngineOptionsStore.save(context, everyFieldSet)
-    EngineOptionsStore.save(context, PlayerSetupOptions(maxBuffer = Double.POSITIVE_INFINITY))
+    EngineOptionsStore.save(context, PlayerSetupOptions(maxBufferMs = Double.POSITIVE_INFINITY))
     assertNull(EngineOptionsStore.load(context))
   }
 
@@ -63,7 +63,7 @@ class EngineOptionsStoreTest {
       Json.encodeToString(
         EngineOptionsStore.Stored.serializer(),
         EngineOptionsStore.Stored(
-          defaults = PlayerSetupOptions(maxBuffer = 1.0),
+          defaults = PlayerSetupOptions(maxBufferMs = 1.0),
           options = everyFieldSet,
         ),
       )
@@ -78,9 +78,23 @@ class EngineOptionsStoreTest {
         .toString()
 
     assertEquals(
-      everyFieldSet.copy(maxBuffer = PlayerSetupOptions().maxBuffer),
+      everyFieldSet.copy(maxBufferMs = PlayerSetupOptions().maxBufferMs),
       EngineOptionsStore.decode(stored),
     )
+  }
+
+  @Test
+  fun `options stored under legacy key names decode into the renamed properties`() {
+    val legacy =
+      EngineOptionsStore.encode(everyFieldSet)
+        .replace("\"minBufferMs\"", "\"minBuffer\"")
+        .replace("\"maxBufferMs\"", "\"maxBuffer\"")
+        .replace("\"playBufferMs\"", "\"playBuffer\"")
+        .replace("\"rebufferBufferMs\"", "\"rebufferBuffer\"")
+        .replace("\"backBufferMs\"", "\"backBuffer\"")
+        .replace("\"maxCacheSizeMb\"", "\"maxCacheSize\"")
+
+    assertEquals(everyFieldSet, EngineOptionsStore.decode(legacy))
   }
 
   @Test

@@ -48,9 +48,8 @@ class SdkCastRemoteTest {
   private val cast = mock(Cast::class.java)
   private val player = mock(RemoteCastPlayer::class.java)
   private val client = mock(RemoteMediaClient::class.java)
-  private val session = mock(CastSession::class.java).also {
-    `when`(it.remoteMediaClient).thenReturn(client)
-  }
+  private val session =
+    mock(CastSession::class.java).also { `when`(it.remoteMediaClient).thenReturn(client) }
 
   /** The status requests sent, oldest first. */
   private val requests = mutableListOf<PendingResult<MediaChannelResult>>()
@@ -75,20 +74,20 @@ class SdkCastRemoteTest {
         return@SdkCastRemote { networkWatched = false }
       }
       .apply {
-      setListener(
-        object : RemotePlayback.Listener {
-          override fun onSessionChanged() {
-            seen += isSessionAvailable
+        setListener(
+          object : RemotePlayback.Listener {
+            override fun onSessionChanged() {
+              seen += isSessionAvailable
+            }
+
+            override fun onPlaying() = Unit
+
+            override fun onEnded() = Unit
+
+            override fun onFailed(error: PlaybackException) = Unit
           }
-
-          override fun onPlaying() = Unit
-
-          override fun onEnded() = Unit
-
-          override fun onFailed(error: PlaybackException) = Unit
-        }
-      )
-    }
+        )
+      }
 
   private val toRemote: SessionManagerListener<CastSession> = run {
     @Suppress("UNCHECKED_CAST")
@@ -261,7 +260,8 @@ class SdkCastRemoteTest {
     val captor =
       ArgumentCaptor.forClass(ResultCallback::class.java)
         as ArgumentCaptor<ResultCallback<MediaChannelResult>>
-    verify(requests.last()).setResultCallback(captor.capture(), anyLong(), eq(TimeUnit.MILLISECONDS))
+    verify(requests.last())
+      .setResultCallback(captor.capture(), anyLong(), eq(TimeUnit.MILLISECONDS))
     val result = mock(MediaChannelResult::class.java)
     `when`(result.status).thenReturn(Status(statusCode))
     captor.value.onResult(result)

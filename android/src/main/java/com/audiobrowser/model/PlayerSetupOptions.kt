@@ -8,6 +8,7 @@ import com.margelo.nitro.audiobrowser.NativeSetupPlayerOptions
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.Variant_Boolean_AndroidAudioOffloadSettings
 import com.margelo.nitro.audiobrowser.Variant_Boolean_RetryConfig
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -26,7 +27,7 @@ sealed class RetryPolicy {
 
   /**
    * Retries with exponential backoff, with no attempt cap, until a duration bound runs out; a null
-   * bound takes RetryLoadErrorHandlingPolicy's default.
+   * bound takes [com.audiobrowser.player.SilenceBudget]'s default.
    */
   @Serializable
   data class Infinite(
@@ -49,16 +50,19 @@ sealed class RetryPolicy {
  */
 @Serializable
 data class PlayerSetupOptions(
-  // The buffer fields are durations in milliseconds.
-  var minBuffer: Double = DefaultLoadControl.DEFAULT_MIN_BUFFER_MS.toDouble(),
+  @SerialName("minBuffer")
+  var minBufferMs: Double = DefaultLoadControl.DEFAULT_MIN_BUFFER_MS.toDouble(),
   var audioContentType: AndroidAudioContentType = AndroidAudioContentType.MUSIC,
-  var maxBuffer: Double = DefaultLoadControl.DEFAULT_MAX_BUFFER_MS.toDouble(),
-  var playBuffer: Double = DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS.toDouble(),
+  @SerialName("maxBuffer")
+  var maxBufferMs: Double = DefaultLoadControl.DEFAULT_MAX_BUFFER_MS.toDouble(),
+  @SerialName("playBuffer")
+  var playBufferMs: Double = DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS.toDouble(),
   // null lets AutomaticBufferManager tune it.
-  var rebufferBuffer: Double? = null,
-  var backBuffer: Double = DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS.toDouble(),
-  // In megabytes; 0 disables the cache.
-  var maxCacheSize: Double = 0.0,
+  @SerialName("rebufferBuffer") var rebufferBufferMs: Double? = null,
+  @SerialName("backBuffer")
+  var backBufferMs: Double = DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS.toDouble(),
+  // 0 disables the cache.
+  @SerialName("maxCacheSize") var maxCacheSizeMb: Double = 0.0,
   var handleAudioBecomingNoisy: Boolean = true,
   var wakeMode: AndroidPlayerWakeMode = AndroidPlayerWakeMode.NONE,
   var audioOffload: AudioOffloadOptions? = null,
@@ -72,7 +76,7 @@ data class PlayerSetupOptions(
   @Transient var restore: Boolean = false,
 ) {
   val automaticBuffer: Boolean
-    get() = rebufferBuffer == null
+    get() = rebufferBufferMs == null
 
   /**
    * A copy that equals another's when both build the same engine: without the now-playing options,
@@ -89,12 +93,12 @@ data class PlayerSetupOptions(
 
   fun update(options: NativeSetupPlayerOptions) {
     options.android?.let { android ->
-      android.minBuffer?.let { minBuffer = it }
-      android.maxBuffer?.let { maxBuffer = it }
-      android.playBuffer?.let { playBuffer = it }
-      android.rebufferBuffer?.let { rebufferBuffer = it.asSecondOrNull() }
-      android.backBuffer?.let { backBuffer = it }
-      android.maxCacheSize?.let { maxCacheSize = it }
+      android.minBuffer?.let { minBufferMs = it }
+      android.maxBuffer?.let { maxBufferMs = it }
+      android.playBuffer?.let { playBufferMs = it }
+      android.rebufferBuffer?.let { rebufferBufferMs = it.asSecondOrNull() }
+      android.backBuffer?.let { backBufferMs = it }
+      android.maxCacheSize?.let { maxCacheSizeMb = it }
       android.handleAudioBecomingNoisy?.let { handleAudioBecomingNoisy = it }
       android.audioContentType?.let { audioContentType = it }
       android.wakeMode?.let { wakeMode = it }
@@ -125,18 +129,19 @@ data class PlayerSetupOptions(
             val maxRetries = it.value.maxRetries?.toInt()
             val maxDurationMs = it.value.maxRetryDurationMs?.toLong()
             val firstConnectMs = it.value.firstConnectMaxRetryDurationMs?.toLong()
-            if (maxRetries == null)
-            // No attempt cap: retry until a duration bound runs out.
-            RetryPolicy.Infinite(
+            if (maxRetries == null) {
+              // No attempt cap: retry until a duration bound runs out.
+              RetryPolicy.Infinite(
                 maxRetryDurationMs = maxDurationMs,
                 firstConnectMaxRetryDurationMs = firstConnectMs,
               )
-            else
+            } else {
               RetryPolicy.Limited(
                 maxRetries = maxRetries,
                 maxRetryDurationMs = maxDurationMs,
                 firstConnectMaxRetryDurationMs = firstConnectMs,
               )
+            }
           }
         }
     }

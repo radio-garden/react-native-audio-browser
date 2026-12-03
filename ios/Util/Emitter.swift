@@ -20,9 +20,7 @@ public final class Emitter<T>: @unchecked Sendable {
 
     let id = nextId
     nextId += 1
-    var next = snapshot
-    next.append((id: id, handler: listener))
-    snapshot = next
+    snapshot.append((id: id, handler: listener))
     return EmitterToken(id: id)
   }
 
@@ -30,9 +28,7 @@ public final class Emitter<T>: @unchecked Sendable {
     lock.lock()
     defer { lock.unlock() }
 
-    var next = snapshot
-    next.removeAll { $0.id == token.id }
-    snapshot = next
+    snapshot.removeAll { $0.id == token.id }
   }
 
   public func emit(_ event: T) {

@@ -29,22 +29,22 @@ final class AVPlayerEngine: PlayerEngine {
   private var rate: Float = 1
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
-  private let bufferDuration: Double
+  private let bufferDurationMs: Double
 
   /// - Parameters:
-  ///   - bufferDuration: 0 lets AVPlayer choose, minimising stalls.
+  ///   - bufferDurationMs: 0 lets AVPlayer choose, minimising stalls.
   ///   - nowPlayingEnabled: When false the now-playing surface ignores the override and formatter.
   init(
     callbacks: AVPlayerEngineCallbacks?,
     resolver: MediaResolving?,
     networkStatus: (any NetworkStatusProviding)?,
-    bufferDuration: Double,
+    bufferDurationMs: Double,
     nowPlayingEnabled: Bool,
     nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)?,
     nowPlayingInfoController: NowPlayingInfoController = NowPlayingInfoController(),
   ) {
     self.callbacks = callbacks
-    self.bufferDuration = bufferDuration
+    self.bufferDurationMs = bufferDurationMs
     if #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) {
       audioTap = AVPlayerAudioTap()
     } else {
@@ -67,7 +67,7 @@ final class AVPlayerEngine: PlayerEngine {
       await resolver?.resolveMediaUrl(src, track: track) ?? MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
     }
 
-    mediaLoader.bufferDuration = bufferDuration
+    mediaLoader.bufferDurationMs = bufferDurationMs
     mediaLoader.onEvent = { [weak self] in self?.mediaLoaderDidEmit($0) }
     nowPlayingUpdater.onChanged = { [weak self] in self?.callbacks?.playerDidChangeNowPlaying($0) }
     remoteCommandController.skipAvailability = { [weak self] in
@@ -180,7 +180,7 @@ final class AVPlayerEngine: PlayerEngine {
     mediaLoader.cancelAll()
   }
 
-  func dropAsset() {
+  private func dropAsset() {
     stopObservingItem()
     mediaLoader.clearAsset()
   }
@@ -212,8 +212,9 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   private func setUpAVPlayer() {
+    // Keep audio playback on AirPlay Audio / background audio instead of handing off to AirPlay video.
     avPlayer.allowsExternalPlayback = false
-    avPlayer.automaticallyWaitsToMinimizeStalling = bufferDuration == 0
+    avPlayer.automaticallyWaitsToMinimizeStalling = bufferDurationMs == 0
     playerObserver = PlayerObserver(player: avPlayer) { [weak self] in self?.playerDidEmit($0) }
     remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
     avPlayer.defaultRate = rate
@@ -228,6 +229,7 @@ final class AVPlayerEngine: PlayerEngine {
 
   func play() {
     avPlayer.play()
+    // Re-apply non-default rate explicitly because AVPlayer.play() can reset rate to 1.0 on item start.
     if rate != 1 { avPlayer.rate = rate }
   }
 
@@ -236,7 +238,7 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   func capForwardBuffer(_ seconds: Double?) {
-    avPlayer.currentItem?.preferredForwardBufferDuration = seconds ?? bufferDuration / 1000
+    avPlayer.currentItem?.preferredForwardBufferDuration = seconds ?? bufferDurationMs / 1000
   }
 
   func setRate(_ rate: Float, playing: Bool) {
@@ -334,7 +336,7 @@ final class AVPlayerEngine: PlayerEngine {
     switch event {
     case .readyToPlay:
       // Ends the short start buffer `MediaLoader.resolveAndLoad` may have given the item.
-      avPlayer.currentItem?.preferredForwardBufferDuration = bufferDuration / 1000
+      avPlayer.currentItem?.preferredForwardBufferDuration = bufferDurationMs / 1000
     case let .likelyToKeepUp(isLikely): onEvent?(.likelyToKeepUp(isLikely))
     case let .failed(error), let .failedToPlayToEnd(error): reportFailure(error)
     case .playedToEnd: onEvent?(.playedToEnd)

@@ -90,10 +90,10 @@ graph TD
     subgraph "Artwork Pipeline"
         CBL[CoilBitmapLoader.kt<br/>- Media3 BitmapLoader<br/>- now-playing/lock-screen]
         CAL[CoilArtworkLoader.kt<br/>- URL → Bitmap core]
-        CALH[CoilArtworkLoaderHolder.kt<br/>- ArtworkProviderDeps handoff]
+        APDH[ArtworkProviderDepsHolder.kt<br/>- ArtworkProviderDeps handoff]
         ACP[ArtworkContentProvider.kt<br/>- content:// for Android Auto]
         AU[ArtworkUris.kt<br/>- SHA-256 tokens]
-        SAR[SvgArtworkRenderer.kt]
+        SAD[SvgArtworkDetector.kt]
     end
 
     subgraph "Battery"
@@ -167,7 +167,7 @@ graph TD
     S --> MLS
     S --> HTS
     S --> CBL
-    S --> CALH
+    S --> APDH
     S -->|getMediaSessionCallback| MSC
     S -->|onForegroundServiceStart…| BWS
 
@@ -226,18 +226,18 @@ graph TD
     %% Artwork pipeline
     CBL -->|resolveDisplayArtwork| P
     CBL --> CAL
-    CBL --> SAR
+    CBL --> SAD
     TF -->|toBrowseMediaItem| BAR
     TF --> AU
     BAR --> ACP
-    ACP --> CALH
-    CALH --> CAL
+    ACP --> APDH
+    APDH --> CAL
     MLS -->|setBitmapLoader| CBL
 
     %% Factories
     TF --> M3
     TF --> MEB
-    TF --> SAR
+    TF --> SAD
     PSF --> P
     RMF --> P
     AACTF --> PEF
@@ -267,7 +267,7 @@ graph TD
     class MSC,MSCM,CC session
     class STM,ST,VF,EC,EM,NCM,SVM audio
     class S,HTS service
-    class CBL,CAL,CALH,ACP,AU,SAR artwork
+    class CBL,CAL,APDH,ACP,AU,SAD artwork
     class BOH,BWS battery
     class PM,PSO,PUO,RP model
     class TF,MA,PSF,RF,RMF,AACTF,MEB,BPH util
@@ -414,7 +414,7 @@ trust anchors, so they cannot weaken trust.
 
 - **Service.kt**: `MediaLibraryService` for background playback and Android Auto / external
   controllers. Creates the `Player`, the shared Coil `ImageLoader` (SVG + disk cache), the
-  `CoilBitmapLoader`, the `ArtworkProviderDeps` (published via `CoilArtworkLoaderHolder`), and the
+  `CoilBitmapLoader`, the `ArtworkProviderDeps` (published via `ArtworkProviderDepsHolder`), and the
   `MediaLibrarySession`. Parses `MEDIA_PLAY_FROM_SEARCH` voice intents, applies app-killed behavior,
   binds `HeadlessTaskService`, and records battery warnings on
   `onForegroundServiceStartNotAllowedException`.
@@ -432,9 +432,9 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 - **Android Auto browse** (cross-process): `TrackFactory.toBrowseMediaItem` mints a SHA-256
   `ArtworkUris` token, registers the resolved artwork in `BrowseArtworkRegistry`, and emits a
   `content://` URI. `ArtworkContentProvider` (different uid) parses the token, validates it against the
-  registry, fetches deps from `CoilArtworkLoaderHolder` (`ArtworkProviderDeps`), and serves a cached
+  registry, fetches deps from `ArtworkProviderDepsHolder` (`ArtworkProviderDeps`), and serves a cached
   PNG via `CoilArtworkLoader`.
-- **SvgArtworkRenderer.kt**: `.svg` URL detection for decoder selection.
+- **SvgArtworkDetector.kt**: `.svg` URL detection for decoder selection.
 
 ### Battery
 
@@ -467,7 +467,7 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 
 ### Extensions
 
-- **NumberExt.kt**: `toSeconds()` / `toMilliseconds()`.
+- **NumberExt.kt**: `msToSeconds()`.
 - **EnumExtensions.kt**: `find()` enum-by-property lookup.
 - **ResolvedTrackExt.kt**: `ResolvedTrack.toTrack()` — single canonical browse-result → playback-track
   conversion.
@@ -528,7 +528,7 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
    **Player.resolveDisplayArtwork** → **BrowserManager.displayArtworkSource** (registry hit) →
    queue-tag lookup → header-only fallback, decoding via **CoilArtworkLoader.kt**.
 3. For Android Auto browse, **ArtworkContentProvider.kt** serves PNGs from `content://` tokens using
-   deps published through **CoilArtworkLoaderHolder.kt**.
+   deps published through **ArtworkProviderDepsHolder.kt**.
 
 ### Gate (access control) Flow
 

@@ -61,7 +61,6 @@ final class MockPlayerEngine: PlayerEngine {
   var itemIsCarrier = false
   var carrierAtLoad: [Bool] = []
   var cancelLoadingCount = 0
-  var dropAssetCount = 0
   var clearItemCount = 0
   var carrierCount = 0
   var stopObservingItemCount = 0
@@ -78,10 +77,6 @@ final class MockPlayerEngine: PlayerEngine {
   }
 
   func cancelLoading() { cancelLoadingCount += 1 }
-  func dropAsset() {
-    dropAssetCount += 1
-    hasLoadedAsset = false
-  }
 
   func clearItem() {
     clearItemCount += 1

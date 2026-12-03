@@ -91,6 +91,15 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
   var artworkSizeHintPixels: Int? = null
     private set
 
+  private inline fun <T> catchingNonCancellation(block: () -> T, onError: (Exception) -> T): T =
+    try {
+      block()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      onError(e)
+    }
+
   init {
     player.networkMonitor.observeOnline(scope) { online ->
       notifySubscribedChildrenChanged()
@@ -119,16 +128,16 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     mediaSession: MediaSession,
     capabilities: PlayerCapabilities,
     remoteButtonLayout: RemoteButtonLayout?,
-    forwardJumpInterval: Double,
-    backwardJumpInterval: Double,
+    forwardJumpIntervalSeconds: Double,
+    backwardJumpIntervalSeconds: Double,
   ) {
     this.mediaLibrarySession = mediaSession as? MediaLibraryService.MediaLibrarySession
     commandManager.updateMediaSession(
       mediaSession,
       capabilities,
       remoteButtonLayout,
-      forwardJumpInterval,
-      backwardJumpInterval,
+      forwardJumpIntervalSeconds,
+      backwardJumpIntervalSeconds,
     )
   }
 
@@ -263,14 +272,14 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     )
     val visit = isVisit(browser, parentId)
     return scope.future {
-      try {
-          children(session, browser, parentId, page, pageSize, params, visit)
-        } catch (e: Exception) {
-          if (e is CancellationException) throw e
-          Timber.e(e, "Browse of $parentId failed before it could be served")
-          sendBrowseError(session, browser, offline = false)
-          LibraryResult.ofItemList(ImmutableList.of(unservedBrowseErrorItem(e)), params)
-        }
+      catchingNonCancellation(
+          block = { children(session, browser, parentId, page, pageSize, params, visit) },
+          onError = { e ->
+            Timber.e(e, "Browse of $parentId failed before it could be served")
+            sendBrowseError(session, browser, offline = false)
+            LibraryResult.ofItemList(ImmutableList.of(unservedBrowseErrorItem(e)), params)
+          },
+        )
         .also {
           if (parentId == BrowserPathHelper.ROOT_PATH && page == 0) {
             rootTile = deadEndTileOf(it.value.orEmpty())
@@ -351,43 +360,44 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       )
     }
 
-    return try {
-      val children =
-        if (parentId == BrowserPathHelper.ROOT_PATH) {
-          // Filtered before the four-tab cap so a disabled tab never costs an available one its
-          // slot.
-          val tabs = browserManager.queryTabs().filterNot { it.disabled == true }
-          if (tabs.size > 4) {
-            Timber.w(
-              "Root has ${tabs.size} tabs; dropping ${tabs.size - 4} (Android Auto root limit)"
-            )
+    return catchingNonCancellation(
+      block = {
+        val children =
+          if (parentId == BrowserPathHelper.ROOT_PATH) {
+            // Filtered before the four-tab cap so a disabled tab never costs an available one its
+            // slot.
+            val tabs = browserManager.queryTabs().filterNot { it.disabled == true }
+            if (tabs.size > 4) {
+              Timber.w(
+                "Root has ${tabs.size} tabs; dropping ${tabs.size - 4} (Android Auto root limit)"
+              )
+            }
+            toFlatMediaItems(tabs.take(4))
+          } else {
+            // A re-query leaves each track keyed to the list it was last visited in, which a tap's
+            // queue expands from.
+            val resolvedTrack = browserManager.resolve(parentId, rekey = visit)
+            // Section styles arrive page-folded (ADR 0011).
+            val sections =
+              resolvedTrack.styleResolvedSections()
+                ?: throw IllegalStateException("Expected browsed ResolvedTrack to have sections")
+            browserManager.warnIfGridPageLacksPromise(parentId, sections)
+            // An empty page resolved fine, so no SessionError: these paths are re-queried by
+            // notifyChildrenChanged without user action.
+            browseLevelItems(toMediaItems(sections)) {
+              audioBrowser.resolveFormattedError(emptyContentError(), parentId)
+            }
           }
-          toFlatMediaItems(tabs.take(4))
-        } else {
-          // A re-query leaves each track keyed to the list it was last visited in, which a tap's
-          // queue expands from.
-          val resolvedTrack = browserManager.resolve(parentId, rekey = visit)
-          // Section styles arrive page-folded (ADR 0011).
-          val sections =
-            resolvedTrack.styleResolvedSections()
-              ?: throw IllegalStateException("Expected browsed ResolvedTrack to have sections")
-          browserManager.warnIfGridPageLacksPromise(parentId, sections)
-          // An empty page resolved fine, so no SessionError: these paths are re-queried by
-          // notifyChildrenChanged without user action.
-          browseLevelItems(toMediaItems(sections)) {
-            audioBrowser.resolveFormattedError(emptyContentError(), parentId)
-          }
-        }
 
-      LibraryResult.ofItemList(ImmutableList.copyOf(children.paginate(page, pageSize)), params)
-    } catch (e: Exception) {
-      // A cancelled browse (the controller left) is not a failure.
-      if (e is CancellationException) throw e
-      Timber.e(e, "Error getting children for parentId: $parentId")
-      // A tile, not ofError(): see createErrorMediaItem and
-      // https://github.com/androidx/media/issues/2901
-      browseErrorResult(session, browser, audioBrowser, navigationErrorFor(e), parentId, params)
-    }
+        LibraryResult.ofItemList(ImmutableList.copyOf(children.paginate(page, pageSize)), params)
+      },
+      onError = { e ->
+        Timber.e(e, "Error getting children for parentId: $parentId")
+        // A tile, not ofError(): see createErrorMediaItem and
+        // https://github.com/androidx/media/issues/2901
+        browseErrorResult(session, browser, audioBrowser, navigationErrorFor(e), parentId, params)
+      },
+    )
   }
 
   /**
@@ -459,15 +469,15 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
   ): ListenableFuture<LibraryResult<MediaItem>> {
     Timber.Forest.d("onGetItem: ${browser.packageName}, mediaId = $mediaId")
     return scope.future {
-      try {
-        item(mediaId)
-      } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        // No SessionError, as for a failed resolve below: controllers look items up with no user
-        // action behind it.
-        Timber.e(e, "Item lookup of $mediaId failed before it could be served")
-        LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
-      }
+      catchingNonCancellation(
+        block = { item(mediaId) },
+        onError = { e ->
+          // No SessionError, as for a failed resolve below: controllers look items up with no user
+          // action behind it.
+          Timber.e(e, "Item lookup of $mediaId failed before it could be served")
+          LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
+        },
+      )
     }
   }
 
@@ -549,19 +559,21 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
     }
 
-    return try {
-      val resolvedTrack = browserManager.resolve(mediaId)
-      // The same conversion as the cached path, so the item's tag is a Track, as fromMedia3
-      // expects.
-      LibraryResult.ofItem(
-        TrackFactory.toBrowseMediaItem(resolvedTrack.toTrack(), player.artworkRoutes),
-        null,
-      )
-    } catch (e: Exception) {
-      if (e is CancellationException) throw e
-      Timber.e(e, "Error getting item for mediaId: $mediaId")
-      LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
-    }
+    return catchingNonCancellation(
+      block = {
+        val resolvedTrack = browserManager.resolve(mediaId)
+        // The same conversion as the cached path, so the item's tag is a Track, as fromMedia3
+        // expects.
+        LibraryResult.ofItem(
+          TrackFactory.toBrowseMediaItem(resolvedTrack.toTrack(), player.artworkRoutes),
+          null,
+        )
+      },
+      onError = { e ->
+        Timber.e(e, "Error getting item for mediaId: $mediaId")
+        LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
+      },
+    )
   }
 
   override fun onSubscribe(
@@ -757,23 +769,25 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
     }
     offlineSearches.forget(browser)
 
-    try {
-      // Caches the results under the query, for getCachedSearchResults.
-      val searchResults = browserManager.search(query)
-      failedSearch.clear()
-      val resultCount = announcedSearchCount(searchResults.normalizedSections)
+    catchingNonCancellation(
+      block = {
+        // Caches the results under the query, for getCachedSearchResults.
+        val searchResults = browserManager.search(query)
+        failedSearch.clear()
+        val resultCount = announcedSearchCount(searchResults.normalizedSections)
 
-      Timber.d("Search announced $resultCount item(s) for query '$query'")
+        Timber.d("Search announced $resultCount item(s) for query '$query'")
 
-      session.notifySearchResultChanged(browser, query, resultCount, params)
-    } catch (e: Exception) {
-      if (e is CancellationException) throw e
-      Timber.e(e, "Error during search for query: $query")
-      // Announces the browse-error tile: an ofError renders as nothing, and without the slot the
-      // failure reads as "no results" by the time onGetSearchResult arrives.
-      failedSearch.record(query, navigationErrorFor(e))
-      session.notifySearchResultChanged(browser, query, 1, params)
-    }
+        session.notifySearchResultChanged(browser, query, resultCount, params)
+      },
+      onError = { e ->
+        Timber.e(e, "Error during search for query: $query")
+        // Announces the browse-error tile: an ofError renders as nothing, and without the slot the
+        // failure reads as "no results" by the time onGetSearchResult arrives.
+        failedSearch.record(query, navigationErrorFor(e))
+        session.notifySearchResultChanged(browser, query, 1, params)
+      },
+    )
   }
 
   /**
@@ -867,40 +881,42 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
         )
       }
 
-      try {
-        // Nothing cached when onSearch refused the search and the configuration came after.
-        val tracks =
-          browserManager.getCachedSearchResults(query)
-            ?: run {
-              Timber.d("No cached search results for query: $query - searching")
-              browserManager.search(query)
-              browserManager.getCachedSearchResults(query)
+      catchingNonCancellation(
+        block = {
+          // Nothing cached when onSearch refused the search and the configuration came after.
+          val tracks =
+            browserManager.getCachedSearchResults(query)
+              ?: run {
+                Timber.d("No cached search results for query: $query - searching")
+                browserManager.search(query)
+                browserManager.getCachedSearchResults(query)
+              }
+          // No hits or all disabled: the app's empty copy (ADR 0001). Something must come back:
+          // onSearch announced at least one item.
+          val mediaItems =
+            browseLevelItems(toFlatMediaItems(tracks?.toList().orEmpty())) {
+              audioBrowser.resolveFormattedError(
+                emptyContentError(),
+                BrowserPathHelper.createSearchPath(query),
+              )
             }
-        // No hits or all disabled: the app's empty copy (ADR 0001). Something must come back:
-        // onSearch announced at least one item.
-        val mediaItems =
-          browseLevelItems(toFlatMediaItems(tracks?.toList().orEmpty())) {
-            audioBrowser.resolveFormattedError(
-              emptyContentError(),
-              BrowserPathHelper.createSearchPath(query),
-            )
-          }
 
-        val paginatedItems = mediaItems.paginate(page, pageSize)
-        Timber.d("Returning ${paginatedItems.size} search results")
-        LibraryResult.ofItemList(ImmutableList.copyOf(paginatedItems), params)
-      } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        Timber.e(e, "Error getting search results for query: $query")
-        browseErrorResult(
-          session,
-          browser,
-          audioBrowser,
-          navigationErrorFor(e),
-          BrowserPathHelper.createSearchPath(query),
-          params,
-        )
-      }
+          val paginatedItems = mediaItems.paginate(page, pageSize)
+          Timber.d("Returning ${paginatedItems.size} search results")
+          LibraryResult.ofItemList(ImmutableList.copyOf(paginatedItems), params)
+        },
+        onError = { e ->
+          Timber.e(e, "Error getting search results for query: $query")
+          browseErrorResult(
+            session,
+            browser,
+            audioBrowser,
+            navigationErrorFor(e),
+            BrowserPathHelper.createSearchPath(query),
+            params,
+          )
+        },
+      )
     }
   }
 

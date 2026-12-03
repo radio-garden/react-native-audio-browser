@@ -17,9 +17,9 @@ struct RemoteCommandControllerTests {
     func remoteStop() { events.append("stop") }
     func remoteNext() { events.append("next") }
     func remotePrevious() { events.append("previous") }
-    func remoteJumpForward(interval: Double) { events.append("jumpForward:\(interval)") }
-    func remoteJumpBackward(interval: Double) { events.append("jumpBackward:\(interval)") }
-    func remoteSeek(position: Double) { events.append("seek:\(position)") }
+    func remoteJumpForward(intervalSeconds: Double) { events.append("jumpForward:\(intervalSeconds)") }
+    func remoteJumpBackward(intervalSeconds: Double) { events.append("jumpBackward:\(intervalSeconds)") }
+    func remoteSeek(positionSeconds: Double) { events.append("seek:\(positionSeconds)") }
     func remoteChangeRepeatMode(mode: RepeatMode) { events.append("repeat:\(mode)") }
     func remoteChangeShuffleMode(enabled: Bool) { events.append("shuffle:\(enabled)") }
     func remoteChangePlaybackRate(rate: Float) { events.append("rate:\(rate)") }

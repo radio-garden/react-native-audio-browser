@@ -40,7 +40,7 @@ class ArtworkContentProviderTest {
 
     val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
     val loader = CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) {})
-    CoilArtworkLoaderHolder.set(
+    ArtworkProviderDepsHolder.set(
       ArtworkProviderDeps(
         loader,
         registry,
@@ -52,9 +52,7 @@ class ArtworkContentProviderTest {
 
   @After
   fun tearDown() {
-    CoilArtworkLoaderHolder.get()?.let { CoilArtworkLoaderHolder.clearIf(it) }
-    ArtworkContentProvider.resolveTimeoutMsOverride = null
-    ArtworkContentProvider.nowMsOverride = null
+    ArtworkProviderDepsHolder.get()?.let { ArtworkProviderDepsHolder.clearIf(it) }
     val context = RuntimeEnvironment.getApplication()
     File(context.cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR).deleteRecursively()
   }
@@ -109,7 +107,7 @@ class ArtworkContentProviderTest {
     var request: ImageRequest? = null
     var resolvedWith: Int? = null
     val loader = CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { request = it })
-    CoilArtworkLoaderHolder.set(
+    ArtworkProviderDepsHolder.set(
       ArtworkProviderDeps(
         loader,
         registry,
@@ -170,7 +168,7 @@ class ArtworkContentProviderTest {
 
   @Test
   fun `openFile fetches the registered url when the resolution outlasts its timeout`() {
-    ArtworkContentProvider.resolveTimeoutMsOverride = 50
+    provider.resolveTimeoutMs = 50
     val fetch = fetchedWith(256) { _, _ -> awaitCancellation() }
     assertEquals("https://cdn/sized.png", fetch.url)
   }
@@ -213,7 +211,7 @@ class ArtworkContentProviderTest {
 
   @Test
   fun `openFile returns null when holder absent`() {
-    CoilArtworkLoaderHolder.get()?.let { CoilArtworkLoaderHolder.clearIf(it) }
+    ArtworkProviderDepsHolder.get()?.let { ArtworkProviderDepsHolder.clearIf(it) }
     val token = ArtworkUris.tokenFor("https://cdn/a.png")
     registry.register(token, ResolvedArtwork("https://cdn/a.png", null, false))
     assertNull(provider.openFile(uri(token), "r"))
@@ -222,25 +220,21 @@ class ArtworkContentProviderTest {
   @Test
   fun `openFile prunes cache to MAX_CACHE_FILES after producing excess entries`() {
     val testCap = 5
-    ArtworkContentProvider.maxCacheFilesOverride = testCap
-    try {
-      val context = RuntimeEnvironment.getApplication()
-      val artworkDir = File(context.cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
-      val produce = testCap + 3
-      repeat(produce) { i ->
-        val url = "https://cdn/prune-$i.png"
-        val token = ArtworkUris.tokenFor(url)
-        registry.register(token, ResolvedArtwork(url, null, isSvg = false))
-        provider.openFile(uri(token), "r")
-      }
-      val pngCount = artworkDir.listFiles { f -> f.isFile && f.name.endsWith(".png") }?.size ?: 0
-      assertTrue(
-        "Expected at most $testCap .png files after producing $produce; got $pngCount",
-        pngCount <= testCap,
-      )
-    } finally {
-      ArtworkContentProvider.maxCacheFilesOverride = null
+    provider.maxCacheFiles = testCap
+    val context = RuntimeEnvironment.getApplication()
+    val artworkDir = File(context.cacheDir, ArtworkContentProvider.ARTWORK_SUBDIR)
+    val produce = testCap + 3
+    repeat(produce) { i ->
+      val url = "https://cdn/prune-$i.png"
+      val token = ArtworkUris.tokenFor(url)
+      registry.register(token, ResolvedArtwork(url, null, isSvg = false))
+      provider.openFile(uri(token), "r")
     }
+    val pngCount = artworkDir.listFiles { f -> f.isFile && f.name.endsWith(".png") }?.size ?: 0
+    assertTrue(
+      "Expected at most $testCap .png files after producing $produce; got $pngCount",
+      pngCount <= testCap,
+    )
   }
 
   @Test
@@ -250,7 +244,7 @@ class ArtworkContentProviderTest {
     val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
     val countingLoader =
       CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { loadCount++ })
-    CoilArtworkLoaderHolder.set(
+    ArtworkProviderDepsHolder.set(
       ArtworkProviderDeps(
         countingLoader,
         registry,
@@ -287,7 +281,7 @@ class ArtworkContentProviderTest {
     val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
     val countingLoader =
       CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { loadCount++ })
-    CoilArtworkLoaderHolder.set(
+    ArtworkProviderDepsHolder.set(
       ArtworkProviderDeps(
         countingLoader,
         registry,
@@ -311,12 +305,12 @@ class ArtworkContentProviderTest {
   fun `openFile re-fetches expired cached PNGs`() {
     var loadCount = 0
     var now = System.currentTimeMillis()
-    ArtworkContentProvider.nowMsOverride = { now }
+    provider.nowMs = { now }
     val context = RuntimeEnvironment.getApplication()
     val fakeBitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
     val countingLoader =
       CoilArtworkLoader(context, FakeImageLoader(context, fakeBitmap) { loadCount++ })
-    CoilArtworkLoaderHolder.set(
+    ArtworkProviderDepsHolder.set(
       ArtworkProviderDeps(
         countingLoader,
         registry,

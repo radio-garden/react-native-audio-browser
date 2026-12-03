@@ -102,7 +102,7 @@ class RegistrationTimeoutKindsTest {
   fun `an offline search re-run once back online counts nothing`() {
     player.setMediaSession(session)
     // Hands the callback the session it announces re-runs to.
-    player.applyOptions(PlayerUpdateOptions(forwardJumpInterval = 30.0))
+    player.applyOptions(PlayerUpdateOptions(forwardJumpIntervalSeconds = 30.0))
     configureBrowserWithSearch()
     // Robolectric starts offline, so the search serves the offline tile and waits for the network.
     settle(player.getMediaSessionCallback().onSearch(session, car, "jazz", null))

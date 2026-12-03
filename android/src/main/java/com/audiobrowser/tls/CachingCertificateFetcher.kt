@@ -1,5 +1,6 @@
 package com.audiobrowser.tls
 
+import com.audiobrowser.http.HttpClient
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -121,7 +122,7 @@ class CachingCertificateFetcher(
     val raw =
       try {
         withWatchdog(
-          minOf(remainingMs(deadlineNanos), connectTimeoutMs + MAX_RESPONSE_MILLIS),
+          minOf(remainingMs(deadlineNanos), MAX_RESPONSE_MILLIS),
           abort = { connection.transport.close() },
         ) {
           val socket = connection.socket
@@ -134,7 +135,7 @@ class CachingCertificateFetcher(
             "GET $path HTTP/1.0\r\n" +
               "Host: $hostHeader\r\n" +
               "Connection: close\r\n" +
-              "User-Agent: react-native-audio-browser\r\n" +
+              "User-Agent: ${HttpClient.DEFAULT_USER_AGENT}\r\n" +
               "Accept: */*\r\n\r\n"
           socket.getOutputStream().apply {
             write(request.toByteArray(Charsets.ISO_8859_1))
@@ -178,7 +179,7 @@ class CachingCertificateFetcher(
       // soTimeout is per-read, so a peer drip-feeding handshake bytes would outlast it; the
       // watchdog closes the transport, not the SSLSocket (see Connection).
       withWatchdog(
-        minOf(remainingMs(deadlineNanos), connectTimeoutMs + MAX_RESPONSE_MILLIS),
+        minOf(remainingMs(deadlineNanos), readTimeoutMs.toLong()),
         abort = { plain.close() },
       ) {
         val ssl = plainSslSocketFactory.createSocket(plain, host, port, true) as SSLSocket

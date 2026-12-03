@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
-class CoilArtworkLoaderHolderTest {
+class ArtworkProviderDepsHolderTest {
   private fun deps() =
     ArtworkProviderDeps(
       loader =
@@ -31,24 +31,24 @@ class CoilArtworkLoaderHolderTest {
 
   @After
   fun tearDown() =
-    CoilArtworkLoaderHolder.get()?.let { CoilArtworkLoaderHolder.clearIf(it) } ?: Unit
+    ArtworkProviderDepsHolder.get()?.let { ArtworkProviderDepsHolder.clearIf(it) } ?: Unit
 
   @Test
   fun `get returns what was set`() {
     val d = deps()
-    CoilArtworkLoaderHolder.set(d)
-    assertSame(d, CoilArtworkLoaderHolder.get())
+    ArtworkProviderDepsHolder.set(d)
+    assertSame(d, ArtworkProviderDepsHolder.get())
   }
 
   @Test
   fun `clearIf only clears the matching instance`() {
     val first = deps()
     val second = deps()
-    CoilArtworkLoaderHolder.set(first)
-    CoilArtworkLoaderHolder.set(second)
-    CoilArtworkLoaderHolder.clearIf(first)
-    assertSame(second, CoilArtworkLoaderHolder.get())
-    CoilArtworkLoaderHolder.clearIf(second)
-    assertNull(CoilArtworkLoaderHolder.get())
+    ArtworkProviderDepsHolder.set(first)
+    ArtworkProviderDepsHolder.set(second)
+    ArtworkProviderDepsHolder.clearIf(first)
+    assertSame(second, ArtworkProviderDepsHolder.get())
+    ArtworkProviderDepsHolder.clearIf(second)
+    assertNull(ArtworkProviderDepsHolder.get())
   }
 }

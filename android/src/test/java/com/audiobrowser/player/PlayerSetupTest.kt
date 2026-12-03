@@ -61,7 +61,7 @@ class PlayerSetupTest {
     val callbacks = mock(Callbacks::class.java)
     player.setCallbacks(callbacks)
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
 
     val rebuilt = player.exoPlayer
     assertNotSame(engine, rebuilt)
@@ -104,7 +104,7 @@ class PlayerSetupTest {
       )
     audioManager.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     // ExoPlayer requests focus on its playback thread and posts the refusal back.
     assertTrue(player.exoPlayer.playWhenReady)
     val deadline = System.currentTimeMillis() + 5_000
@@ -129,8 +129,8 @@ class PlayerSetupTest {
       state ->
       player.setPlaybackState(state)
 
-      // A different maxBuffer each time, so each setup() rebuilds.
-      player.setup(PlayerSetupOptions(maxBuffer = 120_000.0 + i))
+      // A different maxBufferMs each time, so each setup() rebuilds.
+      player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0 + i))
 
       assertEquals(listOf("a"), player.tracks.map { it.title })
       assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)

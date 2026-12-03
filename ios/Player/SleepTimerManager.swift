@@ -78,24 +78,12 @@ final class SleepTimerManager {
 
   var isFading: Bool { fader.isActive }
 
-  /// The deadline in seconds since 1970, or -1 when there is none.
-  private(set) var sleepTimerTime: TimeInterval = -1 {
-    didSet {
-      if sleepTimerTime > -1 {
-        willSleepWhenCurrentItemReachesEnd = false
-      } else {
-        cancelSleepTimerJob()
-      }
-    }
+  private enum Active {
+    case deadline(TimeInterval)
+    case endOfTrack
   }
 
-  private(set) var willSleepWhenCurrentItemReachesEnd: Bool = false {
-    didSet {
-      if willSleepWhenCurrentItemReachesEnd {
-        sleepTimerTime = -1
-      }
-    }
-  }
+  private var active: Active?
 
   /// Halts playback when the timer fires; the pre-fade volume is restored after it returns.
   var onComplete: (() -> Void)?
@@ -108,10 +96,9 @@ final class SleepTimerManager {
   /// was set.
   @discardableResult
   func clear() -> Bool {
-    let hasSleepTimer = sleepTimerTime > -1 || willSleepWhenCurrentItemReachesEnd
-    if !hasSleepTimer { return false }
-    sleepTimerTime = -1
-    willSleepWhenCurrentItemReachesEnd = false
+    guard active != nil else { return false }
+    active = nil
+    cancelSleepTimerJob()
     fader.cancel(restoringVolume: true)
     onChanged?(.first(NullType.null))
     return true
@@ -119,20 +106,14 @@ final class SleepTimerManager {
 
   /// The active timer, its deadline in milliseconds since 1970; nil when none is set.
   func get() -> SleepTimerState? {
-    let sleepOnEnd = willSleepWhenCurrentItemReachesEnd
-    let hasSleepTimerTime = sleepTimerTime > -1
-
-    if !hasSleepTimerTime, !sleepOnEnd { return nil }
-
-    if hasSleepTimerTime {
-      return .second(SleepTimerTime(time: sleepTimerTime * 1000))
+    switch active {
+    case nil:
+      nil
+    case let .deadline(time):
+      .second(SleepTimerTime(time: time * 1000))
+    case .endOfTrack:
+      .third(SleepTimerEndOfTrack(sleepWhenPlayedToEnd: true))
     }
-
-    if sleepOnEnd {
-      return .third(SleepTimerEndOfTrack(sleepWhenPlayedToEnd: true))
-    }
-
-    return nil
   }
 
   /// Stops playback `seconds` from now. With `fadeDuration`, the volume fades over that many
@@ -141,7 +122,7 @@ final class SleepTimerManager {
   func set(seconds: TimeInterval, fadeDuration: TimeInterval? = nil) {
     cancelSleepTimerJob()
     fader.cancel(restoringVolume: true)
-    sleepTimerTime = Date().timeIntervalSince1970 + seconds
+    active = .deadline(Date().timeIntervalSince1970 + seconds)
     let deadline = scheduler.now + seconds
     sleepTimerJob = scheduler.schedule(after: seconds) { [weak self] in
       self?.complete()
@@ -156,24 +137,22 @@ final class SleepTimerManager {
   }
 
   func setToEndOfTrack() {
-    let changed = !willSleepWhenCurrentItemReachesEnd
-    willSleepWhenCurrentItemReachesEnd = true
-    if changed {
-      fader.cancel(restoringVolume: true)
-      if let state = get() { onChanged?(state) }
-    }
+    if case .endOfTrack = active { return }
+    cancelSleepTimerJob()
+    fader.cancel(restoringVolume: true)
+    active = .endOfTrack
+    if let state = get() { onChanged?(state) }
   }
 
   /// Clears an end-of-track timer: it applies to the track it was set on, not the next.
   func onTrackChanged() {
-    if willSleepWhenCurrentItemReachesEnd {
-      willSleepWhenCurrentItemReachesEnd = false
-      onChanged?(.first(NullType.null))
-    }
+    guard case .endOfTrack = active else { return }
+    active = nil
+    onChanged?(.first(NullType.null))
   }
 
   func onTrackPlayedToEnd() {
-    if willSleepWhenCurrentItemReachesEnd {
+    if case .endOfTrack = active {
       complete()
     }
   }
@@ -188,8 +167,8 @@ final class SleepTimerManager {
   }
 
   private func complete() {
-    sleepTimerTime = -1
-    willSleepWhenCurrentItemReachesEnd = false
+    active = nil
+    cancelSleepTimerJob()
     onChanged?(.first(NullType.null))
     fader.resolve { onComplete?() }
   }

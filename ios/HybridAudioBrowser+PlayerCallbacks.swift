@@ -109,21 +109,21 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
     dispatchRemote(handler: handleRemotePrevious, report: onRemotePrevious) { player?.previous() }
   }
 
-  public func remoteJumpForward(interval: Double) {
+  public func remoteJumpForward(intervalSeconds: Double) {
     dispatchRemote(
-      RemoteJumpForwardEvent(interval: interval), handler: handleRemoteJumpForward, report: onRemoteJumpForward,
-    ) { player?.seek(by: interval) }
+      RemoteJumpForwardEvent(interval: intervalSeconds), handler: handleRemoteJumpForward, report: onRemoteJumpForward,
+    ) { player?.seek(by: intervalSeconds) }
   }
 
-  public func remoteJumpBackward(interval: Double) {
+  public func remoteJumpBackward(intervalSeconds: Double) {
     dispatchRemote(
-      RemoteJumpBackwardEvent(interval: interval), handler: handleRemoteJumpBackward, report: onRemoteJumpBackward,
-    ) { player?.seek(by: -interval) }
+      RemoteJumpBackwardEvent(interval: intervalSeconds), handler: handleRemoteJumpBackward, report: onRemoteJumpBackward,
+    ) { player?.seek(by: -intervalSeconds) }
   }
 
-  public func remoteSeek(position: Double) {
-    dispatchRemote(RemoteSeekEvent(position: position), handler: handleRemoteSeek, report: onRemoteSeek) {
-      player?.seek(to: position)
+  public func remoteSeek(positionSeconds: Double) {
+    dispatchRemote(RemoteSeekEvent(position: positionSeconds), handler: handleRemoteSeek, report: onRemoteSeek) {
+      player?.seek(to: positionSeconds)
     }
   }
 

@@ -25,13 +25,15 @@ final class PlaybackPersistence {
     self.snapshot = snapshot
   }
 
+  /// Writes the current snapshot; when `snapshot()` is nil, keeps the last saved state.
   func save() {
     guard let state = snapshot(), let data = try? JSONEncoder().encode(state) else { return }
     defaults.set(data, forKey: Self.key)
   }
 
-  /// Writes the queue the snapshot's index points into; call when its tracks change.
+  /// Writes the queue the snapshot's index points into; an empty queue keeps the last saved one.
   func saveQueue(_ tracks: [Track]) {
+    guard !tracks.isEmpty else { return }
     guard let data = try? JSONEncoder().encode(tracks.map(JsonTrack.init(from:))) else { return }
     defaults.set(data, forKey: Self.queueKey)
   }

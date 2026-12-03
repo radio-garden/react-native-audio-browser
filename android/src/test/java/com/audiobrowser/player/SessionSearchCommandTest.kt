@@ -228,7 +228,7 @@ class SessionSearchCommandTest {
 
   @Test
   fun `an options update before the browser is configured keeps search offered`() {
-    player.applyOptions(PlayerUpdateOptions(forwardJumpInterval = 30.0))
+    player.applyOptions(PlayerUpdateOptions(forwardJumpIntervalSeconds = 30.0))
 
     assertTrue(offersSearch())
   }
@@ -250,7 +250,7 @@ class SessionSearchCommandTest {
   @Test
   fun `an options update after a browser without search keeps it withdrawn`() {
     configureBrowser(search = false)
-    player.applyOptions(PlayerUpdateOptions(forwardJumpInterval = 30.0))
+    player.applyOptions(PlayerUpdateOptions(forwardJumpIntervalSeconds = 30.0))
 
     assertFalse(offersSearch())
   }

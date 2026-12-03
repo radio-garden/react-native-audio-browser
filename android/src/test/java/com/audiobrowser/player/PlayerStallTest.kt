@@ -174,7 +174,7 @@ class PlayerStallTest {
   fun `an engine rebuild while playing is a fresh connect, not a stall`() {
     playUntilPlaying()
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
 
     assertEquals(PlaybackState.BUFFERING, player.playbackState)
     assertTrue(player.shouldPlayWhenReady)

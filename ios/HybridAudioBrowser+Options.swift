@@ -68,7 +68,7 @@ public extension HybridAudioBrowser {
       callbacks: self,
       resolver: browserManager.requests,
       networkStatus: networkMonitor,
-      bufferDuration: options.ios?.buffer ?? 0,
+      bufferDurationMs: options.ios?.buffer ?? 0,
       nowPlayingEnabled: options.autoUpdateNowPlayingMetadata ?? true,
       nowPlayingFormatter: options.nowPlayingMetadataFormatter,
     )
