@@ -57,7 +57,7 @@ enum RequestLayer {
       method: override.method ?? base.method,
       path: override.path ?? base.path,
       baseUrl: override.baseUrl ?? base.baseUrl,
-      headers: mergeDicts(base.headers, override.headers),
+      headers: mergeHeaders(base.headers, override.headers),
       query: mergeDicts(base.query, override.query),
       body: override.body ?? base.body,
       contentType: override.contentType ?? base.contentType,
@@ -109,6 +109,21 @@ enum RequestLayer {
     guard let base else { return override }
     guard let override else { return base }
     return base.merging(override) { _, new in new }
+  }
+
+  /// Merges HTTP headers case-insensitively: an override key replaces any base key matching
+  /// without case, keeping the override's spelling and value.
+  static func mergeHeaders(_ base: [String: String]?, _ override: [String: String]?) -> [String: String]? {
+    guard let base else { return override }
+    guard let override else { return base }
+    var result = base
+    for (key, value) in override {
+      for existing in result.keys where existing.caseInsensitiveCompare(key) == .orderedSame {
+        result.removeValue(forKey: existing)
+      }
+      result[key] = value
+    }
+    return result
   }
 
   // MARK: - Media

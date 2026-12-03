@@ -215,6 +215,41 @@ class RequestConfigBuilderTest {
   }
 
   @Test
+  fun `mergeConfig merges headers case-insensitively while keeping query case-sensitive`() {
+    val base =
+      RequestConfig(
+        method = null,
+        path = null,
+        baseUrl = null,
+        headers = mapOf("user-agent" to "base", "Authorization" to "old", "X-Keep" to "1"),
+        query = mapOf("id" to "1"),
+        body = null,
+        contentType = null,
+        userAgent = null,
+      )
+
+    val override =
+      RequestConfig(
+        method = null,
+        path = null,
+        baseUrl = null,
+        headers = mapOf("User-Agent" to "override", "authorization" to "new"),
+        query = mapOf("ID" to "2"),
+        body = null,
+        contentType = null,
+        userAgent = null,
+      )
+
+    val result = RequestConfigBuilder.mergeConfig(base, override)
+
+    assertEquals(
+      mapOf("X-Keep" to "1", "User-Agent" to "override", "authorization" to "new"),
+      result.headers,
+    )
+    assertEquals(mapOf("id" to "1", "ID" to "2"), result.query)
+  }
+
+  @Test
   fun `buildUrl should handle path normalization`() = runTest {
     val configWithSlash =
       RequestConfig(

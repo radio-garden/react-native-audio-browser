@@ -129,12 +129,12 @@ let package = Package(
         "Util/RoutePickerSourceLifetime.swift",
         "Observer/PlayerObserver.swift",
         "Observer/ItemObserver.swift",
-      ]
+      ],
     ),
     .testTarget(
       name: "AudioBrowserTests",
       dependencies: ["AudioBrowserTestable"],
-      path: "ios/Tests"
+      path: "ios/Tests",
     ),
-  ]
+  ],
 )

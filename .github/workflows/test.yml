@@ -128,7 +128,7 @@ jobs:
       # `yarn ci:format:ios` locally; the script is called directly because this
       # job has no Node/Corepack setup.
       - name: Format
-        run: scripts/swiftformat.sh --lint ios
+        run: scripts/swiftformat.sh ios Package.swift --lint
 
       # No --disable-sandbox here: CI runners are unsandboxed, so SwiftPM can
       # shell out to sandbox-exec to compile the manifest. See CLAUDE.md.

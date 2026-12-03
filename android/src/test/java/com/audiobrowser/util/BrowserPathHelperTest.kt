@@ -93,6 +93,7 @@ class BrowserPathHelperTest {
         "file:///sdcard/Music/a.mp3",
         "android.resource://com.example.app/raw/chime",
         "data:image/png;base64,iVBORw0KGgo=",
+        "blob:https://app.example.com/0b1c2d3e",
         "//cdn.example.com/a.mp3",
       )
     urls.forEach { assertEquals(it, BrowserPathHelper.buildUrl(base, it)) }
