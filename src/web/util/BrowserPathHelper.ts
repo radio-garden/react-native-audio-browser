@@ -3,6 +3,29 @@ import type { NavigationErrorKind } from '../../types/browser'
 const isAbsoluteUrl = (url: string): boolean =>
   /^([a-z][a-z\d+.-]*:|\/\/)/i.test(url)
 
+const CONTEXTUAL_TRACK_PARAM = '__trackId'
+const CONTEXTUAL_INDEX_PARAM = '__index'
+const CONTEXTUAL_FROM_PARAM = '__from'
+const CONTEXTUAL_FROM_INDEX_PARAM = '__fromIndex'
+
+const CONTEXTUAL_PARAMS = [
+  CONTEXTUAL_TRACK_PARAM,
+  CONTEXTUAL_INDEX_PARAM,
+  CONTEXTUAL_FROM_PARAM,
+  CONTEXTUAL_FROM_INDEX_PARAM
+] as const
+
+function splitQuery(
+  path: string
+): { head: string; pairs: string[] } | undefined {
+  const mark = path.indexOf('?')
+  if (mark < 0) return undefined
+  return {
+    head: path.slice(0, mark),
+    pairs: path.slice(mark + 1).split('&')
+  }
+}
+
 /**
  * Utility for handling browser paths and contextual URLs in the media browser system.
  * Mirrors Android's BrowserPathHelper.kt
@@ -28,14 +51,14 @@ export const BrowserPathHelper = {
   SEARCH_PATH_PREFIX: '/__search',
 
   /** Query parameter name for contextual track identifiers */
-  CONTEXTUAL_TRACK_PARAM: '__trackId',
+  CONTEXTUAL_TRACK_PARAM,
 
   /** Query parameter name for the tapped child's page position (tie-breaker) */
-  CONTEXTUAL_INDEX_PARAM: '__index',
+  CONTEXTUAL_INDEX_PARAM,
 
   /** Query parameters naming the page a `'path'`-queued child was tapped on, and its position there */
-  CONTEXTUAL_FROM_PARAM: '__from',
-  CONTEXTUAL_FROM_INDEX_PARAM: '__fromIndex',
+  CONTEXTUAL_FROM_PARAM,
+  CONTEXTUAL_FROM_INDEX_PARAM,
 
   /**
    * Whether a navigation error on this path came from a browse or a search
@@ -80,37 +103,13 @@ export const BrowserPathHelper = {
       return url
     }
 
-    try {
-      // Parse the URL - handle both full URLs and paths
-      const isFullUrl = url.startsWith('http://') || url.startsWith('https://')
-      const urlObj = new URL(url, isFullUrl ? undefined : 'http://placeholder')
+    const split = splitQuery(url)
+    if (!split) return url
 
-      // Remove the contextual parameters
-      urlObj.searchParams.delete(this.CONTEXTUAL_TRACK_PARAM)
-      urlObj.searchParams.delete(this.CONTEXTUAL_INDEX_PARAM)
-      urlObj.searchParams.delete(this.CONTEXTUAL_FROM_PARAM)
-      urlObj.searchParams.delete(this.CONTEXTUAL_FROM_INDEX_PARAM)
-
-      // Return the appropriate format
-      if (isFullUrl) {
-        return urlObj.toString()
-      } else {
-        const search = urlObj.searchParams.toString()
-        return search ? `${urlObj.pathname}?${search}` : urlObj.pathname
-      }
-    } catch {
-      // Fallback: simple string manipulation
-      const paramPattern = new RegExp(
-        `[?&](?:${this.CONTEXTUAL_TRACK_PARAM}|${this.CONTEXTUAL_INDEX_PARAM}|${this.CONTEXTUAL_FROM_PARAM}|${this.CONTEXTUAL_FROM_INDEX_PARAM})=[^&]*`,
-        'g'
-      )
-      let result = url.replace(paramPattern, '')
-      // Clean up any trailing ? or &
-      result = result.replace(/[?&]$/, '')
-      // Fix double && or ?&
-      result = result.replace(/[?&]{2,}/g, '&').replace(/\?&/, '?')
-      return result
-    }
+    const kept = split.pairs.filter(
+      (pair) => !CONTEXTUAL_PARAMS.some((param) => pair.startsWith(`${param}=`))
+    )
+    return kept.length > 0 ? `${split.head}?${kept.join('&')}` : split.head
   },
 
   /**
@@ -195,19 +194,20 @@ export const BrowserPathHelper = {
   },
 
   /**
-   * Extracts a single query parameter, handling both full URLs and paths,
-   * with a regex fallback for input the URL parser rejects.
+   * Extracts a single query parameter from a contextual path without
+   * interpreting `#` as a URL fragment, so parent paths with `#` survive.
    */
   extractParam(path: string, param: string): string | undefined {
+    const split = splitQuery(path)
+    if (!split) return undefined
+    const prefix = `${param}=`
+    const pair = split.pairs.find((entry) => entry.startsWith(prefix))
+    if (!pair) return undefined
+    const raw = pair.slice(prefix.length)
     try {
-      const isFullUrl =
-        path.startsWith('http://') || path.startsWith('https://')
-      const urlObj = new URL(path, isFullUrl ? undefined : 'http://placeholder')
-      return urlObj.searchParams.get(param) ?? undefined
+      return decodeURIComponent(raw)
     } catch {
-      // Fallback: regex extraction
-      const match = path.match(new RegExp(`[?&]${param}=([^&]*)`))
-      return match?.[1] ? decodeURIComponent(match[1]) : undefined
+      return raw
     }
   },
 

@@ -14,6 +14,7 @@ class LoadTestPlayer extends Player {
   constructor() {
     super()
     this.element = {
+      currentTime: 0,
       play: () => Promise.resolve(),
       pause: () => {}
     } as unknown as HTMLMediaElement
@@ -34,8 +35,16 @@ class LoadTestPlayer extends Player {
     return this.state
   }
 
+  resolveLoad(index: number): void {
+    this.resolvers[index]?.()
+  }
+
   rejectLoad(index: number, err: unknown): void {
     this.rejecters[index]?.(err)
+  }
+
+  get currentTime(): number {
+    return this.element?.currentTime ?? 0
   }
 }
 
@@ -218,5 +227,33 @@ describe('Player.load active track on failure', () => {
 
     expect(player.current?.id).toBe('x')
     expect(player.read().state).toBe('error')
+  })
+})
+
+describe('Player.load pending seek supersession', () => {
+  it('discards a seekTo queued during a load that is superseded by a newer load', async () => {
+    const player = new LoadTestPlayer()
+
+    player.load(track(1))
+    player.seekTo(30)
+    player.load(track(2))
+
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.currentTime).toBe(0)
+  })
+
+  it('discards a seekBy queued during a load that is superseded by a newer load', async () => {
+    const player = new LoadTestPlayer()
+
+    player.load(track(1))
+    player.seekBy(15)
+    player.load(track(2))
+
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.currentTime).toBe(0)
   })
 })

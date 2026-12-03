@@ -198,8 +198,9 @@ describe('RequestConfigBuilder — {id} in an artwork config', () => {
   })
 })
 
-describe('RequestConfigBuilder — data: URLs', () => {
+describe('RequestConfigBuilder — data: and blob: URLs', () => {
   const dataUrl = 'data:image/png;base64,iVBORw0KGgo='
+  const blobUrl = 'blob:https://app.example.com/0b1c2d3e'
 
   it('leaves the query of the request and artwork layers off data: artwork', async () => {
     const track = { title: 'T', artwork: dataUrl } as Track
@@ -210,6 +211,37 @@ describe('RequestConfigBuilder — data: URLs', () => {
     )
 
     expect(out?.uri).toBe(dataUrl)
+  })
+
+  it('leaves query parameters off blob: URLs in buildUrl, media, and artwork', async () => {
+    expect(
+      RequestConfigBuilder.buildUrl({
+        baseUrl: 'https://api.example.com',
+        path: blobUrl,
+        query: { token: 'abc' }
+      })
+    ).toBe(blobUrl)
+
+    expect(
+      RequestConfigBuilder.buildUrl({
+        path: 'BLOB:https://app.example.com/0b1c2d3e',
+        query: { token: 'abc' }
+      })
+    ).toBe('BLOB:https://app.example.com/0b1c2d3e')
+
+    const media = await RequestConfigBuilder.resolveMediaRequest(
+      blobUrl,
+      { baseUrl: 'https://api.example.com', query: { key: 'k' } },
+      { query: { token: 'abc' } }
+    )
+    expect(media.path).toBe(blobUrl)
+
+    const artwork = await RequestConfigBuilder.resolveArtworkSourceAsync(
+      { title: 'T', artwork: blobUrl } as Track,
+      { query: { key: 'k' } },
+      { query: { v: '2' } }
+    )
+    expect(artwork?.uri).toBe(blobUrl)
   })
 })
 
