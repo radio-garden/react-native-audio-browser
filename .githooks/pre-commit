@@ -67,7 +67,10 @@ else
 fi
 
 # --- Swift --------------------------------------------------------------------
-swift_files=$(matching 'ios/*.swift')
+swift_files=$(
+  matching 'ios/*.swift'
+  matching 'Package.swift'
+)
 if [ -n "$swift_files" ]; then
   # The wrapper enforces the version pinned in mise.toml and explains itself on
   # stderr when the local swiftformat is missing or a different build — running

@@ -29,6 +29,7 @@ import com.audiobrowser.browser.resolveArtworkUrl
 import com.audiobrowser.browser.resolveMediaUrl
 import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
+import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.identity
 import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.EngineOptionsStore
@@ -475,7 +476,12 @@ internal constructor(
   var volume: Float
     get() = sessionPlayer.volume
     set(value) {
-      sessionPlayer.volume = value
+      val clamped = clampedVolume(value.toDouble())
+      if (clamped == null) {
+        Timber.e("setVolume ignored a NaN level")
+        return
+      }
+      sessionPlayer.volume = clamped
     }
 
   var playbackSpeed: Float

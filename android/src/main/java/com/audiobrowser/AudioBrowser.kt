@@ -24,6 +24,7 @@ import com.audiobrowser.browser.RestoreExpansion
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.browser.handleTrackLoad
 import com.audiobrowser.browser.resolveMediaUrl
+import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.indexOfTappedTrack
 import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.extension.toQueueIndex
@@ -935,7 +936,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun seekToLiveEdge() = commandPlayer("seekToLiveEdge") { it.seekToLiveEdge() }
 
-  override fun setVolume(level: Double) = commandPlayer("setVolume") { it.volume = level.toFloat() }
+  override fun setVolume(level: Double) {
+    val volume = clampedVolume(level)
+    if (volume == null) {
+      Timber.e("setVolume ignored a NaN level")
+      return
+    }
+    commandPlayer("setVolume") { it.volume = volume }
+  }
 
   override fun getVolume(): Double = readPlayer(1.0) { it.volume.toDouble() }
 

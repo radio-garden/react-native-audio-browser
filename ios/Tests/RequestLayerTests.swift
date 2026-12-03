@@ -136,10 +136,21 @@ struct RequestLayerTests {
     #expect(RequestLayer.buildUrl(merged) == file)
   }
 
-  @Test func mergeDictsIsNilSafe() {
+  @Test func mergeReplacesHeadersCaseInsensitivelyWhileKeepingQueryCaseSensitive() {
+    let base = Config(headers: ["user-agent": "base", "Authorization": "old", "X-Keep": "1"], query: ["id": "1"])
+    let override = Config(headers: ["User-Agent": "override", "authorization": "new"], query: ["ID": "2"])
+    let merged = RequestLayer.merge(base, override)
+    #expect(merged.headers == ["User-Agent": "override", "authorization": "new", "X-Keep": "1"])
+    #expect(merged.query == ["id": "1", "ID": "2"])
+  }
+
+  @Test func mergeDictsAndHeadersAreNilSafe() {
     #expect(RequestLayer.mergeDicts(nil, nil) == nil)
     #expect(RequestLayer.mergeDicts(["a": "1"], nil) == ["a": "1"])
     #expect(RequestLayer.mergeDicts(nil, ["b": "2"]) == ["b": "2"])
+    #expect(RequestLayer.mergeHeaders(nil, nil) == nil)
+    #expect(RequestLayer.mergeHeaders(["a": "1"], nil) == ["a": "1"])
+    #expect(RequestLayer.mergeHeaders(nil, ["b": "2"]) == ["b": "2"])
   }
 
   @Test func baseSetsOnlyThePath() {

@@ -44,7 +44,9 @@ import Testing
 
 @Test(arguments: [
   "HTTPS://other.example.com/a.mp3",
+  "content://media/external/audio/media/42",
   "file:///var/mobile/Containers/Data/Application/x/Documents/a.mp3",
+  "android.resource://com.example.app/raw/chime",
   "data:image/png;base64,iVBORw0KGgo=",
   "blob:https://app.example.com/0b1c2d3e",
   "//cdn.example.com/a.mp3",

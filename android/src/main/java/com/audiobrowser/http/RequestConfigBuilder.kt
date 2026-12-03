@@ -236,7 +236,14 @@ object RequestConfigBuilder {
     return when {
       base == null -> override
       override == null -> base
-      else -> base + override
+      else -> {
+        val result = base.toMutableMap()
+        for ((key, value) in override) {
+          result.keys.removeAll { it.equals(key, ignoreCase = true) }
+          result[key] = value
+        }
+        result
+      }
     }
   }
 
