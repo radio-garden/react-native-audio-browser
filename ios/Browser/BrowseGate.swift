@@ -50,10 +50,11 @@ final class BrowseGate {
     case .off:
       return nil
     case let .on(defaultChrome, resolves):
-      guard resolves.contains(request.reason) else { return defaultChrome ?? Self.builtInChrome }
-      guard let decision = try? await resolve(request) else { return defaultChrome ?? Self.builtInChrome }
+      let fallback = defaultChrome ?? Self.builtInChrome
+      guard resolves.contains(request.reason) else { return fallback }
+      guard let decision = try? await resolve(request) else { return fallback }
       guard decision.gated else { return nil }
-      return decision.gate ?? defaultChrome ?? Self.builtInChrome
+      return decision.gate ?? fallback
     }
   }
 

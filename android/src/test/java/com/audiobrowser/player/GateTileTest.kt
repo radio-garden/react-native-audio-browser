@@ -7,10 +7,12 @@ import androidx.media3.session.SessionError
 import com.audiobrowser.AudioBrowser
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.buildService
 import com.audiobrowser.util.BrowserPathHelper
 import com.margelo.nitro.audiobrowser.Gate
 import java.util.concurrent.TimeUnit
+import kotlin.reflect.KProperty
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,8 +56,8 @@ class GateTileTest {
         AudioBrowser::class.java,
         Answer {
           when {
-            it.method.name == "gateTileChrome" -> chrome
-            it.method.name == "gateDecision" -> AudioBrowser.GateOutcome(false, null)
+            it.method.name == AudioBrowser::gateTileChrome.name -> chrome
+            it.method.name == AudioBrowser::gateDecision.name -> GateOutcome(false, null)
             it.method.name.startsWith("getBrowserManager") -> browserManager
             else -> RETURNS_DEFAULTS.answer(it)
           }
@@ -68,6 +70,10 @@ class GateTileTest {
 
   private fun asked(browser: AudioBrowser, method: String): Int =
     mockingDetails(browser).invocations.count { it.method.name == method }
+
+  // The JVM name of a Kotlin property's getter, so a rename breaks the build.
+  private fun getterOf(property: KProperty<*>) =
+    "get" + property.name.replaceFirstChar { it.uppercase() }
 
   @Test
   fun `with a gate up, the sentinel's item and children are the gate tile, without a decision`() {
@@ -84,8 +90,8 @@ class GateTileTest {
     assertEquals("Premium", item.value?.mediaMetadata?.title)
     assertEquals(listOf(BrowserPathHelper.GATE_PATH), children.value?.map { it.mediaId })
     assertEquals("Subscribe", children.value?.single()?.mediaMetadata?.subtitle)
-    assertEquals(0, asked(browser, "gateDecision"))
-    assertEquals(0, asked(browser, "getOnGate"))
+    assertEquals(0, asked(browser, AudioBrowser::gateDecision.name))
+    assertEquals(0, asked(browser, getterOf(AudioBrowser::onGate)))
   }
 
   @Test
@@ -101,6 +107,6 @@ class GateTileTest {
 
     assertEquals(SessionError.ERROR_BAD_VALUE, item.resultCode)
     assertTrue(children.value!!.isEmpty())
-    assertEquals(0, asked(browser, "gateDecision"))
+    assertEquals(0, asked(browser, AudioBrowser::gateDecision.name))
   }
 }

@@ -19,6 +19,7 @@ import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.browser.CallbackException
 import com.audiobrowser.browser.ContentNotFoundException
 import com.audiobrowser.browser.DisabledOnLinkedPageException
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.browser.HttpStatusException
 import com.audiobrowser.browser.NetworkException
 import com.audiobrowser.browser.RestoreExpansion
@@ -785,9 +786,6 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   // MARK: Gate
-
-  /** [chrome] is non-null whenever [gated] is true: the serve sites force-unwrap it. */
-  data class GateOutcome(val gated: Boolean, val chrome: Gate?)
 
   private val gate = BrowseGate()
 

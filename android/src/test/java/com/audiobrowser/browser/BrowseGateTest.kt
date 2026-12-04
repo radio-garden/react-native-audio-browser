@@ -1,6 +1,5 @@
 package com.audiobrowser.browser
 
-import com.audiobrowser.AudioBrowser.GateOutcome
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.Gate
@@ -138,7 +137,7 @@ class BrowseGateTest {
     }
 
   @Test
-  fun `a gated decision leaves the gate tile on the default chrome`() = runTest {
+  fun `the tile ignores a resolver's chrome`() = runTest {
     val gate = raised()
 
     val outcome = gate.decide(request) { answering(GateDecision(true, Gate("Resolved", null))) }
@@ -156,5 +155,15 @@ class BrowseGateTest {
     assertFalse(gate.decide(request) { error("asked") }.gated)
     assertNull(gate.tileChrome())
     assertFalse(gate.clear())
+  }
+
+  @Test
+  fun `a play of a kind the resolver does not resolve is allowed without asking`() = runTest {
+    val gate = raised(resolves = setOf(NativeGateReason.SEARCH))
+
+    val play =
+      gate.decide(NativeGateRequest(NativeGateReason.PLAY, null, null, null)) { error("asked") }
+
+    assertFalse(play.gated)
   }
 }

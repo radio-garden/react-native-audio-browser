@@ -120,6 +120,8 @@ setGate({ title: 'Premium', message: 'Subscribe to unlock.' }, (request) => {
 })
 ```
 
+A message per request shows on the gate tile of the level it gated. On Android Auto, opening that tile shows the default message: the tile does not carry its level, so the drill-in cannot ask the resolver again.
+
 You can also pass **only** a resolver, with no default message. Return a gate object for full control, or `true` to fall back to the generic built-in chrome.
 
 That fallback is a generic built-in title with no body, so on CarPlay its message area is blank. Pass a default gate or return a gate object if you want body copy.

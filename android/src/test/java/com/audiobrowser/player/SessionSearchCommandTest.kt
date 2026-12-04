@@ -12,6 +12,7 @@ import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.buildService
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -136,7 +137,7 @@ class SessionSearchCommandTest {
           when {
             it.method.name == "gateDecision" -> {
               gateDecisions++
-              AudioBrowser.GateOutcome(false, null)
+              GateOutcome(false, null)
             }
             it.method.name.startsWith("getBrowserManager") -> browserManager
             it.method.name.startsWith("resolveFormattedError") -> {

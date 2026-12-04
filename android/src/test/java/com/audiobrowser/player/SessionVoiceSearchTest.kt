@@ -13,6 +13,7 @@ import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.buildService
 import com.audiobrowser.goOnline
 import com.audiobrowser.model.PlayerSetupOptions
@@ -129,7 +130,7 @@ class SessionVoiceSearchTest {
         Answer {
           when {
             it.method.name == "gateDecision" ->
-              AudioBrowser.GateOutcome(gated, Gate("Gated", null).takeIf { gated })
+              GateOutcome(gated, Gate("Gated", null).takeIf { gated })
             it.method.name == "getOnGate" -> onGate
             it.method.name == "getConfiguration" -> configuration
             it.method.name.startsWith("getBrowserManager") -> browserManager

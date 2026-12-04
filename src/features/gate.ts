@@ -118,61 +118,60 @@ export type GateResolvers = {
 
 // MARK: - Internal state
 
-let resolver: GateResolver | undefined
+/**
+ * What native answers a kind it does not ask JS about, and what JS answers a
+ * request of a kind with no resolver: one in flight across a later setGate or
+ * clearGate. A gate blocks finding, never hearing, so only play is allowed.
+ */
+const UNASKED: Record<NativeGateReason, boolean> = {
+  browse: true,
+  search: true,
+  play: false
+}
 
-function toPublicRequest(req: NativeGateRequest): GateRequest {
+const ALL_KINDS = Object.keys(UNASKED) as NativeGateReason[]
+
+let resolvers: GateResolvers = {}
+
+function decide(req: NativeGateRequest): Gate | boolean | undefined {
   switch (req.reason) {
     case 'browse':
-      return { kind: 'browse', path: req.path ?? '' }
+      return resolvers.browse
+        ? resolvers.browse({ kind: 'browse', path: req.path ?? '' })
+        : UNASKED.browse
     case 'search':
       // req.search is always present on a well-formed search request — the
       // native wire contract guarantees it for reason:'search'. Assert the
       // native contract with `!` so we never hand consumer code a SearchParams
       // with its required `query` field missing.
-      return { kind: 'search', params: req.search! }
+      return resolvers.search
+        ? resolvers.search({ kind: 'search', params: req.search! })
+        : UNASKED.search
     case 'play':
-      return { kind: 'play', tracks: req.tracks ?? [] }
-    default: {
-      const _exhaustive: never = req.reason
-      throw new Error(`Unhandled GateReason: ${String(_exhaustive)}`)
-    }
+      return resolvers.play
+        ? resolvers.play({ kind: 'play', tracks: req.tracks ?? [] })
+        : UNASKED.play
   }
 }
 
-// Native awaits this per request at a serve site.
-// No resolver → static gate → every request is gated (native applies stored default / built-in).
+// Native awaits this per request at a serve site. Only `false` allows: a
+// resolver's `undefined` (plain JS, a forgotten else) gates.
 nativeBrowser.resolveGate = async (
   req: NativeGateRequest
 ): Promise<GateDecision> => {
-  const result = resolver ? resolver(toPublicRequest(req)) : true
+  const result = decide(req)
   if (result === false) return { gated: false }
-  if (result === true) return { gated: true }
+  if (result === true || result == null) return { gated: true }
   return { gated: true, gate: result }
 }
 
 // MARK: - Public API
 
-const ALL_KINDS: NativeGateReason[] = ['browse', 'search', 'play']
-
-// A kind without a handler answers as native does for a kind it is not told
-// of: in flight across a later setGate, a request can still reach it.
-function dispatch(resolvers: GateResolvers): GateResolver {
-  return (request) => {
-    switch (request.kind) {
-      case 'browse':
-        return resolvers.browse?.(request) ?? true
-      case 'search':
-        return resolvers.search?.(request) ?? true
-      case 'play':
-        return resolvers.play?.(request) ?? false
-    }
-  }
-}
-
 /**
  * Raises the gate with default chrome, optionally with a per-request resolver:
  * a {@link GateResolver} for every request kind, or {@link GateResolvers} for
- * only the kinds it names, so the others never cross to JS.
+ * only the kinds it names, so the others never cross to JS: a browse or search
+ * of another kind is gated with this chrome, and a play is allowed.
  * Calling it again while a gate is already up updates the chrome in place,
  * keeping the current tab. Note this is **not** fully navigation-preserving: on
  * some surfaces (CarPlay) any gate change pops pushed navigation back to root,
@@ -189,33 +188,28 @@ export function setGate(
   resolve?: GateResolver | GateResolvers
 ): void
 /**
- * Raises the gate with a resolver only (no default chrome): a
- * {@link GateResolver} for every request kind, or {@link GateResolvers} for
- * only the kinds it names.
- * The resolver must return a {@link Gate} or `true` for gated requests;
+ * Raises the gate with a resolver only (no default chrome), asked about every
+ * request kind. It must return a {@link Gate} or `true` for gated requests;
  * native uses the built-in fallback chrome when `true` and no default is set.
+ * A {@link GateResolvers} map needs the default chrome, so it takes the first
+ * form.
  *
  * @platform ios android
  * A no-op on web — the resolver is never consulted there.
  */
-export function setGate(resolve: GateResolver | GateResolvers): void
+export function setGate(resolve: GateResolver): void
 export function setGate(
-  a: Gate | GateResolver | GateResolvers,
+  a: Gate | GateResolver,
   b?: GateResolver | GateResolvers
 ): void {
-  const [gate, resolve] =
-    b !== undefined || (typeof a !== 'function' && 'title' in a)
-      ? [a as Gate, b]
-      : [undefined, a as GateResolver | GateResolvers]
-  if (typeof resolve === 'function') {
-    resolver = resolve
-    nativeBrowser.setGate(gate, ALL_KINDS)
-    return
-  }
-  resolver = resolve && dispatch(resolve)
+  const [gate, resolve] = typeof a === 'function' ? [undefined, a] : [a, b]
+  resolvers =
+    typeof resolve === 'function'
+      ? { browse: resolve, search: resolve, play: resolve }
+      : { ...resolve }
   nativeBrowser.setGate(
     gate,
-    ALL_KINDS.filter((kind) => resolve?.[kind])
+    ALL_KINDS.filter((kind) => resolvers[kind])
   )
 }
 
@@ -227,7 +221,7 @@ export function setGate(
  * A no-op on web, where no gate was ever raised.
  */
 export function clearGate(): void {
-  resolver = undefined
+  resolvers = {}
   nativeBrowser.clearGate()
 }
 

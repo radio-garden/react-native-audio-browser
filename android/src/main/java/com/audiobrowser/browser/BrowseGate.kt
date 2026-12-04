@@ -1,6 +1,5 @@
 package com.audiobrowser.browser
 
-import com.audiobrowser.AudioBrowser.GateOutcome
 import com.audiobrowser.util.awaitNestedOrTimeout
 import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateDecision
@@ -9,6 +8,9 @@ import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.core.Promise
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+/** [chrome] is non-null whenever [gated] is true: the serve sites force-unwrap it. */
+data class GateOutcome(val gated: Boolean, val chrome: Gate?)
 
 /** The browse gate: whether one is up, its default chrome, and the request kinds JS decides. */
 class BrowseGate {
@@ -32,11 +34,12 @@ class BrowseGate {
   }
 
   /**
-   * Whether [request] is gated, and with which chrome. No gate allows; a request of a kind the gate
-   * does not resolve gates with the default chrome and never calls [resolve]. A resolver that
-   * throws, rejects or times out fails closed, gating rather than serving content; only a
-   * successful `gated: false` allows. Chrome falls back from the resolver's to the default to
-   * [BUILT_IN]. A caller cancelled while it waits gets the cancellation.
+   * Whether [request] is gated, and with which chrome. No gate allows; a browse or search of a kind
+   * the gate does not resolve gates with the default chrome, and such a play is allowed, neither
+   * calling [resolve]. A resolver that throws, rejects or times out fails closed, gating rather
+   * than serving content; only a successful `gated: false` allows. Chrome falls back from the
+   * resolver's to the default to [BUILT_IN]. A caller cancelled while it waits gets the
+   * cancellation.
    */
   suspend fun decide(
     request: NativeGateRequest,
@@ -44,7 +47,11 @@ class BrowseGate {
   ): GateOutcome {
     val s = state ?: return GateOutcome(false, null)
     val default = s.chrome ?: BUILT_IN
-    if (request.reason !in s.resolves) return GateOutcome(true, default)
+    if (request.reason !in s.resolves) {
+      // A gate blocks finding, never hearing: only a resolver refuses a play.
+      return if (request.reason == NativeGateReason.PLAY) GateOutcome(false, null)
+      else GateOutcome(true, default)
+    }
     val result = runCatching { resolve(request).awaitNestedOrTimeout() }
     currentCoroutineContext().ensureActive()
     val decision = result.getOrNull() ?: return GateOutcome(true, default)
