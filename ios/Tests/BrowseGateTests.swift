@@ -48,7 +48,8 @@ struct BrowseGateTests {
     #expect(reports == 0)
   }
 
-  @Test func aReasonTheResolverDoesNotListIsGatedWithTheDefaultWithoutAsking() async {
+  /// @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it
+  @Test func aKindTheResolverDoesNotListIsGatedWithTheDefaultWithoutAsking() async {
     let gate = BrowseGate()
     gate.set(chrome: Gate(title: "Premium", message: nil), resolves: [.search])
     var asked = 0
@@ -73,7 +74,7 @@ struct BrowseGateTests {
   }
 
   /// @canon spec-only-a-resolver-refuses-a-play-request
-  @Test func aFixedGateAllowsPlay() async {
+  @Test func aGateWithoutAResolverAllowsPlay() async {
     let gate = BrowseGate()
     gate.set(chrome: Gate(title: "Premium", message: nil), resolves: [])
     #expect(await gate.allowsPlay([track]))

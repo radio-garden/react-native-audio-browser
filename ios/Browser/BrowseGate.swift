@@ -9,11 +9,10 @@
 final class BrowseGate {
   enum Mode {
     case off
-    /// Every request is gated, with this chrome or the built-in one.
-    case fixed(Gate?)
-    /// JS decides each request whose reason is in `reasons`, and `default` is the chrome when
-    /// its decision names none. A request of another reason is decided as by `fixed(default)`.
-    case resolved(default: Gate?, reasons: Set<NativeGateReason>)
+    /// JS decides each request of a kind in `resolves`, and `default` is the chrome when its
+    /// decision names none. A browse or search of another kind is gated with `default` or the
+    /// built-in chrome, and a play of another kind is allowed.
+    case on(default: Gate?, resolves: Set<NativeGateReason>)
   }
 
   static let builtInChrome = Gate(title: "Unavailable", message: nil)
@@ -34,7 +33,7 @@ final class BrowseGate {
   }
 
   func set(chrome: Gate?, resolves: [NativeGateReason]) {
-    mode = resolves.isEmpty ? .fixed(chrome) : .resolved(default: chrome, reasons: Set(resolves))
+    mode = .on(default: chrome, resolves: Set(resolves))
     changed.emit(true)
   }
 
@@ -50,10 +49,8 @@ final class BrowseGate {
     switch mode {
     case .off:
       return nil
-    case let .fixed(chrome):
-      return chrome ?? Self.builtInChrome
-    case let .resolved(defaultChrome, reasons):
-      guard reasons.contains(request.reason) else { return defaultChrome ?? Self.builtInChrome }
+    case let .on(defaultChrome, resolves):
+      guard resolves.contains(request.reason) else { return defaultChrome ?? Self.builtInChrome }
       guard let decision = try? await resolve(request) else { return defaultChrome ?? Self.builtInChrome }
       guard decision.gated else { return nil }
       return decision.gate ?? defaultChrome ?? Self.builtInChrome
@@ -61,11 +58,11 @@ final class BrowseGate {
   }
 
   /// Whether a voice request may play `tracks`: asked of a resolver that resolves `.play` only,
-  /// so no gate, a fixed gate and a resolver of other reasons all allow it. A resolver that throws refuses: playing on an error would bypass
-  /// what the resolver withholds. Never served as chrome and never reported, so a refusal opens
-  /// no gate page.
+  /// so no gate and a gate that does not resolve `.play` allow it. A resolver that throws
+  /// refuses: playing on an error would bypass what the resolver withholds. Never served as
+  /// chrome and never reported, so a refusal opens no gate page.
   func allowsPlay(_ tracks: [Track]) async -> Bool {
-    guard case let .resolved(_, reasons) = mode, reasons.contains(.play) else { return true }
+    guard case let .on(_, resolves) = mode, resolves.contains(.play) else { return true }
     let request = NativeGateRequest(reason: .play, path: nil, search: nil, tracks: tracks)
     guard let decision = try? await resolve(request) else { return false }
     return !decision.gated

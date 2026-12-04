@@ -142,8 +142,8 @@ export interface AudioBrowser extends HybridObject<{
   // MARK: gate
   /**
    * Records the gate's default chrome (undefined for resolver-only) and the
-   * request reasons `resolveGate` is asked about (empty for no resolver).
-   * While a gate is set, a browse or search whose reason is listed asks
+   * request kinds `resolveGate` is asked about (empty for no resolver).
+   * While a gate is set, a browse or search of a listed kind asks
    * `resolveGate`; one that is not is gated with the default. A Siri play
    * request on iOS asks `resolveGate` only when `play` is listed, and is
    * allowed otherwise.
