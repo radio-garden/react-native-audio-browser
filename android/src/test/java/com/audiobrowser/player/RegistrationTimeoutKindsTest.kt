@@ -8,6 +8,7 @@ import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.goOnline
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
@@ -142,7 +143,7 @@ class RegistrationTimeoutKindsTest {
         AudioBrowser::class.java,
         Answer {
           when {
-            it.method.name == "gateDecision" -> AudioBrowser.GateOutcome(false, null)
+            it.method.name == "gateDecision" -> GateOutcome(false, null)
             it.method.name.startsWith("getBrowserManager") -> browserManager
             it.method.name.startsWith("resolveFormattedError") -> FormattedNavigationError("", null)
             else -> RETURNS_DEFAULTS.answer(it)

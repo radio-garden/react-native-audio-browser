@@ -99,8 +99,8 @@ public extension HybridAudioBrowser {
 
   // MARK: - Gate
 
-  func setGate(gate: Gate?, hasResolver: Bool) throws {
-    onMainActor { browseGate.set(chrome: gate, hasResolver: hasResolver) }
+  func setGate(gate: Gate?, resolves: [NativeGateReason]) throws {
+    onMainActor { browseGate.set(chrome: gate, resolves: resolves) }
   }
 
   func clearGate() throws {

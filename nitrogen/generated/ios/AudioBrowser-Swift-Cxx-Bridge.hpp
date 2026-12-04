@@ -2093,6 +2093,17 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::vector<NativeGateReason>
+  /**
+   * Specialized version of `std::vector<NativeGateReason>`.
+   */
+  using std__vector_NativeGateReason_ = std::vector<NativeGateReason>;
+  inline std::vector<NativeGateReason> create_std__vector_NativeGateReason_(size_t size) noexcept {
+    std::vector<NativeGateReason> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
   // pragma MARK: std::shared_ptr<Promise<GateDecision>>
   /**
    * Specialized version of `std::shared_ptr<Promise<GateDecision>>`.

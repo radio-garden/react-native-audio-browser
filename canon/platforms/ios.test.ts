@@ -74,6 +74,13 @@ ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingW
 /**
  * ios/Tests/BrowseGateTests.swift
  *
+ * @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it
+ */
+ios('BrowseGateTests › aKindTheResolverDoesNotListIsGatedWithTheDefaultWithoutAsking', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
  * @canon spec-only-a-resolver-refuses-a-play-request
  */
 ios('BrowseGateTests › playIsAllowedWithoutAGate', () => {})
@@ -83,7 +90,14 @@ ios('BrowseGateTests › playIsAllowedWithoutAGate', () => {})
  *
  * @canon spec-only-a-resolver-refuses-a-play-request
  */
-ios('BrowseGateTests › aFixedGateAllowsPlay', () => {})
+ios('BrowseGateTests › aGateWithoutAResolverAllowsPlay', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
+ * @canon spec-only-a-resolver-refuses-a-play-request
+ */
+ios('BrowseGateTests › aResolverThatDoesNotListPlayAllowsItWithoutAsking', () => {})
 
 /**
  * ios/Tests/BrowseGateTests.swift

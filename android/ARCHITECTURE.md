@@ -16,7 +16,7 @@ graph TD
     end
 
     subgraph "Nitro Bridge"
-        AB[AudioBrowser.kt<br/>- HybridAudioBrowserSpec<br/>- Owns BrowserManager<br/>- Proxies player calls<br/>- Gate state machine<br/>- Car connection]
+        AB[AudioBrowser.kt<br/>- HybridAudioBrowserSpec<br/>- Owns BrowserManager<br/>- Proxies player calls<br/>- Owns BrowseGate<br/>- Car connection]
         ABP[AudioBrowserPackage.kt]
         CB[Callbacks.kt<br/>- Event interface to JS]
     end
@@ -283,7 +283,7 @@ graph TD
   and player APIs to JS. Owns the `BrowserManager`, binds to the `Service` (it _is_ the
   `ServiceConnection`), and proxies every player control to `service.player`. Also owns:
   - Navigation orchestration and `NavigationError` formatting (with optional JS formatter callback)
-  - The **gate** state machine (`GateState`/`gateDecision`) — a fail-closed access control choke point
+  - The **gate** (`BrowseGate`, through `gateDecision`) — a fail-closed access control choke point
     consulted by the media-session browse/search enforcement sites and `Player.playFromSearch`
   - Battery-optimization status tracking via `ProcessLifecycleOwner`
   - Car-connection observation via `androidx.car.app` `CarConnection` (process-wide, single observer)
@@ -294,6 +294,8 @@ graph TD
 
 ### Browser System
 
+- **BrowseGate.kt**: The gate's state (default chrome, the kinds JS resolves) and its fail-closed
+  decision. Owned by `AudioBrowser`.
 - **BrowserManager.kt**: Core navigation engine. Route resolution, HTTP API execution, response
   transformation, layer (request/browse) config resolution, search, queue expansion, and JS callback
   invocation. Maintains an LRU `trackCache` (~3000) and content cache (~20), hydrates favorite state,
@@ -532,9 +534,13 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 
 ### Gate (access control) Flow
 
-- **AudioBrowser** holds an atomic `GateState`. `setGate`/`clearGate` re-query subscribed controllers.
-- `gateDecision(request)` is the single choke point: no gate → allow; active gate without resolver →
-  static chrome; active gate with resolver → ask JS, **failing closed** on error/timeout.
+- **BrowseGate** (`browser/BrowseGate.kt`) holds the gate's state; **AudioBrowser** owns one, and its
+  `setGate`/`clearGate` re-query subscribed controllers.
+- `gateDecision(request)` is the single choke point: no gate → allow; a request of a kind the
+  resolver does not resolve (every kind, without a resolver) → default chrome; otherwise → ask JS,
+  **failing closed** on error/timeout.
+- The gate tile's sentinel `/__gate` never asks JS: `gateTileChrome()` answers it with the default
+  chrome.
 - Enforcement sites: **MediaSessionCallback** browse/search and **Player.playFromSearch**.
 
 ### Buffer Management Flow

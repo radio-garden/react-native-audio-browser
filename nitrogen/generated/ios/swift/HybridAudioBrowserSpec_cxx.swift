@@ -1575,9 +1575,9 @@ open class HybridAudioBrowserSpec_cxx {
   }
   
   @inline(__always)
-  public final func setGate(gate: bridge.std__optional_Gate_, hasResolver: Bool) -> bridge.Result_void_ {
+  public final func setGate(gate: bridge.std__optional_Gate_, resolves: bridge.std__vector_NativeGateReason_) -> bridge.Result_void_ {
     do {
-      try self.__implementation.setGate(gate: gate.value, hasResolver: hasResolver)
+      try self.__implementation.setGate(gate: gate.value, resolves: resolves.map({ __item in __item }))
       return bridge.create_Result_void_()
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()

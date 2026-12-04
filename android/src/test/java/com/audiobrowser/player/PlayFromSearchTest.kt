@@ -4,6 +4,7 @@ import com.audiobrowser.AudioBrowser
 import com.audiobrowser.TestFixtures
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__vector_Track______SearchParams
@@ -74,7 +75,7 @@ class PlayFromSearchTest {
         AudioBrowser::class.java,
         Answer {
           when {
-            it.method.name == "gateDecision" -> AudioBrowser.GateOutcome(false, null)
+            it.method.name == "gateDecision" -> GateOutcome(false, null)
             it.method.name.startsWith("getBrowserManager") -> browserManager
             else -> RETURNS_DEFAULTS.answer(it)
           }

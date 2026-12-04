@@ -854,8 +854,8 @@ namespace margelo::nitro::audiobrowser {
       auto __value = std::move(__result.value());
       return __value;
     }
-    inline void setGate(const std::optional<Gate>& gate, bool hasResolver) override {
-      auto __result = _swiftPart.setGate(gate, std::forward<decltype(hasResolver)>(hasResolver));
+    inline void setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) override {
+      auto __result = _swiftPart.setGate(gate, resolves);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }
