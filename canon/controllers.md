@@ -30,7 +30,7 @@ What a tap in a list, a controller's pick in the queue, next and previous, and a
   - [`@spec an-apps-handler-replaces-the-default-action`](#spec-an-apps-handler-replaces-the-default-action) — When the app has a handler for a command, the handler runs and the default action does not.
   - [`@spec without-a-handler-the-default-action-runs`](#spec-without-a-handler-the-default-action-runs) — When the app has no handler for a command, the command runs its default transport action.
   - [`@spec the-commands-event-reaches-the-app-either-way`](#spec-the-commands-event-reaches-the-app-either-way) — The command's event reaches the app whether or not a handler ran.
-  - [`@spec an-options-update-keeps-the-handler-of-each-command-it-keeps`](#spec-an-options-update-keeps-the-handler-of-each-command-it-keeps) — Updating the options leaves in place the handler of each remote command that stays enabled. Only a command the update disables loses its handler.
+- [`@spec a-remote-command-on-its-way-reaches-the-app-through-an-options-update`](#spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the app updates its options still reaches the app, for every [capability](../GLOSSARY.md#capability) the update leaves on.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -208,10 +208,12 @@ This follows because the app may track every command, even those it leaves to th
 
 Untested on: android, ios
 
-### @spec an-options-update-keeps-the-handler-of-each-command-it-keeps
+## @spec a-remote-command-on-its-way-reaches-the-app-through-an-options-update
 
-> Updating the options leaves in place the handler of each remote command that stays enabled. Only a command the update disables loses its handler.
+> A [remote command](../GLOSSARY.md#remote-command) already on its way when the app updates its options still reaches the app, for every [capability](../GLOSSARY.md#capability) the update leaves on.
 
-This follows because a controller's command can arrive while the options change, and the system may already be delivering it to that handler.
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+This follows because a listener's press can land at any moment, and an options update the app makes for its own reasons must not swallow it or crash the app.
 
 Untested on: android, web

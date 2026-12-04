@@ -375,9 +375,9 @@ ios('PreviousTests › atBeginning_repeatQueue_wrapsToLast', () => {})
 /**
  * ios/Tests/RemoteCommandControllerTests.swift
  *
- * @canon spec-an-options-update-keeps-the-handler-of-each-command-it-keeps
+ * @canon spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update
  */
-ios('RemoteCommandControllerTests › reEnablingKeepsEachTarget', () => {})
+ios('RemoteCommandControllerTests › eachCommandKeepsItsOneTarget', () => {})
 
 /**
  * ios/Tests/RemoteCommandControllerTests.swift

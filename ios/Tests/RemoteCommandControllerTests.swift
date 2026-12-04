@@ -5,7 +5,8 @@ import Testing
 @testable import AudioBrowserTestable
 
 /// Runs against the real `MPRemoteCommandCenter`: its `init()` is unavailable, so the process-wide
-/// `shared()` singleton is the only center, hence `.serialized`.
+/// `shared()` singleton is the only center, hence `.serialized`. The app never gives the controller
+/// that center; these tests do because they can build no other.
 @Suite("RemoteCommandController", .serialized)
 @MainActor
 struct RemoteCommandControllerTests {
@@ -25,21 +26,21 @@ struct RemoteCommandControllerTests {
     func remoteChangePlaybackRate(rate: Float) { events.append("rate:\(rate)") }
   }
 
-  /// Clears whatever an earlier test, of any suite, left on the shared center.
+  /// Resets the shared center directly: a controller never removes a target, so an earlier
+  /// test's targets stay until removed here.
   private func makeController() -> (RemoteCommandController, SpyCallbacks) {
     let center = MPRemoteCommandCenter.shared()
-    let commands: [MPRemoteCommand] = [
-      center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.stopCommand,
-      center.nextTrackCommand, center.previousTrackCommand, center.changePlaybackPositionCommand,
-      center.skipForwardCommand, center.skipBackwardCommand, center.changeRepeatModeCommand,
-      center.changeShuffleModeCommand, center.changePlaybackRateCommand,
-    ]
-    for command in commands {
+    for command in RemoteCommand.allCases.map({ $0.mpCommand(in: center) }) {
       command.isEnabled = false
       command.removeTarget(nil)
     }
     let spy = SpyCallbacks()
     return (RemoteCommandController(remoteCommandCenter: center, callbacks: spy), spy)
+  }
+
+  /// MediaPlayer's own list of `command`'s targets, the `handlers=[…]` its description prints.
+  private func handlers(of command: MPRemoteCommand) -> Substring? {
+    command.description.firstRange(of: /handlers=\[[^\]]*\]/).map { command.description[$0] }
   }
 
   @Test func togglePlayPauseMapsToItsCommand() {
@@ -80,30 +81,33 @@ struct RemoteCommandControllerTests {
     #expect(center.changePlaybackRateCommand.supportedPlaybackRates == [1.0, 1.5, 2.0])
   }
 
-  /// MediaPlayer's own list of `command`'s targets, the `handlers=[…]` its description prints.
-  private func handlers(of command: MPRemoteCommand) -> Substring? {
-    command.description.firstRange(of: /handlers=\[[^\]]*\]/).map { command.description[$0] }
-  }
-
-  /// @canon spec-an-options-update-keeps-the-handler-of-each-command-it-keeps
-  @Test func reEnablingKeepsEachTarget() throws {
+  /// @canon spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update
+  @Test func eachCommandKeepsItsOneTarget() throws {
     let (controller, _) = makeController()
-    let center = MPRemoteCommandCenter.shared()
-    let commands: [MPRemoteCommand] = [center.pauseCommand, center.skipForwardCommand, center.changePlaybackRateCommand]
+    let enabled: [RemoteCommand] = [.pause, .next, .skipForward, .changePlaybackRate]
+    let commands = enabled.map { $0.mpCommand(in: MPRemoteCommandCenter.shared()) }
 
-    controller.enable(commands: [.pause, .skipForward, .changePlaybackRate], playbackRates: [1.0])
+    controller.enable(commands: Set(enabled), playbackRates: [1.0])
     let before = try commands.map { try #require(handlers(of: $0)) }
-    #expect(before.allSatisfy { !$0.contains(",") && $0 != "handlers=[]" })
+    #expect(before.allSatisfy { $0 != "handlers=[]" && !$0.contains(",") })
 
-    controller.enable(
-      commands: [.play, .pause, .skipForward, .changePlaybackRate], forwardJumpInterval: 30, playbackRates: [1.0, 2.0],
-    )
+    controller.enable(commands: [.play, .pause], forwardJumpInterval: 30, playbackRates: [1.0, 2.0])
+    controller.disableAll()
+    controller.enable(commands: Set(enabled))
 
     #expect(commands.map(handlers) == before)
-    #expect(center.skipForwardCommand.preferredIntervals == [30])
   }
 
-  @Test func removedCommandIsDisabledAndUntargeted() {
+  @Test func aNeverEnabledCommandHasNoTarget() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.enable(commands: [.play])
+
+    #expect(handlers(of: center.skipForwardCommand) == "handlers=[]")
+  }
+
+  @Test func removedCommandIsDisabled() {
     let (controller, _) = makeController()
     let center = MPRemoteCommandCenter.shared()
 
@@ -113,7 +117,6 @@ struct RemoteCommandControllerTests {
     controller.enable(commands: [.play, .pause])
 
     #expect(!center.nextTrackCommand.isEnabled)
-    #expect(handlers(of: center.nextTrackCommand) == "handlers=[]")
     #expect(center.playCommand.isEnabled)
   }
 
@@ -152,7 +155,7 @@ struct RemoteCommandControllerTests {
     #expect(!center.changePlaybackRateCommand.isEnabled)
   }
 
-  @Test func disableAllClearsEveryTarget() {
+  @Test func disableAllDisablesEveryCommand() {
     let (controller, _) = makeController()
     let center = MPRemoteCommandCenter.shared()
 
