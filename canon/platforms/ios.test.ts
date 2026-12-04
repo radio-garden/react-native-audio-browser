@@ -375,6 +375,13 @@ ios('PreviousTests › atBeginning_repeatQueue_wrapsToLast', () => {})
 /**
  * ios/Tests/RemoteCommandControllerTests.swift
  *
+ * @canon spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update
+ */
+ios('RemoteCommandControllerTests › eachCommandKeepsItsOneTarget', () => {})
+
+/**
+ * ios/Tests/RemoteCommandControllerTests.swift
+ *
  * @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
  */
 ios('RemoteCommandControllerTests › updateShuffleAndRepeatModesPushToCommandCenter', () => {})
