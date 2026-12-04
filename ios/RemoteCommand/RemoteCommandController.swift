@@ -37,6 +37,9 @@ final class RemoteCommandController {
   weak var callbacks: RemoteCommandCallbacks?
 
   private var enabledCommands: Set<RemoteCommand> = []
+  /// This controller's target token on each command of `center`. A target stays while its
+  /// command is enabled: MediaPlayer may be dispatching an event to it.
+  private var targets: [RemoteCommand: AnyObject] = [:]
   private var forwardJumpInterval: Double = 15
   private var backwardJumpInterval: Double = 15
   private var playbackRates: [Double] = []
@@ -58,11 +61,14 @@ final class RemoteCommandController {
   }
 
   /// Moves the enabled commands and shuffle/repeat state to `newCenter`. A linked
-  /// `MPNowPlayingSession` has its own command center, which replaces the shared one.
+  /// `MPNowPlayingSession` has its own command center, which replaces the shared one. The old
+  /// center's commands are disabled and their targets left in place.
   func switchCommandCenter(_ newCenter: MPRemoteCommandCenter) {
     guard newCenter !== center else { return }
     let commands = enabledCommands
-    commands.forEach(disable)
+    commands.forEach(disableKeepingTarget)
+    // Each linked session brings a new center, so the old one's tokens are never needed again.
+    targets = [:]
     center = newCenter
     commands.forEach(enable)
     center.changeShuffleModeCommand.currentShuffleType = shuffleEnabled.mpShuffleType
@@ -144,10 +150,10 @@ final class RemoteCommandController {
     default: break
     }
     let mpCommand = mpCommand(for: command)
-    // `nil` removes every target, so re-enabling an enabled command does not stack handlers.
-    mpCommand.removeTarget(nil)
-    mpCommand.addTarget { [weak self] event in
-      self?.handle(event, for: command) ?? .commandFailed
+    if targets[command] == nil {
+      targets[command] = mpCommand.addTarget { [weak self] event in
+        self?.handle(event, for: command) ?? .commandFailed
+      } as AnyObject
     }
     let mpEnabled = switch command {
     case .next: skipAvailability().canNext
@@ -160,9 +166,14 @@ final class RemoteCommandController {
   }
 
   private func disable(_ command: RemoteCommand) {
-    let mpCommand = mpCommand(for: command)
-    mpCommand.isEnabled = false
-    mpCommand.removeTarget(nil)
+    disableKeepingTarget(command)
+    if let target = targets.removeValue(forKey: command) {
+      mpCommand(for: command).removeTarget(target)
+    }
+  }
+
+  private func disableKeepingTarget(_ command: RemoteCommand) {
+    mpCommand(for: command).isEnabled = false
   }
 
   private func handle(_ event: MPRemoteCommandEvent, for command: RemoteCommand) -> MPRemoteCommandHandlerStatus {

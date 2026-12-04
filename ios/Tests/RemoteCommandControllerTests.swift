@@ -25,13 +25,19 @@ struct RemoteCommandControllerTests {
     func remoteChangePlaybackRate(rate: Float) { events.append("rate:\(rate)") }
   }
 
+  /// Clears whatever an earlier test, of any suite, left on the shared center.
   private func makeController() -> (RemoteCommandController, SpyCallbacks) {
-    // Clears whatever an earlier test left enabled on the shared center.
     let center = MPRemoteCommandCenter.shared()
-    let reset = RemoteCommandController(remoteCommandCenter: center)
-    reset.enable(commands: Set(RemoteCommand.allCases))
-    reset.disableAll()
-
+    let commands: [MPRemoteCommand] = [
+      center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.stopCommand,
+      center.nextTrackCommand, center.previousTrackCommand, center.changePlaybackPositionCommand,
+      center.skipForwardCommand, center.skipBackwardCommand, center.changeRepeatModeCommand,
+      center.changeShuffleModeCommand, center.changePlaybackRateCommand,
+    ]
+    for command in commands {
+      command.isEnabled = false
+      command.removeTarget(nil)
+    }
     let spy = SpyCallbacks()
     return (RemoteCommandController(remoteCommandCenter: center, callbacks: spy), spy)
   }
@@ -74,6 +80,29 @@ struct RemoteCommandControllerTests {
     #expect(center.changePlaybackRateCommand.supportedPlaybackRates == [1.0, 1.5, 2.0])
   }
 
+  /// MediaPlayer's own list of `command`'s targets, the `handlers=[…]` its description prints.
+  private func handlers(of command: MPRemoteCommand) -> Substring? {
+    command.description.firstRange(of: /handlers=\[[^\]]*\]/).map { command.description[$0] }
+  }
+
+  /// @canon spec-an-options-update-keeps-the-handler-of-each-command-it-keeps
+  @Test func reEnablingKeepsEachTarget() throws {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+    let commands: [MPRemoteCommand] = [center.pauseCommand, center.skipForwardCommand, center.changePlaybackRateCommand]
+
+    controller.enable(commands: [.pause, .skipForward, .changePlaybackRate], playbackRates: [1.0])
+    let before = try commands.map { try #require(handlers(of: $0)) }
+    #expect(before.allSatisfy { !$0.contains(",") && $0 != "handlers=[]" })
+
+    controller.enable(
+      commands: [.play, .pause, .skipForward, .changePlaybackRate], forwardJumpInterval: 30, playbackRates: [1.0, 2.0],
+    )
+
+    #expect(commands.map(handlers) == before)
+    #expect(center.skipForwardCommand.preferredIntervals == [30])
+  }
+
   @Test func removedCommandIsDisabledAndUntargeted() {
     let (controller, _) = makeController()
     let center = MPRemoteCommandCenter.shared()
@@ -84,6 +113,7 @@ struct RemoteCommandControllerTests {
     controller.enable(commands: [.play, .pause])
 
     #expect(!center.nextTrackCommand.isEnabled)
+    #expect(handlers(of: center.nextTrackCommand) == "handlers=[]")
     #expect(center.playCommand.isEnabled)
   }
 
