@@ -7,6 +7,7 @@ import com.margelo.nitro.audiobrowser.GateDecision
 import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.core.Promise
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,22 +29,44 @@ class GateDecisionTest {
   // AudioBrowser's constructor needs JNI, so the browser is a mock that runs its real methods,
   // with an active gate written to the field setGate writes.
   private fun gatedBrowser(
-    resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>>
+    resolves: Set<NativeGateReason> = NativeGateReason.entries.toSet(),
+    resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>>,
   ): AudioBrowser {
     val browser = mock(AudioBrowser::class.java, CALLS_REAL_METHODS)
-    val gateState =
-      Class.forName("com.audiobrowser.AudioBrowser\$GateState")
-        .getDeclaredConstructor(Boolean::class.java, Gate::class.java, Boolean::class.java)
-        .apply { isAccessible = true }
-        .newInstance(true, Gate("Gated", null), true)
     AudioBrowser::class
       .java
       .getDeclaredField("gateState")
       .apply { isAccessible = true }
-      .set(browser, gateState)
+      .set(browser, AtomicReference(gateState(resolves)))
     browser.resolveGate = resolveGate
     return browser
   }
+
+  private fun gateState(resolves: Set<NativeGateReason>, title: String = "Gated"): Any =
+    Class.forName("com.audiobrowser.AudioBrowser\$GateState")
+      .getDeclaredConstructor(
+        Boolean::class.java,
+        Gate::class.java,
+        Set::class.java,
+        Gate::class.java,
+        Any::class.java,
+      )
+      .apply { isAccessible = true }
+      .newInstance(true, Gate(title, null), resolves, null, Any())
+
+  /** Raises a new gate in place, as setGate does, without its controller refresh. */
+  @Suppress("UNCHECKED_CAST")
+  private fun raiseAgain(browser: AudioBrowser, title: String) {
+    val field = AudioBrowser::class.java.getDeclaredField("gateState").apply { isAccessible = true }
+    (field.get(browser) as AtomicReference<Any>).set(
+      gateState(NativeGateReason.entries.toSet(), title)
+    )
+  }
+
+  private fun answering(decision: GateDecision): Promise<Promise<GateDecision>> =
+    JsPromise<Promise<GateDecision>>()
+      .apply { resolve(JsPromise<GateDecision>().apply { resolve(decision) }.promise) }
+      .promise
 
   private val request = NativeGateRequest(NativeGateReason.SEARCH, null, null, null)
 
@@ -124,5 +148,63 @@ class GateDecisionTest {
 
       assertTrue(outcome.isCompleted)
       assertFalse(returned)
+    }
+
+  @Test
+  fun `a reason the resolver does not resolve is gated with the stored chrome without asking`() =
+    runTest {
+      var asked = 0
+      val browser =
+        gatedBrowser(resolves = setOf(NativeGateReason.SEARCH)) {
+          asked++
+          answering(GateDecision(false, null))
+        }
+
+      val browse =
+        browser.gateDecision(NativeGateRequest(NativeGateReason.BROWSE, "/a", null, null))
+
+      assertTrue(browse.gated)
+      assertEquals("Gated", browse.chrome?.title)
+      assertEquals(0, asked)
+      assertFalse(browser.gateDecision(request).gated)
+      assertEquals(1, asked)
+    }
+
+  @Test
+  fun `the gate tile shows the chrome last served, else the stored one`() = runTest {
+    val browser = gatedBrowser { answering(GateDecision(true, Gate("Resolved", null))) }
+
+    assertEquals("Gated", browser.gateTileChrome()?.title)
+    browser.gateDecision(request)
+
+    assertEquals("Resolved", browser.gateTileChrome()?.title)
+  }
+
+  @Test
+  fun `the gate tile shows the chrome of the decision that finished last`() = runTest {
+    val (browser, first) = pendingResolver()
+    val slow = backgroundScope.async { browser.gateDecision(request) }
+    runCurrent()
+    browser.resolveGate = { answering(GateDecision(true, Gate("Second", null))) }
+
+    browser.gateDecision(request)
+    first.resolve(GateDecision(true, Gate("First", null)))
+    slow.await()
+
+    assertEquals("First", browser.gateTileChrome()?.title)
+  }
+
+  @Test
+  fun `a decision that finishes after the gate is raised again leaves the new gate's chrome`() =
+    runTest {
+      val (browser, decision) = pendingResolver()
+      val slow = backgroundScope.async { browser.gateDecision(request) }
+      runCurrent()
+
+      raiseAgain(browser, "Raised again")
+      decision.resolve(GateDecision(true, Gate("Stale", null)))
+      slow.await()
+
+      assertEquals("Raised again", browser.gateTileChrome()?.title)
     }
 }

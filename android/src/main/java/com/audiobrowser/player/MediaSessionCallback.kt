@@ -309,10 +309,19 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       }
     val browserManager = audioBrowser.browserManager
 
-    // While a gate is active the root keeps its tabs; a gated level, the gate tile's own sentinel
-    // included, serves the gate tile, so drilling into it re-shows the message, and an allowed one
-    // falls through. No SessionError: a gate is app state, not a failure. Before the offline
-    // guard: connectivity does not ungate content.
+    // Drilling into the gate tile re-shows its message without asking JS. No onGate: the tile's
+    // serve already reported this gate.
+    if (parentId == BrowserPathHelper.GATE_PATH) {
+      val chrome = audioBrowser.gateTileChrome()
+      return LibraryResult.ofItemList(
+        if (chrome == null) ImmutableList.of() else ImmutableList.of(createGateMediaItem(chrome)),
+        params,
+      )
+    }
+
+    // While a gate is active the root keeps its tabs; a gated level serves the gate tile, and an
+    // allowed one falls through. No SessionError: a gate is app state, not a failure. Before the
+    // offline guard: connectivity does not ungate content.
     if (parentId != BrowserPathHelper.ROOT_PATH) {
       val outcome =
         audioBrowser.gateDecision(
@@ -529,19 +538,10 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
 
     // No onGate: it fires where a browse or search is served, not on an item lookup.
     if (mediaId == BrowserPathHelper.GATE_PATH) {
-      val outcome =
-        player
-          .awaitBrowser(null)
-          .gateDecision(
-            NativeGateRequest(
-              reason = NativeGateReason.BROWSE,
-              path = BrowserPathHelper.GATE_PATH,
-              search = null,
-              tracks = null,
-            )
-          )
-      if (!outcome.gated) return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-      return LibraryResult.ofItem(createGateMediaItem(outcome.chrome!!), null)
+      val chrome =
+        player.awaitBrowser(null).gateTileChrome()
+          ?: return LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+      return LibraryResult.ofItem(createGateMediaItem(chrome), null)
     }
 
     val browserManager = player.awaitBrowser(FailedRequestKind.BROWSE).browserManager

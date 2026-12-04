@@ -533,8 +533,11 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 ### Gate (access control) Flow
 
 - **AudioBrowser** holds an atomic `GateState`. `setGate`/`clearGate` re-query subscribed controllers.
-- `gateDecision(request)` is the single choke point: no gate → allow; active gate without resolver →
-  static chrome; active gate with resolver → ask JS, **failing closed** on error/timeout.
+- `gateDecision(request)` is the single choke point: no gate → allow; a request whose reason the
+  resolver does not resolve (every reason, without a resolver) → static chrome; otherwise → ask JS,
+  **failing closed** on error/timeout.
+- The gate tile's sentinel `/__gate` never asks JS: `gateTileChrome()` answers it with the chrome
+  last served, else the static one.
 - Enforcement sites: **MediaSessionCallback** browse/search and **Player.playFromSearch**.
 
 ### Buffer Management Flow

@@ -88,6 +88,13 @@ ios('BrowseGateTests › aFixedGateAllowsPlay', () => {})
 /**
  * ios/Tests/BrowseGateTests.swift
  *
+ * @canon spec-only-a-resolver-refuses-a-play-request
+ */
+ios('BrowseGateTests › aResolverThatDoesNotListPlayAllowsItWithoutAsking', () => {})
+
+/**
+ * ios/Tests/BrowseGateTests.swift
+ *
  * @canon spec-the-resolver-sees-the-tracks-it-decides
  */
 ios('BrowseGateTests › theResolverDecidesPlayAndSeesTheTracks', () => {})

@@ -139,6 +139,22 @@ nativeBrowser.resolveGate = async (
 
 // MARK: - Public API
 
+/** The kinds of {@link GateRequest} a resolver can decide. */
+export type GateRequestKind = GateRequest['kind']
+
+/** Options for {@link setGate}. */
+export type GateOptions = {
+  /**
+   * The request kinds the resolver is asked about; default, all of them. A
+   * kind left out is decided natively, as by a gate without a resolver, so its
+   * requests never cross to JS: a browse or search is gated with the default
+   * chrome, and a play is allowed.
+   */
+  resolves?: readonly GateRequestKind[]
+}
+
+const ALL_KINDS: readonly GateRequestKind[] = ['browse', 'search', 'play']
+
 /**
  * Raises the gate with default chrome, optionally with a per-request resolver.
  * Calling it again while a gate is already up updates the chrome in place,
@@ -152,7 +168,11 @@ nativeBrowser.resolveGate = async (
  * cover. Nothing is lost: the gate never covered in-app browse UI on any
  * platform — that stays yours to gate.
  */
-export function setGate(gate: Gate, resolve?: GateResolver): void
+export function setGate(
+  gate: Gate,
+  resolve?: GateResolver,
+  options?: GateOptions
+): void
 /**
  * Raises the gate with a resolver only (no default chrome).
  * The resolver must return a {@link Gate} or `true` for gated requests;
@@ -161,15 +181,19 @@ export function setGate(gate: Gate, resolve?: GateResolver): void
  * @platform ios android
  * A no-op on web — the resolver is never consulted there.
  */
-export function setGate(resolve: GateResolver): void
-export function setGate(a: Gate | GateResolver, b?: GateResolver): void {
-  if (typeof a === 'function') {
-    resolver = a
-    nativeBrowser.setGate(undefined, true)
-  } else {
-    resolver = b
-    nativeBrowser.setGate(a, b != null)
-  }
+export function setGate(resolve: GateResolver, options?: GateOptions): void
+export function setGate(
+  a: Gate | GateResolver,
+  b?: GateResolver | GateOptions,
+  c?: GateOptions
+): void {
+  const [gate, resolve, options] =
+    typeof a === 'function'
+      ? [undefined, a, b as GateOptions | undefined]
+      : [a, b as GateResolver | undefined, c]
+  resolver = resolve
+  const resolves = resolve ? [...(options?.resolves ?? ALL_KINDS)] : []
+  nativeBrowser.setGate(gate, resolves)
 }
 
 /**

@@ -15,6 +15,7 @@ import type {
 } from '../features/errors'
 import type {
   NativeGate,
+  NativeGateReason,
   NativeGateRequest,
   GateDecision,
   GateEvent
@@ -140,13 +141,14 @@ export interface AudioBrowser extends HybridObject<{
 
   // MARK: gate
   /**
-   * Records the gate's default chrome (undefined for resolver-only) and whether
-   * a per-request resolver is active. While a gate is set, browse and search
-   * enforcement sites consult `resolveGate` per request when `hasResolver` is
-   * true, or gate with the default when false; Siri play requests on iOS ask
-   * `resolveGate` only when `hasResolver` is true.
+   * Records the gate's default chrome (undefined for resolver-only) and the
+   * request reasons `resolveGate` is asked about (empty for no resolver).
+   * While a gate is set, a browse or search whose reason is listed asks
+   * `resolveGate`; one that is not is gated with the default. A Siri play
+   * request on iOS asks `resolveGate` only when `play` is listed, and is
+   * allowed otherwise.
    */
-  setGate(gate: NativeGate | undefined, hasResolver: boolean): void
+  setGate(gate: NativeGate | undefined, resolves: NativeGateReason[]): void
   /** Clears the gate, restoring tab content and keeping selection. */
   clearGate(): void
   /** Per-request decision, set by JS; native awaits it at a serve site. */

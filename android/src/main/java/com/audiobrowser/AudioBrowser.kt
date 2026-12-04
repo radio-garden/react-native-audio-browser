@@ -64,6 +64,7 @@ import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.HybridAudioBrowserSpec
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.NativeBrowserConfiguration
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NativeRouteEntry
 import com.margelo.nitro.audiobrowser.NativeSetupPlayerOptions
@@ -790,15 +791,23 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   private val builtInGate = Gate("Unavailable", null)
 
-  // One volatile reference, so [gateDecision] reads all three fields at once: separate volatiles
-  // could tear against [clearGate] into an active gate with no chrome. Written on the JS thread,
-  // read on the Media3 application thread.
-  private data class GateState(val active: Boolean, val chrome: Gate?, val hasResolver: Boolean)
+  // One reference, so [gateDecision] reads every field at once: separate volatiles could tear
+  // against [clearGate] into an active gate with no chrome. Written on the JS thread, read on the
+  // Media3 application thread. [served] is the chrome of the last gated outcome, for
+  // [gateTileChrome]; [raised] tells this gate from an equal one set again.
+  private data class GateState(
+    val active: Boolean,
+    val chrome: Gate?,
+    val resolves: Set<NativeGateReason>,
+    val served: Gate? = null,
+    val raised: Any = Any(),
+  )
 
-  @Volatile private var gateState = GateState(active = false, chrome = null, hasResolver = false)
+  private val gateState =
+    AtomicReference(GateState(active = false, chrome = null, resolves = emptySet()))
 
-  override fun setGate(gate: Gate?, hasResolver: Boolean) {
-    gateState = GateState(active = true, chrome = gate, hasResolver = hasResolver)
+  override fun setGate(gate: Gate?, resolves: Array<NativeGateReason>) {
+    gateState.set(GateState(active = true, chrome = gate, resolves = resolves.toSet()))
     // Re-queries every subscribed parent so a connected controller swaps its lists for the gate
     // tile without reconnecting; the content cache stays warm for when the gate clears.
     // MediaSession asserts the main thread; this override runs on the JS thread.
@@ -806,28 +815,46 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   override fun clearGate() {
-    if (!gateState.active) return
-    gateState = GateState(active = false, chrome = null, hasResolver = false)
+    if (!gateState.get().active) return
+    gateState.set(GateState(active = false, chrome = null, resolves = emptySet()))
     // MediaSession asserts the main thread; this override runs on the JS thread.
     launchInScope { connectedService?.player?.invalidateAllContent() }
   }
 
   /**
-   * Whether [request] is gated, and with which chrome. No active gate allows; a gate without a
-   * resolver gates with its stored chrome and never asks JS. A resolver that throws, rejects or
-   * times out fails closed, gating rather than serving content; only a successful `gated: false`
-   * allows. Chrome falls back from the resolver's to the stored one to [builtInGate]. A caller
-   * cancelled while it waits gets the cancellation.
+   * Whether [request] is gated, and with which chrome. No active gate allows; a request whose
+   * reason the resolver does not resolve gates with the stored chrome and never asks JS. A resolver
+   * that throws, rejects or times out fails closed, gating rather than serving content; only a
+   * successful `gated: false` allows. Chrome falls back from the resolver's to the stored one to
+   * [builtInGate]. A caller cancelled while it waits gets the cancellation.
    */
   suspend fun gateDecision(request: NativeGateRequest): GateOutcome {
-    val s = gateState
+    val s = gateState.get()
     if (!s.active) return GateOutcome(false, null)
-    if (!s.hasResolver) return GateOutcome(true, s.chrome ?: builtInGate)
+    if (request.reason !in s.resolves) return gated(s, s.chrome ?: builtInGate)
     val result = runCatching { resolveGate(request).awaitNestedOrTimeout() }
     currentCoroutineContext().ensureActive()
-    val decision = result.getOrNull() ?: return GateOutcome(true, s.chrome ?: builtInGate)
+    val decision = result.getOrNull() ?: return gated(s, s.chrome ?: builtInGate)
     if (!decision.gated) return GateOutcome(false, null)
-    return GateOutcome(true, decision.gate ?: s.chrome ?: builtInGate)
+    return gated(s, decision.gate ?: s.chrome ?: builtInGate)
+  }
+
+  /** Records [chrome] as served, unless the gate changed while the decision was made. */
+  private fun gated(s: GateState, chrome: Gate): GateOutcome {
+    gateState.updateAndGet { if (it.raised === s.raised) it.copy(served = chrome) else it }
+    return GateOutcome(true, chrome)
+  }
+
+  /**
+   * The chrome the gate tile last showed while this gate has been up, else the gate's own, or null
+   * with no gate. Never asks JS: it answers a controller's look at the tile's sentinel path, which
+   * does not name the level it was served on, so a resolver that gives levels different chrome gets
+   * the one served last.
+   */
+  fun gateTileChrome(): Gate? {
+    val s = gateState.get()
+    if (!s.active) return null
+    return s.served ?: s.chrome ?: builtInGate
   }
 
   // MARK: Car connection (Android Auto / Android Automotive)

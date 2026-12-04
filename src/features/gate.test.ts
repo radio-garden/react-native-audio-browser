@@ -13,19 +13,40 @@ beforeEach(() => {
 })
 
 describe('setGate', () => {
-  test('setGate(gate) → chrome + hasResolver false', () => {
+  test('setGate(gate) → chrome, no reasons resolved', () => {
     setGate(chrome)
-    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, false)
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [])
   })
 
-  test('setGate(gate, resolve) → chrome + hasResolver true', () => {
+  test('setGate(gate, resolve) → chrome, every reason resolved', () => {
     setGate(chrome, () => true)
-    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, true)
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [
+      'browse',
+      'search',
+      'play'
+    ])
   })
 
-  test('setGate(resolve) → undefined chrome + hasResolver true', () => {
+  test('setGate(resolve) → undefined chrome, every reason resolved', () => {
     setGate(() => false)
-    expect(nativeBrowser.setGate).toHaveBeenCalledWith(undefined, true)
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(undefined, [
+      'browse',
+      'search',
+      'play'
+    ])
+  })
+
+  test('setGate(gate, resolve, { resolves }) → only the listed reasons', () => {
+    setGate(chrome, () => true, { resolves: ['search', 'play'] })
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [
+      'search',
+      'play'
+    ])
+  })
+
+  test('setGate(resolve, { resolves }) → undefined chrome, the listed reasons', () => {
+    setGate(() => true, { resolves: ['play'] })
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(undefined, ['play'])
   })
 })
 

@@ -1580,9 +1580,18 @@ namespace margelo::nitro::audiobrowser {
       return __vector;
     }(__result);
   }
-  void JHybridAudioBrowserSpec::setGate(const std::optional<Gate>& gate, bool hasResolver) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JGate> /* gate */, jboolean /* hasResolver */)>("setGate");
-    method(_javaPart, gate.has_value() ? JGate::fromCpp(gate.value()) : nullptr, hasResolver);
+  void JHybridAudioBrowserSpec::setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JGate> /* gate */, jni::alias_ref<jni::JArrayClass<JNativeGateReason>> /* resolves */)>("setGate");
+    method(_javaPart, gate.has_value() ? JGate::fromCpp(gate.value()) : nullptr, [&](auto&& __input) {
+      size_t __size = __input.size();
+      jni::local_ref<jni::JArrayClass<JNativeGateReason>> __array = jni::JArrayClass<JNativeGateReason>::newArray(__size);
+      for (size_t __i = 0; __i < __size; __i++) {
+        const auto& __element = __input[__i];
+        auto __elementJni = JNativeGateReason::fromCpp(__element);
+        __array->setElement(__i, *__elementJni);
+      }
+      return __array;
+    }(resolves));
   }
   void JHybridAudioBrowserSpec::clearGate() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("clearGate");

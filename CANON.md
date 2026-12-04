@@ -39,7 +39,7 @@ A difference between platforms is a defect, or a fact of a platform that forces 
 
 **Named gap — gate play requests:** the gate's resolver is asked about the tracks a Siri request plays on iOS only ([`canon/gate.md`](canon/gate.md), `Platforms: ios`).
 
-Android does not ask a play request yet: Assistant play-from-search does not check resolved tracks, and resume paths (`COMMAND_PLAY_PAUSE`, `onPlaybackResumption`) are shared with Bluetooth and head units. `gateDecision` also gates whenever a gate has no resolver.
+Android does not ask a play request yet: Assistant play-from-search does not check resolved tracks, and resume paths (`COMMAND_PLAY_PAUSE`, `onPlaybackResumption`) are shared with Bluetooth and head units. `gateDecision` also gates a request whose reason the resolver does not resolve, as a gate without one does.
 
 ## @axiom the-apps-callbacks-cannot-stall-the-library
 

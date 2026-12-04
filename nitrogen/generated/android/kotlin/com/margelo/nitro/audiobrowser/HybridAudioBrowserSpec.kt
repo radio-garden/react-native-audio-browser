@@ -845,7 +845,7 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
-  abstract fun setGate(gate: Gate?, hasResolver: Boolean): Unit
+  abstract fun setGate(gate: Gate?, resolves: Array<NativeGateReason>): Unit
   
   @DoNotStrip
   @Keep

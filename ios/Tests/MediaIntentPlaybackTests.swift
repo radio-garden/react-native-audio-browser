@@ -75,7 +75,7 @@ struct MediaIntentPlaybackTests {
 
   private func resolvedGate(_ resolve: @escaping @MainActor (NativeGateRequest) async throws -> GateDecision) -> BrowseGate {
     let gate = BrowseGate()
-    gate.set(chrome: Gate(title: "Premium", message: nil), hasResolver: true)
+    gate.set(chrome: Gate(title: "Premium", message: nil), resolves: [.browse, .search, .play])
     gate.resolve = resolve
     return gate
   }
