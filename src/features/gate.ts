@@ -103,6 +103,19 @@ export type GateRequest =
  */
 export type GateResolver = (request: GateRequest) => Gate | boolean
 
+/**
+ * A resolver per request kind, each called with requests of its own kind and
+ * answering as a {@link GateResolver} does. Only the kinds given are asked of
+ * JS. A request of a kind left out is decided natively, as by a gate without a
+ * resolver, and never crosses to JS: a browse or search is gated with the
+ * default chrome, and a play is allowed.
+ */
+export type GateResolvers = {
+  [K in GateRequest['kind']]?: (
+    request: Extract<GateRequest, { kind: K }>
+  ) => Gate | boolean
+}
+
 // MARK: - Internal state
 
 let resolver: GateResolver | undefined
@@ -139,24 +152,27 @@ nativeBrowser.resolveGate = async (
 
 // MARK: - Public API
 
-/** The kinds of {@link GateRequest} a resolver can decide. */
-export type GateRequestKind = GateRequest['kind']
+const ALL_KINDS: NativeGateReason[] = ['browse', 'search', 'play']
 
-/** Options for {@link setGate}. */
-export type GateOptions = {
-  /**
-   * The request kinds the resolver is asked about; default, all of them. A
-   * kind left out is decided natively, as by a gate without a resolver, so its
-   * requests never cross to JS: a browse or search is gated with the default
-   * chrome, and a play is allowed.
-   */
-  resolves?: readonly GateRequestKind[]
+// A kind without a handler answers as native does for a kind it is not told
+// of: in flight across a later setGate, a request can still reach it.
+function dispatch(resolvers: GateResolvers): GateResolver {
+  return (request) => {
+    switch (request.kind) {
+      case 'browse':
+        return resolvers.browse?.(request) ?? true
+      case 'search':
+        return resolvers.search?.(request) ?? true
+      case 'play':
+        return resolvers.play?.(request) ?? false
+    }
+  }
 }
 
-const ALL_KINDS: readonly GateRequestKind[] = ['browse', 'search', 'play']
-
 /**
- * Raises the gate with default chrome, optionally with a per-request resolver.
+ * Raises the gate with default chrome, optionally with a per-request resolver:
+ * a {@link GateResolver} for every request kind, or {@link GateResolvers} for
+ * only the kinds it names, so the others never cross to JS.
  * Calling it again while a gate is already up updates the chrome in place,
  * keeping the current tab. Note this is **not** fully navigation-preserving: on
  * some surfaces (CarPlay) any gate change pops pushed navigation back to root,
@@ -170,30 +186,37 @@ const ALL_KINDS: readonly GateRequestKind[] = ['browse', 'search', 'play']
  */
 export function setGate(
   gate: Gate,
-  resolve?: GateResolver,
-  options?: GateOptions
+  resolve?: GateResolver | GateResolvers
 ): void
 /**
- * Raises the gate with a resolver only (no default chrome).
+ * Raises the gate with a resolver only (no default chrome): a
+ * {@link GateResolver} for every request kind, or {@link GateResolvers} for
+ * only the kinds it names.
  * The resolver must return a {@link Gate} or `true` for gated requests;
  * native uses the built-in fallback chrome when `true` and no default is set.
  *
  * @platform ios android
  * A no-op on web — the resolver is never consulted there.
  */
-export function setGate(resolve: GateResolver, options?: GateOptions): void
+export function setGate(resolve: GateResolver | GateResolvers): void
 export function setGate(
-  a: Gate | GateResolver,
-  b?: GateResolver | GateOptions,
-  c?: GateOptions
+  a: Gate | GateResolver | GateResolvers,
+  b?: GateResolver | GateResolvers
 ): void {
-  const [gate, resolve, options] =
-    typeof a === 'function'
-      ? [undefined, a, b as GateOptions | undefined]
-      : [a, b as GateResolver | undefined, c]
-  resolver = resolve
-  const resolves = resolve ? [...(options?.resolves ?? ALL_KINDS)] : []
-  nativeBrowser.setGate(gate, resolves)
+  const [gate, resolve] =
+    b !== undefined || (typeof a !== 'function' && 'title' in a)
+      ? [a as Gate, b]
+      : [undefined, a as GateResolver | GateResolvers]
+  if (typeof resolve === 'function') {
+    resolver = resolve
+    nativeBrowser.setGate(gate, ALL_KINDS)
+    return
+  }
+  resolver = resolve && dispatch(resolve)
+  nativeBrowser.setGate(
+    gate,
+    ALL_KINDS.filter((kind) => resolve?.[kind])
+  )
 }
 
 /**

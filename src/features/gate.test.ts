@@ -36,22 +36,60 @@ describe('setGate', () => {
     ])
   })
 
-  test('setGate(gate, resolve, { resolves }) → only the listed kinds', () => {
-    setGate(chrome, () => true, { resolves: ['search', 'play'] })
-    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [
-      'search',
+  test('setGate(gate, { search }) → chrome, only the kinds given', () => {
+    setGate(chrome, { search: () => true })
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, ['search'])
+  })
+
+  test('setGate({ browse, play }) → undefined chrome, only the kinds given', () => {
+    setGate({ browse: () => true, play: () => false })
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(undefined, [
+      'browse',
       'play'
     ])
   })
 
-  test('setGate(resolve, { resolves }) → undefined chrome, the listed kinds', () => {
-    setGate(() => true, { resolves: ['play'] })
-    expect(nativeBrowser.setGate).toHaveBeenCalledWith(undefined, ['play'])
+  test('setGate(gate, { search: undefined }) → chrome, no kinds resolved', () => {
+    setGate(chrome, { search: undefined })
+    expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [])
   })
 
-  test('setGate(gate, resolve, { resolves: [] }) → chrome, no kinds resolved', () => {
-    setGate(chrome, () => true, { resolves: [] })
+  test('setGate(gate, {}) → chrome, no kinds resolved', () => {
+    setGate(chrome, {})
     expect(nativeBrowser.setGate).toHaveBeenCalledWith(chrome, [])
+  })
+})
+
+describe('resolveGate with a resolver per kind', () => {
+  test('a request is decided by the handler of its kind', async () => {
+    const search = vi.fn(() => false)
+    const play = vi.fn(() => ({ title: 'Play' }))
+    setGate(chrome, { search, play })
+
+    expect(
+      await (nativeBrowser as any).resolveGate({
+        reason: 'search',
+        search: { query: 'jazz' }
+      })
+    ).toEqual({ gated: false })
+    expect(search).toHaveBeenCalledWith({
+      kind: 'search',
+      params: { query: 'jazz' }
+    })
+    expect(
+      await (nativeBrowser as any).resolveGate({ reason: 'play', tracks: [] })
+    ).toEqual({ gated: true, gate: { title: 'Play' } })
+    expect(play).toHaveBeenCalledWith({ kind: 'play', tracks: [] })
+  })
+
+  test('a request of a kind given no handler is answered as native would', async () => {
+    setGate(chrome, { search: () => false })
+    expect(
+      await (nativeBrowser as any).resolveGate({ reason: 'browse', path: '/x' })
+    ).toEqual({ gated: true })
+    expect(
+      await (nativeBrowser as any).resolveGate({ reason: 'play', tracks: [] })
+    ).toEqual({ gated: false })
   })
 })
 

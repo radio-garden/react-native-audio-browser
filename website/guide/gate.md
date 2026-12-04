@@ -130,6 +130,19 @@ setGate((request) => request.kind === 'browse')
 
 If the resolver throws, the gate **fails closed** — the library gates the request rather than leak content. A deliberate `return false` is the only thing that lets a request through.
 
+### A resolver per kind
+
+A plain resolver is asked about every request, so each browse, search and play waits on a trip to JS, even when your answer never changes. Pass an object with a resolver per kind instead, and only the kinds you give are asked; each resolver gets requests of its own kind only:
+
+```ts
+setGate(
+  { title: 'Premium', message: 'Subscribe to browse in the car.' },
+  { search: (request) => request.params.genre === 'premium' }
+)
+```
+
+A kind you leave out is decided natively, as by a gate without a resolver, and never reaches JS: a browse or a search is gated with the default message, and a play is allowed. So the gate above gates every browse, gates premium searches, and lets every Siri play through.
+
 ## Refusing what a voice request plays
 
 On iOS, a resolver is also asked about the tracks a Siri request is about to play, as a `'play'` request carrying `request.tracks`:

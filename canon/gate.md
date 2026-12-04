@@ -11,7 +11,7 @@ Which requests an app's [gate](../GLOSSARY.md#gate) asks its resolver about, and
   - [`@spec the-resolver-sees-the-tracks-it-decides`](#spec-the-resolver-sees-the-tracks-it-decides) — The resolver receives a `play` request that carries the tracks the request is about to play, and its answer decides those tracks.
   - [`@spec only-a-resolver-refuses-a-play-request`](#spec-only-a-resolver-refuses-a-play-request) — A gate without a resolver, a resolver that does not resolve `play`, and no gate at all never refuse a play request.
   - [`@spec a-throwing-resolver-refuses-a-play-request`](#spec-a-throwing-resolver-refuses-a-play-request) — When the resolver throws, the play request is refused.
-- [`@spec a-kind-the-resolver-does-not-resolve-never-reaches-it`](#spec-a-kind-the-resolver-does-not-resolve-never-reaches-it) — A request of a kind the gate's resolver does not list in `resolves` is decided natively and never reaches the resolver: a browse or search is gated with the gate's default chrome.
+- [`@spec a-kind-the-resolver-does-not-resolve-never-reaches-it`](#spec-a-kind-the-resolver-does-not-resolve-never-reaches-it) — A request of a kind the gate's resolver does not handle is decided natively and never reaches the resolver: a browse or search is gated with the gate's default chrome.
 <!-- toc:end -->
 
 ## @spec a-gate-resolver-can-refuse-what-a-siri-request-plays
@@ -40,7 +40,7 @@ This follows because the resolver can only judge what it can see.
 
 > A gate without a resolver, a resolver that does not resolve `play`, and no gate at all never refuse a play request.
 
-This follows because a gate blocks finding, never hearing. Only an app that wrote a resolver, and listed `play` among what it resolves, asked to be consulted about hearing.
+This follows because a gate blocks finding, never hearing. Only an app that wrote a resolver that handles `play` asked to be consulted about hearing.
 
 ### @spec a-throwing-resolver-refuses-a-play-request
 
@@ -50,7 +50,7 @@ This follows because playing on an error would play what the resolver may have m
 
 ## @spec a-kind-the-resolver-does-not-resolve-never-reaches-it
 
-> A request of a kind the gate's resolver does not list in `resolves` is decided natively and never reaches the resolver: a browse or search is gated with the gate's default chrome.
+> A request of a kind the gate's resolver does not handle is decided natively and never reaches the resolver: a browse or search is gated with the gate's default chrome.
 
 Derives from: [`axiom-the-apps-callbacks-cannot-stall-the-library`](../CANON.md#axiom-the-apps-callbacks-cannot-stall-the-library), [`axiom-an-app-sees-one-library-on-every-platform`](../CANON.md#axiom-an-app-sees-one-library-on-every-platform)
 
