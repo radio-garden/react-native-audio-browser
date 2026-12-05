@@ -3,21 +3,46 @@ import Foundation
 @preconcurrency import MediaPlayer
 import os.log
 
+/// The part of `MPNowPlayingSession` that `NowPlayingInfoController` uses. macOS has no
+/// `MPNowPlayingSession`, so tests give the controller a fake.
+@MainActor
+protocol NowPlayingSession: AnyObject {
+  var remoteCommandCenter: MPRemoteCommandCenter { get }
+  var nowPlayingInfoCenter: MPNowPlayingInfoCenter { get }
+  var automaticallyPublishesNowPlayingInfo: Bool { get set }
+  var isActive: Bool { get }
+  var canBecomeActive: Bool { get }
+  func becomeActiveIfPossible(completion: (@Sendable (Bool) -> Void)?)
+}
+
+#if !os(macOS)
+  extension MPNowPlayingSession: NowPlayingSession {}
+
+  extension NowPlayingInfoController {
+    convenience init() {
+      self.init { MPNowPlayingSession(players: [$0]) }
+    }
+  }
+#endif
+
 /// Publishes now-playing metadata through an auto-publishing `MPNowPlayingSession` bound to the
 /// linked AVPlayer. The session derives elapsed time, rate and duration from the player; this
 /// supplies the rest (title, artist, artwork) on `AVPlayerItem.nowPlayingInfo`. There is no
 /// `playbackState`: iOS drops it without a private entitlement (docs/adr/0005).
 @MainActor
-class NowPlayingInfoController: NowPlayingInfoPublishing {
+final class NowPlayingInfoController: NowPlayingInfoPublishing {
   private let logger = Logger(subsystem: "com.audiobrowser", category: "NowPlayingInfoController")
 
   private var _info: [String: Any] = [:]
 
-  private var nowPlayingSession: MPNowPlayingSession?
+  private let makeSession: (AVPlayer) -> any NowPlayingSession
+  private var nowPlayingSession: (any NowPlayingSession)?
 
   private weak var linkedPlayer: AVPlayer?
 
-  required init() {}
+  init(makeSession: @escaping (AVPlayer) -> any NowPlayingSession) {
+    self.makeSession = makeSession
+  }
 
   /// Binds the player to a new auto-publishing session and returns that session's own remote
   /// command center, which remote commands must now be enabled on.
@@ -26,7 +51,7 @@ class NowPlayingInfoController: NowPlayingInfoPublishing {
 
     linkedPlayer = player
 
-    let session = MPNowPlayingSession(players: [player])
+    let session = makeSession(player)
     nowPlayingSession = session
 
     session.automaticallyPublishesNowPlayingInfo = true
@@ -95,7 +120,7 @@ class NowPlayingInfoController: NowPlayingInfoPublishing {
   // meanwhile; `prepareItem` hands it to the item channel.
   private func performUpdate() {
     if let item = linkedPlayer?.currentItem {
-      item.nowPlayingInfo = _info
+      item.setNowPlayingInfo(_info)
     } else {
       nowPlayingSession?.nowPlayingInfoCenter.nowPlayingInfo = _info
     }
@@ -104,12 +129,21 @@ class NowPlayingInfoController: NowPlayingInfoPublishing {
   /// Copies the current info onto an item. Call before `replaceCurrentItem(with:)`, so the
   /// session has it from the item's first moment.
   func prepareItem(_ item: AVPlayerItem) {
-    item.nowPlayingInfo = _info
+    item.setNowPlayingInfo(_info)
   }
 
   func clear() {
     _info = [:]
-    linkedPlayer?.currentItem?.nowPlayingInfo = nil
+    linkedPlayer?.currentItem?.setNowPlayingInfo(nil)
     nowPlayingSession?.nowPlayingInfoCenter.nowPlayingInfo = nil
+  }
+}
+
+private extension AVPlayerItem {
+  // macOS, where only the tests run, has no `nowPlayingInfo` on an item.
+  func setNowPlayingInfo(_ info: [String: Any]?) {
+    #if !os(macOS)
+      nowPlayingInfo = info
+    #endif
   }
 }
