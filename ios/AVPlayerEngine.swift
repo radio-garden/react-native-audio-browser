@@ -41,7 +41,6 @@ final class AVPlayerEngine: PlayerEngine {
     bufferDurationMs: Double,
     nowPlayingEnabled: Bool,
     nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)?,
-    nowPlayingInfoController: NowPlayingInfoController = NowPlayingInfoController(),
   ) {
     self.callbacks = callbacks
     self.bufferDurationMs = bufferDurationMs
@@ -50,6 +49,9 @@ final class AVPlayerEngine: PlayerEngine {
     } else {
       audioTap = nil
     }
+    let avPlayer = AVPlayer()
+    self.avPlayer = avPlayer
+    let nowPlayingInfoController = NowPlayingInfoController(player: avPlayer)
     self.nowPlayingInfoController = nowPlayingInfoController
     nowPlayingUpdater = NowPlayingUpdater(
       nowPlayingInfoController: nowPlayingInfoController,
@@ -62,10 +64,8 @@ final class AVPlayerEngine: PlayerEngine {
       },
       formatter: nowPlayingFormatter,
     )
-    let avPlayer = AVPlayer()
-    self.avPlayer = avPlayer
     remoteCommandController = RemoteCommandController(
-      remoteCommandCenter: nowPlayingInfoController.linkPlayer(avPlayer),
+      remoteCommandCenter: nowPlayingInfoController.remoteCommandCenter,
       callbacks: callbacks,
     )
     mediaLoader = MediaLoader { [weak resolver] src, track in
@@ -85,7 +85,7 @@ final class AVPlayerEngine: PlayerEngine {
   func destroy() {
     audioTap?.destroy()
     remoteCommandController.disableAll()
-    nowPlayingInfoController.unlinkPlayer()
+    nowPlayingInfoController.destroySession()
     playerObserver?.invalidate()
     playerObserver = nil
     stopObservingItem()
@@ -210,10 +210,21 @@ final class AVPlayerEngine: PlayerEngine {
   var playerFailed: Bool { avPlayer.status == .failed }
 
   func recreate() {
+    replaceAVPlayer { nowPlayingInfoController.swapPlayer(to: $0) }
+  }
+
+  func recreateAfterMediaServicesReset() {
+    assert(!remoteCommandController.isHandlingEvent, "a remote command's handler would lose its center")
+    replaceAVPlayer {
+      nowPlayingInfoController.replaceSession(with: $0)
+      remoteCommandController.switchCommandCenter(nowPlayingInfoController.remoteCommandCenter)
+    }
+  }
+
+  private func replaceAVPlayer(attach: (AVPlayer) -> Void) {
     playerObserver?.invalidate()
-    nowPlayingInfoController.unlinkPlayer()
     avPlayer = AVPlayer()
-    remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
+    attach(avPlayer)
     setUpAVPlayer()
   }
 

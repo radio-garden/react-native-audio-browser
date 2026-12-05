@@ -184,6 +184,13 @@ ios('NowPlayingButtonRowTests › sync_gateHideClearsOnceAndRestoreRebuildsWithC
 ios('NowPlayingButtonRowTests › reset_forcesNextSyncToRebuild', () => {})
 
 /**
+ * ios/Tests/NowPlayingInfoControllerTests.swift
+ *
+ * @canon spec-a-reload-keeps-the-now-playing-session
+ */
+ios('NowPlayingInfoControllerTests › eachSwapKeepsTheSessionWithOnlyTheNewPlayer', () => {})
+
+/**
  * ios/Tests/NowPlayingUpdaterTests.swift
  *
  * @canon spec-the-formatter-receives-the-playback-state-with-stall-and-error
@@ -245,6 +252,13 @@ ios('PageResolverCallbackTests › aSearchCallbackWhoseBridgePromiseNeverSettles
  * @canon spec-siris-voice-search-callback-has-no-timeout-of-its-own
  */
 ios('PageResolverCallbackTests › sirisVoiceSearchCallbackDoesNotTimeOutBeforeItsIntentDeadline', () => {})
+
+/**
+ * ios/Tests/PlayerPolicyTests.swift
+ *
+ * @canon spec-a-reload-keeps-the-now-playing-session
+ */
+ios('PlayerRecoveringTests › aRestartFromAnErrorBeginsANewLoad', () => {})
 
 /**
  * ios/Tests/PlayerProgressTests.swift

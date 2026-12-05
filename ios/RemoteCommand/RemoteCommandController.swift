@@ -57,6 +57,8 @@ final class RemoteCommandController {
 
   weak var callbacks: RemoteCommandCallbacks?
 
+  private(set) var isHandlingEvent = false
+
   private var enabledCommands: Set<RemoteCommand> = []
   private var targetedCommands: Set<RemoteCommand> = []
   private var forwardJumpInterval: Double = 15
@@ -173,7 +175,11 @@ final class RemoteCommandController {
   }
 
   private func handle(_ event: MPRemoteCommandEvent, for command: RemoteCommand) -> MPRemoteCommandHandlerStatus {
-    // A disabled command keeps its target, so this alone keeps it from reaching the app.
+    let wasHandlingEvent = isHandlingEvent
+    isHandlingEvent = true
+    defer { isHandlingEvent = wasHandlingEvent }
+    // Drops events for commands the app has turned off, which keep their targets. A press on a
+    // center the commands moved off still reaches the app.
     guard enabledCommands.contains(command) else { return .commandFailed }
     switch command {
     case .play: callbacks?.remotePlay()

@@ -1174,7 +1174,7 @@ final class Player {
       deferredSeek.capture(position)
     }
     engine.clearItem()
-    engine.recreate()
+    engine.recreateAfterMediaServicesReset()
     reloadResolving(startFromCurrentTime: false)
   }
 

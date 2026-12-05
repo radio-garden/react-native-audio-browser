@@ -31,6 +31,8 @@ What a tap in a list, a controller's pick in the queue, next and previous, and a
   - [`@spec without-a-handler-the-default-action-runs`](#spec-without-a-handler-the-default-action-runs) — When the app has no handler for a command, the command runs its default transport action.
   - [`@spec the-commands-event-reaches-the-app-either-way`](#spec-the-commands-event-reaches-the-app-either-way) — The command's event reaches the app whether or not a handler ran.
 - [`@spec a-remote-command-on-its-way-reaches-the-app-through-an-options-update`](#spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the app updates its options still reaches the app, for every [capability](../GLOSSARY.md#capability) the update leaves on.
+- [`@spec a-remote-command-on-its-way-reaches-the-app-through-a-reload`](#spec-a-remote-command-on-its-way-reaches-the-app-through-a-reload) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the player reloads, after an error or after the player itself failed, still reaches the app.
+  - [`@spec a-reload-keeps-the-now-playing-session`](#spec-a-reload-keeps-the-now-playing-session) — A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -217,3 +219,19 @@ Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-
 This follows because a listener's press can land at any moment, and an options update the app makes for its own reasons must not swallow it or crash the app.
 
 Untested on: android, web
+
+## @spec a-remote-command-on-its-way-reaches-the-app-through-a-reload
+
+> A [remote command](../GLOSSARY.md#remote-command) already on its way when the player reloads, after an error or after the player itself failed, still reaches the app.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+This follows because a remote play while in `error` starts the reload from inside its own handler, and other presses may be queued behind it.
+
+Platforms: ios
+
+### @spec a-reload-keeps-the-now-playing-session
+
+> A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
+
+This follows because releasing that center would release the handler of the command still being delivered.

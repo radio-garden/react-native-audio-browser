@@ -1235,6 +1235,7 @@ struct PlayerRecoveringTests {
     #expect(engine.resolveAndLoadCalls.count == loadsBefore + 1)
   }
 
+  /// @canon spec-a-reload-keeps-the-now-playing-session
   @Test func aRestartFromAnErrorBeginsANewLoad() async throws {
     let (player, engine, _) = try makePlaying()
     engine.emit(.audioDidStart)
@@ -1249,6 +1250,7 @@ struct PlayerRecoveringTests {
     #expect(!player.retry.hasPlayed)
     #expect(player.load?.primedNowPlaying == false)
     #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 0)
   }
 
   @Test func aRetryKeepsItsLoad() async throws {
@@ -1270,6 +1272,7 @@ struct PlayerRecoveringTests {
     await player.retry.pendingTask?.value
 
     #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 0)
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.load?.id == first?.id)
     #expect(player.retry.hasPlayed)
@@ -1293,7 +1296,8 @@ struct PlayerRecoveringTests {
   @Test func aMediaServicesResetReloadsOnANewPlayer() throws {
     let (player, engine, _) = try makePlaying()
     player.mediaServicesWereReset()
-    #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 1)
+    #expect(engine.recreateCount == 0)
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.playWhenReady)
   }
