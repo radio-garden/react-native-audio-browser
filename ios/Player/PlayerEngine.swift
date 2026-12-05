@@ -79,8 +79,12 @@ func clampedVolume(_ level: Double) -> Float? {
   func stopObservingItem()
   /// Whether the AVPlayer itself has failed, not only its item: it plays nothing until recreated.
   var playerFailed: Bool { get }
-  /// Replaces the AVPlayer: every handle to the old one is invalid.
+  /// Replaces the AVPlayer: every handle to the old one is invalid. The now-playing session and
+  /// its remote command center stay, since a remote command's handler may be the caller.
   func recreate()
+  /// `recreate` with a new now-playing session too, which a media-services reset may have
+  /// invalidated. Never call it from a remote command's handler: it releases that handler's center.
+  func recreateAfterMediaServicesReset()
 
   // MARK: Transport
 
