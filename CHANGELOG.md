@@ -1,3 +1,23 @@
+## [1.0.0-next.37](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.36...v1.0.0-next.37) (2026-12-08)
+
+### Bug Fixes
+
+* **web:** add a seekBy during a load to the position the load starts at ([77348ff](https://github.com/radio-garden/react-native-audio-browser/commit/77348ff49a4072e423dbccd5b95d64b8470bf089))
+* **web:** hold the Media Session scrubber still while playback stalls ([16c9c84](https://github.com/radio-garden/react-native-audio-browser/commit/16c9c84f655d705f0897a6c1eb3d96e09fb7e14b))
+* **web:** hydrate a page's favorites after its artwork resolves ([f5eed95](https://github.com/radio-garden/react-native-audio-browser/commit/f5eed959c013836caa480aeed537909ab7df44e3))
+* **web:** keep a stalled live stream playing in the Media Session ([de2467e](https://github.com/radio-garden/react-native-audio-browser/commit/de2467ee9518acc1da0f468e2e9a99bd4f2f7f37))
+* **web:** let setFavorites change tracks that are already queued or on screen ([eb813ec](https://github.com/radio-garden/react-native-audio-browser/commit/eb813ec9d623062673734c4b7b9d104b80a9ac01)), closes [#343](https://github.com/radio-garden/react-native-audio-browser/issues/343)
+* **web:** report the Media Session position at the real rate, without progress events ([5399834](https://github.com/radio-garden/react-native-audio-browser/commit/5399834dc0ddffb0842d3ae3109d22dda8298013))
+* **web:** resync the Media Session playback state when the duration changes ([6533dd7](https://github.com/radio-garden/react-native-audio-browser/commit/6533dd7572d42b2f53b38a228674239a3bf8fc85))
+* **web:** route the heart toggle through the setFavorites restamp, by queue index ([ac1ca06](https://github.com/radio-garden/react-native-audio-browser/commit/ac1ca062bcb8d9aa4aa35b1b41a256604a1e8ed4)), closes [#343](https://github.com/radio-garden/react-native-audio-browser/issues/343)
+* **web:** show a favorite toggle on the active track, and keep it one track ([c017287](https://github.com/radio-garden/react-native-audio-browser/commit/c017287835be3f879c472adcf0170ef0c32e007c))
+* **web:** toggle the active track's favorite from its flag alone ([c38c23a](https://github.com/radio-garden/react-native-audio-browser/commit/c38c23a33c07ce5b0d2acac9a31fc284119f48d4))
+* **web:** toggle the active track's favorite from its own flag ([ed7b4a5](https://github.com/radio-garden/react-native-audio-browser/commit/ed7b4a58e88b146f6a8a4c77807d6ab62c1f61af))
+
+### Code Refactors
+
+* **web:** name the position hook after the clock, and read the element for every report ([5581343](https://github.com/radio-garden/react-native-audio-browser/commit/558134371de4d3fac2a1e1da3656e51162847b08))
+
 ## [1.0.0-next.36](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.35...v1.0.0-next.36) (2026-12-08)
 
 ### Bug Fixes
