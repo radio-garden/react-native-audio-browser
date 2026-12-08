@@ -690,7 +690,11 @@ export class Player {
 
   public setVolume(volume: number): void {
     const element = this.requireElement()
-    element.volume = volume
+    if (Number.isNaN(volume)) {
+      console.error('setVolume ignored a NaN level')
+      return
+    }
+    element.volume = Math.min(1, Math.max(0, volume))
   }
 
   public getVolume(): number {
