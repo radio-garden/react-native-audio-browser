@@ -65,6 +65,7 @@ final class MockPlayerEngine: PlayerEngine {
   var carrierCount = 0
   var stopObservingItemCount = 0
   var recreateCount = 0
+  var mediaServicesRecreateCount = 0
   var audioTapTransitions: [AudioTapStreamTransition] = []
   enum ItemCall { case pause, carrier }
   /// Pauses and carrier swaps, in the order the Player called them.
@@ -104,6 +105,11 @@ final class MockPlayerEngine: PlayerEngine {
   func stopObservingItem() { stopObservingItemCount += 1 }
   func recreate() {
     recreateCount += 1
+    playerFailed = false
+  }
+
+  func recreateAfterMediaServicesReset() {
+    mediaServicesRecreateCount += 1
     playerFailed = false
   }
 
