@@ -1,3 +1,18 @@
+## [1.0.0-next.32](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.31...v1.0.0-next.32) (2026-12-08)
+
+### Features
+
+* **gate:** take a resolver per request kind ([9fbca82](https://github.com/radio-garden/react-native-audio-browser/commit/9fbca82d8495d2a803f38dbe615df7580b4a8050))
+
+### Bug Fixes
+
+* **gate:** ask the resolver only for the request kinds it lists ([b4cff38](https://github.com/radio-garden/react-native-audio-browser/commit/b4cff38ca603bc04dc25cc24ab48ec34bce753b6))
+* **gate:** take a resolver map after the chrome, and refuse a play only false allows ([2a1a6b6](https://github.com/radio-garden/react-native-audio-browser/commit/2a1a6b67c7c5dc26c522479c6df0fa2623284e6e))
+
+### Code Refactors
+
+* **gate:** extract the Android gate and drop the tile's served-chrome memo ([cbc48e4](https://github.com/radio-garden/react-native-audio-browser/commit/cbc48e4851f8d586a4885c24397fa064431a1d24))
+
 ## [1.0.0-next.31](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.30...v1.0.0-next.31) (2026-12-03)
 
 ### Bug Fixes
