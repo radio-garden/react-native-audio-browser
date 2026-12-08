@@ -8,6 +8,7 @@ import android.os.Looper
 import com.audiobrowser.RemoteOutputs
 import com.margelo.nitro.audiobrowser.Output
 import com.margelo.nitro.audiobrowser.OutputType
+import java.util.concurrent.Executor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -35,7 +36,7 @@ class OutputMonitorTest {
   fun setUp() {
     val context = RuntimeEnvironment.getApplication()
     audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    monitor = OutputMonitor(context)
+    monitor = OutputMonitor(context, Executor(Runnable::run))
     monitor.setOnOutputChanged { emitted.add(it) }
     monitor.start()
     idle()
