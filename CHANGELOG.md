@@ -1,3 +1,9 @@
+## [1.0.0-next.35](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.34...v1.0.0-next.35) (2026-12-08)
+
+### Bug Fixes
+
+* **android:** clear the lint errors in the session callback and connection-end source ([963070f](https://github.com/radio-garden/react-native-audio-browser/commit/963070f3ecf1f947a844d489b6ccb70bbf3dde7f))
+
 ## [1.0.0-next.34](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.33...v1.0.0-next.34) (2026-12-08)
 
 ### Bug Fixes
