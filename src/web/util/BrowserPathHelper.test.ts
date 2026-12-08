@@ -110,3 +110,33 @@ describe('BrowserPathHelper linked paths', () => {
     ).toBeUndefined()
   })
 })
+
+describe('BrowserPathHelper with # fragments in parent paths', () => {
+  it('round-trips extractTrackId, extractIndex, and stripTrackId on paths containing #', () => {
+    for (const parent of [
+      '/library#rock',
+      '/search?q=jazz#top',
+      'https://example.com/list#sec'
+    ]) {
+      const url = BrowserPathHelper.build(parent, 'song.mp3', 2)
+      expect(BrowserPathHelper.extractTrackId(url)).toBe('song.mp3')
+      expect(BrowserPathHelper.extractIndex(url)).toBe(2)
+      expect(BrowserPathHelper.stripTrackId(url)).toBe(parent)
+    }
+  })
+
+  it('round-trips buildLinked and extractOrigin when paths contain #', () => {
+    const linked = BrowserPathHelper.buildLinked(
+      '/recent#top',
+      'a b',
+      '/home?x=1#sec',
+      2
+    )
+
+    expect(BrowserPathHelper.stripTrackId(linked)).toBe('/recent#top')
+    expect(BrowserPathHelper.extractTrackId(linked)).toBe('a b')
+    expect(BrowserPathHelper.extractOrigin(linked)).toBe(
+      BrowserPathHelper.build('/home?x=1#sec', 'a b', 2)
+    )
+  })
+})

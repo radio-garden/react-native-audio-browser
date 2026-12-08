@@ -9,7 +9,10 @@ import type {
   Section,
   TransformableRequestConfig
 } from '../../types'
-import type { NativeBrowserConfiguration } from '../../types/browser-native'
+import type {
+  NativeBrowserConfiguration,
+  NativeRouteEntry
+} from '../../types/browser-native'
 import type { HttpClient } from '../http/HttpClient'
 import type { FavoriteManager } from './FavoriteManager'
 import type { NavigationErrorManager } from './NavigationErrorManager'
@@ -454,23 +457,7 @@ export class BrowserManager {
    * keep prior tabs without surfacing an error.
    */
   private async resolveRouteContent(
-    route: {
-      browseCallback?: NativeBrowserConfiguration['routes'] extends
-        | (infer R)[]
-        | undefined
-        ? R extends { browseCallback?: infer C }
-          ? C
-          : never
-        : never
-      browseStatic?: ResolvedTrack
-      browseConfig?: NativeBrowserConfiguration['routes'] extends
-        | (infer R)[]
-        | undefined
-        ? R extends { browseConfig?: infer C }
-          ? C
-          : never
-        : never
-    },
+    route: NativeRouteEntry,
     path: string,
     routeParams: Record<string, string>
   ): Promise<ResolvedTrack | undefined> {
@@ -668,55 +655,44 @@ export class BrowserManager {
    * Like the native resolve pipelines, the returned page is canonical
    * sectioned shape — `children` sugar is normalized away at this seam.
    */
-  private async resolveContent(
-    path: string
-  ): Promise<ResolvedTrack | undefined> {
+  private async resolveContent(path: string): Promise<ResolvedTrack> {
     const routes = this._configuration.routes
+    let matched:
+      | { route: NativeRouteEntry; params: Record<string, string> }
+      | undefined
 
     if (routes && routes.length > 0) {
-      // Convert routes array to record for SimpleRouter
-      const routePatterns: Record<
-        string,
-        {
-          browseCallback?: (typeof routes)[0]['browseCallback']
-          browseConfig?: (typeof routes)[0]['browseConfig']
-          browseStatic?: (typeof routes)[0]['browseStatic']
-        }
-      > = {}
-
+      const routePatterns: Record<string, NativeRouteEntry> = {}
       for (const route of routes) {
-        // Skip special routes
-        if (route.path.startsWith('__')) continue
-
-        routePatterns[route.path] = {
-          browseCallback: route.browseCallback,
-          browseConfig: route.browseConfig,
-          browseStatic: route.browseStatic
+        if (!route.path.startsWith('__') && !(route.path in routePatterns)) {
+          routePatterns[route.path] = route
         }
       }
 
-      // Try to match route
       const match = this.router.findBestMatch(path, routePatterns)
       if (match) {
-        const [matchedPattern, routeMatch] = match
-        const matchedRoute = routes.find((r) => r.path === matchedPattern)
-        if (matchedRoute) {
-          return this.resolveRouteContent(matchedRoute, path, routeMatch.params)
+        matched = {
+          route: routePatterns[match[0]]!,
+          params: match[1].params
         }
-      }
-
-      // Fall back to the custom __default__ route ('*') if configured
-      const defaultRoute = routes.find((r) => r.path === '__default__')
-      if (defaultRoute) {
-        return this.resolveRouteContent(defaultRoute, path, { path })
+      } else {
+        const defaultRoute = routes.find((r) => r.path === '__default__')
+        if (defaultRoute) {
+          matched = { route: defaultRoute, params: { path } }
+        }
       }
     }
 
-    // Implicit default — no matching route, fetch the path via the layered
-    // request → browse chain. Only attempt this when there's something to fetch
-    // (a configured request or browse layer, static or resolver); otherwise
-    // there's no content.
-    if (
+    if (matched) {
+      const content = await this.resolveRouteContent(
+        matched.route,
+        path,
+        matched.params
+      )
+      if (content) return content
+    } else if (
+      // Implicit default — no matching route, fetch the path via the layered
+      // request → browse chain when a request or browse layer is configured.
       this._configuration.request ||
       this._configuration.requestResolver ||
       this._configuration.browse ||
@@ -732,7 +708,9 @@ export class BrowserManager {
       )
     }
 
-    return undefined
+    throw Object.assign(new Error('Content not found'), {
+      code: 'content-not-found' satisfies NavigationErrorType
+    })
   }
 
   /**
@@ -827,7 +805,7 @@ export class BrowserManager {
       // Resolve the parent container to get all siblings
       const parentPath = BrowserPathHelper.stripTrackId(contextualPath)
       const parentResolvedTrack = await this.resolveContent(parentPath)
-      const rawSections = parentResolvedTrack?.sections
+      const rawSections = parentResolvedTrack.sections
 
       if (!rawSections || rawSections.every((s) => s.children.length === 0)) {
         console.warn('Parent has no children, cannot expand queue')

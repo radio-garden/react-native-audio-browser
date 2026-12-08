@@ -84,7 +84,6 @@ export class Player {
   protected _state: Playback = { state: State.None }
   protected _isStopped = false
   protected _loadInProgress = false
-  protected _pendingSeek: number | undefined
   /**
    * Headers for the track currently loaded, applied by the request filter
    * installed in `setupPlayer`. On the instance rather than per request so the
@@ -158,14 +157,16 @@ export class Player {
       throw new Error('Browser not supported.')
     }
 
-    // build dom element and attach shaka-player
+    // build dom element and attach shaka-player before appending so a failed
+    // attach() does not leak an orphaned <audio> element into the DOM.
     const element = document.createElement('audio')
     element.setAttribute('id', 'react-native-audio-browser')
-    document.body.appendChild(element)
-    this.element = element
 
     const player = new shaka.Player()
     await player.attach(element)
+
+    document.body.appendChild(element)
+    this.element = element
     this.player = player
 
     // Apply the media config's headers to Shaka's requests, as native does to
@@ -378,7 +379,6 @@ export class Player {
 
     if (!playbackSrc) {
       this._loadInProgress = false
-      this._pendingSeek = undefined
       const error: PlaybackError = {
         kind: 'unplayable',
         code: 'invalid_track',
@@ -399,9 +399,9 @@ export class Player {
         onLoaded?.(track)
 
         // Execute any pending seek that arrived during loading
-        if (this._pendingSeek !== undefined) {
-          this.requireElement().currentTime = this._pendingSeek
-          this._pendingSeek = undefined
+        if (attempt.pendingSeek !== undefined) {
+          this.requireElement().currentTime = attempt.pendingSeek
+          attempt.pendingSeek = undefined
         }
 
         // Auto-play if playWhenReady is true
@@ -412,12 +412,14 @@ export class Player {
       .catch((err: unknown) => {
         if (!attempt.isCurrent) return
         this._loadInProgress = false
-        this._pendingSeek = undefined
         this.onError(this.toNormalizedError(err))
       })
   }
 
-  public stop(onComplete?: () => void): void {
+  protected halt(
+    state: typeof State.Stopped | typeof State.None,
+    onComplete?: () => void
+  ): void {
     const player = this.requirePlayer()
 
     // Whatever was loading no longer owns the player: its continuations, at
@@ -430,9 +432,8 @@ export class Player {
     this.rememberResumePosition()
     this._isStopped = true
     this._loadInProgress = false
-    this._pendingSeek = undefined
     this.playWhenReady = false
-    this.state = { state: State.Stopped }
+    this.state = { state }
 
     player
       .unload()
@@ -441,6 +442,10 @@ export class Player {
         console.error('Error unloading player:', err)
         onComplete?.() // Still call onComplete so callers aren't left hanging
       })
+  }
+
+  public stop(onComplete?: () => void): void {
+    this.halt(State.Stopped, onComplete)
   }
 
   /**
@@ -617,8 +622,8 @@ export class Player {
   }
 
   public seekBy(offset: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = (this._pendingSeek ?? 0) + offset
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = (this._attempt.pendingSeek ?? 0) + offset
       return
     }
     const element = this.requireElement()
@@ -626,8 +631,8 @@ export class Player {
   }
 
   public seekTo(seconds: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = seconds
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = seconds
       return
     }
     const element = this.requireElement()

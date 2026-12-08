@@ -46,6 +46,7 @@ import type {
 } from '../specs/audio-browser.nitro'
 import type { ResolvedTrack, Track, TrackLoadEvent } from '../types'
 import type { NativeBrowserConfiguration } from '../types/browser-native'
+import type { State } from './TrackPlayer/State'
 import { getTrackIdentity } from '../utils/getTrackIdentity'
 import {
   BrowserManager,
@@ -713,6 +714,12 @@ export class NativeAudioBrowser
     }
   }
 
+  private pendingTransitionFrom?: {
+    lastTrack: Track | undefined
+    lastIndex: number | undefined
+    lastPosition: number
+  }
+
   /**
    * Everything native does in its media-item transition, all of it before any
    * network work: announce the new track, publish its now-playing metadata,
@@ -726,17 +733,20 @@ export class NativeAudioBrowser
    * `getActiveTrack()` on the loading edge depends on.
    */
   private transitionTo(track: Track): void {
+    const from = this.pendingTransitionFrom
+    this.pendingTransitionFrom = undefined
     const element = this.requireElement()
-    const lastTrack = this.current
-    const lastPosition = element.currentTime
-    const lastIndex = this.queue.lastIndex
+    const lastTrack = from ? from.lastTrack : this.current
+    const lastPosition = from ? from.lastPosition : element.currentTime
+    const lastIndex = from ? from.lastIndex : this.queue.lastIndex
     const currentIndex = this.queue.currentIndex
 
     // A re-prepare of the item already current is not a transition, and must
     // not be announced as one: ExoPlayer's `prepare()` does not re-fire
     // `onMediaItemTransition` for an unchanged media item, so a consumer that
-    // resets on a track change would have its UI wiped by every retry. The
-    // `lastTrack === track` payload was the tell.
+    // resets on a track change would have its UI wiped by every retry.
+    // `setQueue()` clears `this.current` first, so replacing the queue with the
+    // same track still announces a transition.
     const isTransition = this.current !== track
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
@@ -825,7 +835,6 @@ export class NativeAudioBrowser
     // Set loading flag early so seekTo() calls during async URL resolution
     // are captured as pending seeks rather than silently dropped
     this._loadInProgress = true
-    this._pendingSeek = undefined
 
     this.transitionTo(track)
 
@@ -878,7 +887,6 @@ export class NativeAudioBrowser
       // awaits between the guard above and `super.load()`, so the attempt
       // cannot have changed. Add an await there and this needs the check back.
       this._loadInProgress = false
-      this._pendingSeek = undefined
       console.error('Error loading track:', error)
       const message =
         error instanceof Error ? error.message : 'Failed to load track'
@@ -1054,10 +1062,13 @@ export class NativeAudioBrowser
     this.clearSleepTimerIfFading()
   }
 
-  override stop(): void {
-    // `Player.stop()` cancels the load attempt, so an in-flight load's
-    // continuation cannot re-arm the player and revive it out of Stopped.
-    super.stop()
+  protected override halt(
+    state: typeof State.Stopped | typeof State.None,
+    onComplete?: () => void
+  ): void {
+    // `Player.halt()` cancels the load attempt, so an in-flight load's
+    // continuation cannot re-arm the player and revive it.
+    super.halt(state, onComplete)
     this.clearSleepTimerIfFading()
   }
 
@@ -1095,6 +1106,10 @@ export class NativeAudioBrowser
 
   // MARK: Queue management
   setQueue(tracks: Track[], startIndex?: number, startPosition?: number): void {
+    const previousTrack = this.current
+    const previousIndex = this.queue.currentIndex
+    const previousPosition = this.element?.currentTime ?? 0
+
     this.stop()
     // Clear stale references from previous queue
     this.current = undefined
@@ -1118,7 +1133,16 @@ export class NativeAudioBrowser
     this.emitQueueChanged()
 
     if (startIndex !== undefined && this.queue.getTrack(startIndex)) {
-      this.skip(startIndex, startPosition)
+      this.pendingTransitionFrom = {
+        lastTrack: previousTrack,
+        lastIndex: previousIndex,
+        lastPosition: previousPosition
+      }
+      try {
+        this.skip(startIndex, startPosition)
+      } finally {
+        this.pendingTransitionFrom = undefined
+      }
     }
   }
 
