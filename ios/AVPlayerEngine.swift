@@ -22,7 +22,7 @@ final class AVPlayerEngine: PlayerEngine {
   private let silentAudioPrimer = SilentAudioPrimer()
   private let audioTap: (any AudioTapDriver)?
 
-  private var avPlayer = AVPlayer()
+  private var avPlayer: AVPlayer
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
   private var desiredVolume: Float = 1
@@ -62,7 +62,12 @@ final class AVPlayerEngine: PlayerEngine {
       },
       formatter: nowPlayingFormatter,
     )
-    remoteCommandController = RemoteCommandController(callbacks: callbacks)
+    let avPlayer = AVPlayer()
+    self.avPlayer = avPlayer
+    remoteCommandController = RemoteCommandController(
+      remoteCommandCenter: nowPlayingInfoController.linkPlayer(avPlayer),
+      callbacks: callbacks,
+    )
     mediaLoader = MediaLoader { [weak resolver] src, track in
       await resolver?.resolveMediaUrl(src, track: track) ?? MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
     }
@@ -208,6 +213,7 @@ final class AVPlayerEngine: PlayerEngine {
     playerObserver?.invalidate()
     nowPlayingInfoController.unlinkPlayer()
     avPlayer = AVPlayer()
+    remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
     setUpAVPlayer()
   }
 
@@ -216,7 +222,6 @@ final class AVPlayerEngine: PlayerEngine {
     avPlayer.allowsExternalPlayback = false
     avPlayer.automaticallyWaitsToMinimizeStalling = bufferDurationMs == 0
     playerObserver = PlayerObserver(player: avPlayer) { [weak self] in self?.playerDidEmit($0) }
-    remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
     avPlayer.defaultRate = rate
     if let audioTap {
       audioTap.observe(avPlayer) { $0 is NowPlayingCarrierItem }
