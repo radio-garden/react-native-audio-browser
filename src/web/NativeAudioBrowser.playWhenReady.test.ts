@@ -15,6 +15,7 @@ class TestBrowser extends NativeAudioBrowser {
     super()
     // Minimal fakes so transport calls run without setupPlayer/DOM.
     this.element = {
+      buffered: { length: 0 },
       play: () => {
         this.playCalls++
         return Promise.resolve()
@@ -301,6 +302,9 @@ describe('NativeAudioBrowser sleep-fade halt order', () => {
       constructor() {
         super()
         this.element = {
+          buffered: { length: 0 },
+          currentTime: 0,
+          duration: 0,
           play: () => Promise.resolve(),
           pause: () => {
             order.push('pause')
@@ -335,6 +339,9 @@ describe('NativeAudioBrowser sleep-fade halt order', () => {
       constructor() {
         super()
         this.element = {
+          buffered: { length: 0 },
+          currentTime: 0,
+          duration: 0,
           play: () => Promise.resolve(),
           pause: () => {
             order.push('pause')
