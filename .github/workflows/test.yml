@@ -234,6 +234,12 @@ jobs:
           path: ~/.m2/repository/org/robolectric
           key: ${{ runner.os }}-robolectric-${{ steps.robolectric.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Lint catches what compiles but breaks at run time, such as a call above minSdk that no
+      # version check guards.
+      - name: Lint
+        working-directory: apps/example-native/android
+        run: ./gradlew :react-native-audio-browser:lintDebug --no-daemon --build-cache
+
       # The example app builds with Cast; this compiles the library the way an app without it does.
       - name: Compile without Cast
         working-directory: apps/example-native/android
@@ -244,7 +250,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-test-report
-          path: android/build/reports/tests/
+          path: |
+            android/build/reports/tests/
+            android/build/reports/lint-results-debug.html
 
       - name: Stop Gradle daemon
         if: always()

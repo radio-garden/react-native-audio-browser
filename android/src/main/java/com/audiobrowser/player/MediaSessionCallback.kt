@@ -176,7 +176,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       Timber.d("Favorite button tapped - toggle applied=$applied")
       return Futures.immediateFuture(
         SessionResult(
-          if (applied) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_INVALID_STATE
+          if (applied) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE
         )
       )
     }
@@ -198,7 +198,7 @@ class MediaSessionCallback(private val player: Player, searchAvailable: Boolean)
       val applied = player.setActiveTrackFavorited(favorited)
       return Futures.immediateFuture(
         SessionResult(
-          if (applied) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_INVALID_STATE
+          if (applied) SessionResult.RESULT_SUCCESS else SessionError.ERROR_INVALID_STATE
         )
       )
     }
