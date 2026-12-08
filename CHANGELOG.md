@@ -1,3 +1,40 @@
+## [1.0.0-next.36](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.35...v1.0.0-next.36) (2026-12-08)
+
+### Bug Fixes
+
+* **ios:** keep remote command targets across option updates ([7969f79](https://github.com/radio-garden/react-native-audio-browser/commit/7969f79555d13fbd1a80cc9fb4f44d2ef4a9aa7d))
+* **ios:** keep the now-playing session across player reloads ([86188f0](https://github.com/radio-garden/react-native-audio-browser/commit/86188f0b14aa6a054cbc02a7642a073b8e3e146c))
+* **ios:** never remove a remote command target from a live center ([ef81f13](https://github.com/radio-garden/react-native-audio-browser/commit/ef81f13e835b797ff594a3da3e53b491d68024ec))
+* **web:** build the player once when setupPlayer() calls overlap ([4142fda](https://github.com/radio-garden/react-native-audio-browser/commit/4142fdaa26d6b25722bfb640b0e146de188b51f5))
+* **web:** clamp setVolume to 0–1 instead of throwing ([0496887](https://github.com/radio-garden/react-native-audio-browser/commit/0496887c8370cd48389107d36ce4cb5f84535e03))
+* **web:** clear the tabs when the browser is configured without them ([a0a309f](https://github.com/radio-garden/react-native-audio-browser/commit/a0a309f5a915919888bff732fcdfad2baa573318)), closes [#349](https://github.com/radio-garden/react-native-audio-browser/issues/349)
+* **web:** follow the play intent when the browser pauses or resumes the audio ([311822e](https://github.com/radio-garden/react-native-audio-browser/commit/311822ea880e341c516da243ef4ad3f194f73e4e))
+* **web:** guard an outside pause and an outside resume alike ([ccebb0f](https://github.com/radio-garden/react-native-audio-browser/commit/ccebb0f589ec8cb45349820d1c42a5147d7b28f3))
+* **web:** hydrate a track load() gets when the queue has no current entry ([47d7106](https://github.com/radio-garden/react-native-audio-browser/commit/47d71068696634da2aff336f388bd96078331a66))
+* **web:** hydrate favorites and resolve artwork for tracks from add() and load() ([ca849d8](https://github.com/radio-garden/react-native-audio-browser/commit/ca849d89c81ceefd4d1bff61e2d76eb086142a31))
+* **web:** keep the intent after stop() when the element resumes from outside ([5d6149c](https://github.com/radio-garden/react-native-audio-browser/commit/5d6149cc9fe748fc467f995389a2e23d7dcce14d))
+* **web:** keep the shuffle order when shuffle is enabled while already on ([f785168](https://github.com/radio-garden/react-native-audio-browser/commit/f78516894e8a7e3288c309587010b823746628d8))
+* **web:** leave the intent alone on a pause event a play() has overtaken ([f407c49](https://github.com/radio-garden/react-native-audio-browser/commit/f407c4943c79662e0f95ae344c3a26ea3fd03588))
+* **web:** log an error when setVolume ignores a NaN level ([3cee2bd](https://github.com/radio-garden/react-native-audio-browser/commit/3cee2bd7b9c9ff8681f0dbd2f8403e984f75ce44))
+* **web:** read -1 from getQueueVersion() before the player is set up ([9fe4bed](https://github.com/radio-garden/react-native-audio-browser/commit/9fe4bed7d263244c0392de55417bee28ceb8e5d1))
+* **web:** register the Media Session handlers at setupPlayer() ([22158fb](https://github.com/radio-garden/react-native-audio-browser/commit/22158fb6f67cc21993abb5cd969c196cf8c262ae))
+* **web:** reload a failed track on a skip to the active index ([397a725](https://github.com/radio-garden/react-native-audio-browser/commit/397a725d3dfdb43c079e980fdd4375ec1e858931))
+* **web:** report a 2xx browse response that does not parse as http-error ([37a98d7](https://github.com/radio-garden/react-native-audio-browser/commit/37a98d71f0e9e1b7683536bffa5f888ae187a0e9))
+* **web:** throw on a fractional index in add and move ([1991627](https://github.com/radio-garden/react-native-audio-browser/commit/199162758f8879c54d1e9494287045bb104cf35a)), closes [#369](https://github.com/radio-garden/react-native-audio-browser/issues/369)
+* **web:** throw on a NaN index in add and move, instead of corrupting the queue ([223c472](https://github.com/radio-garden/react-native-audio-browser/commit/223c47245220dc6a295a76643c480d739e4a9718)), closes [#369](https://github.com/radio-garden/react-native-audio-browser/issues/369)
+
+### Code Refactors
+
+* **ios:** build the now-playing session through a seam ([085e8be](https://github.com/radio-garden/react-native-audio-browser/commit/085e8be241ab57b24872915a2170404618edd001))
+* **web:** await the decoder so a rejecting one is http-error too ([a8ba6fd](https://github.com/radio-garden/react-native-audio-browser/commit/a8ba6fdd8a6294d173441b20a33d6e2cf55ae77e))
+* **web:** name the idle state that re-prepare and skip share ([e968c36](https://github.com/radio-garden/react-native-audio-browser/commit/e968c36bbdc0bf233bd17f5383eaec30cd285573))
+* **web:** raise each request failure once in HttpClient ([7895e5d](https://github.com/radio-garden/react-native-audio-browser/commit/7895e5d3fe678980bf05dcdcdf7d4e4401406393))
+
+### Documentation
+
+* **web:** limit the setVolume NaN rule to iOS and web ([115924d](https://github.com/radio-garden/react-native-audio-browser/commit/115924de58ce42057e08a11920b0e09cc91e0cb0))
+* **web:** say that insert's fraction check differs from native ([d1adec8](https://github.com/radio-garden/react-native-audio-browser/commit/d1adec85ca9e22b35945efee608c46a92c1dc37a))
+
 ## [1.0.0-next.35](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.34...v1.0.0-next.35) (2026-12-08)
 
 ### Bug Fixes
