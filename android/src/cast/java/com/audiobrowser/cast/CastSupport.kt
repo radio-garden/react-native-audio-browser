@@ -25,6 +25,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.PendingResult
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import timber.log.Timber
 
 private fun receiverOrDefault(receiverApplicationId: String?) =
@@ -64,14 +65,27 @@ internal fun createCastRemote(context: Context, receiverApplicationId: String?):
   }
   val player =
     RemoteCastPlayer.Builder(context).setMediaItemConverter(SendingMediaItemConverter()).build()
-  return SdkCastRemote(Cast.getSingletonInstance(context), player) { onRegained ->
-    val connectivity = context.getSystemService(ConnectivityManager::class.java)
-    val callback =
-      object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = onRegained()
+  return SdkCastRemote(Cast.getSingletonInstance(context), player, defaultNetworkWatch(context))
+}
+
+internal fun defaultNetworkWatch(context: Context): NetworkWatch = NetworkWatch { onRegained ->
+  val connectivity =
+    context.getSystemService(ConnectivityManager::class.java) ?: return@NetworkWatch {}
+  val main = Handler(Looper.getMainLooper())
+  val stopped = AtomicBoolean(false)
+  val notify = Runnable { if (!stopped.get()) onRegained() }
+  val callback =
+    object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        if (!stopped.get()) main.post(notify)
       }
-    connectivity.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
-    return@SdkCastRemote { connectivity.unregisterNetworkCallback(callback) }
+    }
+  connectivity.registerDefaultNetworkCallback(callback)
+  return@NetworkWatch {
+    if (stopped.compareAndSet(false, true)) {
+      main.removeCallbacks(notify)
+      connectivity.unregisterNetworkCallback(callback)
+    }
   }
 }
 
