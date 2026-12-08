@@ -24,6 +24,7 @@ import type {
   SleepTimerChangedEvent,
   FavoriteChangedEvent,
   NativeGate,
+  NativeGateReason,
   NativeGateRequest,
   GateDecision,
   GateEvent,
@@ -1274,7 +1275,7 @@ export class NativeAudioBrowser
 
   // MARK: Gate (no-op — web has no external browse surfaces)
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  setGate(_gate: NativeGate | undefined, _hasResolver: boolean): void {}
+  setGate(_gate: NativeGate | undefined, _resolves: NativeGateReason[]): void {}
 
   clearGate(): void {}
 

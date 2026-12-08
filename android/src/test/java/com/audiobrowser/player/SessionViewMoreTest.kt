@@ -10,6 +10,7 @@ import com.audiobrowser.TestFixtures
 import com.audiobrowser.TestFixtures.sectionStyle
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.buildService
 import com.audiobrowser.session
 import com.audiobrowser.util.ArtworkUris
@@ -80,7 +81,7 @@ class SessionViewMoreTest {
           when {
             it.method.name == "getConfiguration" -> configuration
             it.method.name.startsWith("getBrowserManager") -> browserManager
-            it.method.name == "gateDecision" -> AudioBrowser.GateOutcome(false, null)
+            it.method.name == "gateDecision" -> GateOutcome(false, null)
             else -> RETURNS_DEFAULTS.answer(it)
           }
         },

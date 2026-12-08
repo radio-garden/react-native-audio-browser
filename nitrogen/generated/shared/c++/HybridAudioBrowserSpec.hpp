@@ -87,6 +87,8 @@ namespace margelo::nitro::audiobrowser { struct NavigationError; }
 namespace margelo::nitro::audiobrowser { struct FailedRequestCount; }
 // Forward declaration of `Gate` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Gate; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `NativeSetupPlayerOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeSetupPlayerOptions; }
 // Forward declaration of `NativeUpdateOptions` to properly resolve imports.
@@ -146,6 +148,7 @@ namespace margelo::nitro::audiobrowser { enum class BatteryOptimizationStatus; }
 #include "NavigationError.hpp"
 #include "FailedRequestCount.hpp"
 #include "Gate.hpp"
+#include "NativeGateReason.hpp"
 #include "NativeSetupPlayerOptions.hpp"
 #include "NativeUpdateOptions.hpp"
 #include "Progress.hpp"
@@ -308,7 +311,7 @@ namespace margelo::nitro::audiobrowser {
       virtual void invalidateAllContent() = 0;
       virtual void setFavorites(const std::vector<std::string>& favorites) = 0;
       virtual std::vector<FailedRequestCount> takeRequestsFailedBeforeRegistration() = 0;
-      virtual void setGate(const std::optional<Gate>& gate, bool hasResolver) = 0;
+      virtual void setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) = 0;
       virtual void clearGate() = 0;
       virtual bool isCarConnected() = 0;
       virtual std::shared_ptr<Promise<void>> setupPlayer(const NativeSetupPlayerOptions& options) = 0;

@@ -9,7 +9,7 @@ struct BrowseGateTests {
 
   private func resolvedGate(_ resolve: @escaping @MainActor (NativeGateRequest) async throws -> GateDecision) -> BrowseGate {
     let gate = BrowseGate()
-    gate.set(chrome: nil, hasResolver: true)
+    gate.set(chrome: nil, resolves: [.browse, .search, .play])
     gate.resolve = resolve
     return gate
   }
@@ -48,6 +48,22 @@ struct BrowseGateTests {
     #expect(reports == 0)
   }
 
+  /// @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it
+  @Test func aKindTheResolverDoesNotListIsGatedWithTheDefaultWithoutAsking() async {
+    let gate = BrowseGate()
+    gate.set(chrome: Gate(title: "Premium", message: nil), resolves: [.search])
+    var asked = 0
+    gate.resolve = { _ in
+      asked += 1
+      return GateDecision(gated: false, gate: nil)
+    }
+    let browse = NativeGateRequest(reason: .browse, path: "/a", search: nil, tracks: nil)
+    #expect(await gate.decide(browse)?.title == "Premium")
+    #expect(asked == 0)
+    #expect(await gate.decide(request) == nil)
+    #expect(asked == 1)
+  }
+
   // MARK: - allowsPlay
 
   private let track = Track(id: "a", src: "https://example.com/a.mp3", title: "A")
@@ -58,10 +74,23 @@ struct BrowseGateTests {
   }
 
   /// @canon spec-only-a-resolver-refuses-a-play-request
-  @Test func aFixedGateAllowsPlay() async {
+  @Test func aGateWithoutAResolverAllowsPlay() async {
     let gate = BrowseGate()
-    gate.set(chrome: Gate(title: "Premium", message: nil), hasResolver: false)
+    gate.set(chrome: Gate(title: "Premium", message: nil), resolves: [])
     #expect(await gate.allowsPlay([track]))
+  }
+
+  /// @canon spec-only-a-resolver-refuses-a-play-request
+  @Test func aResolverThatDoesNotListPlayAllowsItWithoutAsking() async {
+    var asked = 0
+    let gate = BrowseGate()
+    gate.set(chrome: nil, resolves: [.browse, .search])
+    gate.resolve = { _ in
+      asked += 1
+      return GateDecision(gated: true, gate: nil)
+    }
+    #expect(await gate.allowsPlay([track]))
+    #expect(asked == 0)
   }
 
   /// @canon spec-the-resolver-sees-the-tracks-it-decides

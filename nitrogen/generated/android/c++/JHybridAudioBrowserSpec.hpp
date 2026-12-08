@@ -177,7 +177,7 @@ namespace margelo::nitro::audiobrowser {
     void invalidateAllContent() override;
     void setFavorites(const std::vector<std::string>& favorites) override;
     std::vector<FailedRequestCount> takeRequestsFailedBeforeRegistration() override;
-    void setGate(const std::optional<Gate>& gate, bool hasResolver) override;
+    void setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) override;
     void clearGate() override;
     bool isCarConnected() override;
     std::shared_ptr<Promise<void>> setupPlayer(const NativeSetupPlayerOptions& options) override;

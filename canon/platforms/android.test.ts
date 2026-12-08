@@ -9,6 +9,13 @@ import { android } from './runners'
 android('NavigateTrackTest › a track whose contextual path does not expand plays alone', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/browser/BrowseGateTest.kt
+ *
+ * @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it
+ */
+android('BrowseGateTest › a kind the resolver does not resolve is gated with the default chrome without asking', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerBuildApiRequestTest.kt
  *
  * @canon spec-a-layers-static-path-keeps-the-base-path

@@ -79,7 +79,7 @@ public protocol HybridAudioBrowserSpec_protocol: HybridObject {
   func invalidateAllContent() throws -> Void
   func setFavorites(favorites: [String]) throws -> Void
   func takeRequestsFailedBeforeRegistration() throws -> [FailedRequestCount]
-  func setGate(gate: Gate?, hasResolver: Bool) throws -> Void
+  func setGate(gate: Gate?, resolves: [NativeGateReason]) throws -> Void
   func clearGate() throws -> Void
   func isCarConnected() throws -> Bool
   func setupPlayer(options: NativeSetupPlayerOptions) throws -> Promise<Void>
