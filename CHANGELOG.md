@@ -1,3 +1,13 @@
+## [1.0.0-next.34](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.33...v1.0.0-next.34) (2026-12-08)
+
+### Bug Fixes
+
+* **web:** align URL building, route errors, player setup, and queue state with native ([632ba96](https://github.com/radio-garden/react-native-audio-browser/commit/632ba9694bcc056063b300b41516a64b633bea14))
+
+### Code Refactors
+
+* **web:** own pendingSeek on LoadAttempt and simplify BrowserManager ([f927874](https://github.com/radio-garden/react-native-audio-browser/commit/f9278742ccb1304b23e917d9484d1b786ebeb362))
+
 ## [1.0.0-next.33](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.32...v1.0.0-next.33) (2026-12-08)
 
 ### Bug Fixes
