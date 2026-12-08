@@ -351,6 +351,28 @@ class OutputMonitorLegacyThreadingTest {
   }
 
   @Test
+  fun `on API below 33, foregrounding reads once and schedules no poll loop`() {
+    val audioManager = mock(AudioManager::class.java)
+    val getDevicesCalls = AtomicInteger(0)
+    `when`(audioManager.getDevices(anyInt())).thenAnswer {
+      getDevicesCalls.incrementAndGet()
+      arrayOf(fakeDevice(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Speaker"))
+    }
+    @Suppress("DEPRECATION") `when`(audioManager.isBluetoothA2dpOn).thenReturn(false)
+
+    val monitor = track(OutputMonitor(contextWith(audioManager), Executor(Runnable::run)))
+    monitor.start()
+    idleMain()
+    monitor.onStart(owner)
+    idleMain()
+
+    assertEquals(1, getDevicesCalls.get())
+
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+    assertEquals(1, getDevicesCalls.get())
+  }
+
+  @Test
   fun `an AudioManager exception does not break subsequent reads`() {
     val audioManager = mock(AudioManager::class.java)
     val calls = AtomicInteger(0)

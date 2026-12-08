@@ -92,9 +92,9 @@ class OutputMonitor internal constructor(context: Context, private val worker: E
 
   private val remoteOutputListener = { scheduleRecompute("remote-output") }
 
-  // A manual reroute to an already-connected device emits no public event: AudioDeviceCallback is
-  // add/remove only, AudioPlaybackCallback start/stop only, and getAudioDevicesForAttributes has no
-  // listener. Polling catches it even when nothing plays. Scheduled only in the foreground.
+  // API 33+ only: a manual reroute to an already-connected device emits no public event
+  // (AudioDeviceCallback is add/remove only and getAudioDevicesForAttributes has no listener).
+  // Below 33 the legacy heuristic cannot see such a reroute, so polling adds nothing.
   private val poll =
     object : Runnable {
       override fun run() {
@@ -128,8 +128,10 @@ class OutputMonitor internal constructor(context: Context, private val worker: E
   override fun onStart(owner: LifecycleOwner) {
     if (destroyed) return
     scheduleRecompute("foreground")
-    mainHandler.removeCallbacks(poll)
-    mainHandler.postDelayed(poll, POLL_INTERVAL_MS)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      mainHandler.removeCallbacks(poll)
+      mainHandler.postDelayed(poll, POLL_INTERVAL_MS)
+    }
   }
 
   // The device callback stays registered in the background; only the poll stops.
