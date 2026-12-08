@@ -422,7 +422,9 @@ export class Player {
 
         // Execute any pending seek that arrived during loading
         if (attempt.pendingSeek !== undefined) {
-          this.requireElement().currentTime = attempt.pendingSeek
+          const element = this.requireElement()
+          const { position = element.currentTime, offset } = attempt.pendingSeek
+          element.currentTime = position + offset
           attempt.pendingSeek = undefined
         }
 
@@ -674,7 +676,10 @@ export class Player {
 
   public seekBy(offset: number): void {
     if (this._loadInProgress && this._attempt) {
-      this._attempt.pendingSeek = (this._attempt.pendingSeek ?? 0) + offset
+      this._attempt.pendingSeek = {
+        position: this._attempt.pendingSeek?.position,
+        offset: (this._attempt.pendingSeek?.offset ?? 0) + offset
+      }
       return
     }
     const element = this.requireElement()
@@ -683,7 +688,7 @@ export class Player {
 
   public seekTo(seconds: number): void {
     if (this._loadInProgress && this._attempt) {
-      this._attempt.pendingSeek = seconds
+      this._attempt.pendingSeek = { position: seconds, offset: 0 }
       return
     }
     const element = this.requireElement()

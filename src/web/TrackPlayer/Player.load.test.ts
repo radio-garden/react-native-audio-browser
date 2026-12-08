@@ -46,6 +46,14 @@ class LoadTestPlayer extends Player {
   get currentTime(): number {
     return this.element?.currentTime ?? 0
   }
+
+  get position(): number {
+    return this.requireElement().currentTime
+  }
+
+  set position(seconds: number) {
+    this.requireElement().currentTime = seconds
+  }
 }
 
 const track = (n: number): Track =>
@@ -91,6 +99,36 @@ describe('Player.load rejection staleness', () => {
     await tick()
 
     expect(player.read().state).toBe('error')
+  })
+})
+
+describe('Player.seekBy during a load', () => {
+  it('offsets the position the load starts at', async () => {
+    const player = new LoadTestPlayer()
+    player.load(track(1), () => player.seekTo(30))
+    player.seekBy(10)
+
+    player.resolveLoad(0)
+    await tick()
+
+    expect(player.position).toBe(40)
+  })
+
+  it('offsets the position play() resumes at after stop()', async () => {
+    const player = new LoadTestPlayer()
+    player.load(track(1))
+    player.resolveLoad(0)
+    await tick()
+    player.position = 300
+    player.stop()
+    player.position = 0
+
+    player.play()
+    player.seekBy(15)
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.position).toBe(315)
   })
 })
 
