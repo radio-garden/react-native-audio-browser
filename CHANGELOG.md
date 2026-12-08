@@ -1,3 +1,9 @@
+## [1.0.0-next.33](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.32...v1.0.0-next.33) (2026-12-08)
+
+### Bug Fixes
+
+* **android:** use API 24 default network callback for Cast ([fa3d3f7](https://github.com/radio-garden/react-native-audio-browser/commit/fa3d3f70e7c9ddb4a4f2e036a70fc7604f616b96))
+
 ## [1.0.0-next.32](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.31...v1.0.0-next.32) (2026-12-08)
 
 ### Features
