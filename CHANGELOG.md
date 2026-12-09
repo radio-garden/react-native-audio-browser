@@ -1,3 +1,13 @@
+## [1.0.0-next.38](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.37...v1.0.0-next.38) (2026-12-09)
+
+### Bug Fixes
+
+* **android:** run OutputMonitor AudioManager calls off the main thread ([def699a](https://github.com/radio-garden/react-native-audio-browser/commit/def699af74d5b39a50edc81f63c2758a3f35006f))
+
+### Performance Improvements
+
+* **android:** skip OutputMonitor foreground polling below API 33 ([c4f8a09](https://github.com/radio-garden/react-native-audio-browser/commit/c4f8a09cb32648d9e35d2e1e081e951ef87a8278))
+
 ## [1.0.0-next.37](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.36...v1.0.0-next.37) (2026-12-08)
 
 ### Bug Fixes
