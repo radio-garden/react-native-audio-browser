@@ -5,8 +5,9 @@ import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.util.FALLBACK_TIMEOUT
 import com.audiobrowser.util.JsPromise
 import com.margelo.nitro.audiobrowser.FormatNowPlayingParams
-import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams
+import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams
 import com.margelo.nitro.audiobrowser.NowPlayingUpdate
+import com.margelo.nitro.audiobrowser.PlaybackState
 import java.util.concurrent.TimeoutException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
@@ -25,22 +26,28 @@ import org.robolectric.RuntimeEnvironment
 /** The now-playing formatter as setup hands it to the updater, unwrapped from the Nitro Func. */
 @RunWith(RobolectricTestRunner::class)
 class NowPlayingFormatterTest {
-  private val js = JsPromise<NowPlayingUpdate?>()
+  private val js = JsPromise<NowPlayingUpdate>()
   private val player =
     Player(RuntimeEnvironment.getApplication()).apply {
       setup(
         PlayerSetupOptions(
           nowPlayingMetadataFormatter =
-            Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams {
-              js.promise
-            }
+            Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams { js.promise }
         )
       )
     }
 
   @After fun release() = player.exoPlayer.release()
 
-  private val params = FormatNowPlayingParams(TestFixtures.track("Station"), null, true, null, null)
+  private val params =
+    FormatNowPlayingParams(
+      TestFixtures.track("Station"),
+      null,
+      true,
+      PlaybackState.PLAYING,
+      null,
+      null,
+    )
 
   @Test
   fun `a formatter answering inside the timeout lands its answer`() =

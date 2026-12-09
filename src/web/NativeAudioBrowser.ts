@@ -24,6 +24,7 @@ import type {
   SleepTimerChangedEvent,
   FavoriteChangedEvent,
   NativeGate,
+  NativeGateReason,
   NativeGateRequest,
   GateDecision,
   GateEvent,
@@ -36,21 +37,21 @@ import type {
   BatteryOptimizationStatus,
   BatteryOptimizationStatusChangedEvent,
   BatteryWarningPendingChangedEvent,
+  FailedRequestCount,
   NativeSetupPlayerOptions
 } from '../features'
 import type {
   AudioBrowser as AudioBrowserSpec,
   Output
 } from '../specs/audio-browser.nitro'
-import type {
-  ResolvedTrack,
-  Track,
-  TrackLoadEvent,
-  TransformableRequestConfig
-} from '../types'
+import type { ResolvedTrack, Track, TrackLoadEvent } from '../types'
 import type { NativeBrowserConfiguration } from '../types/browser-native'
+import type { State } from './TrackPlayer/State'
 import { getTrackIdentity } from '../utils/getTrackIdentity'
-import { BrowserManager } from './browser/BrowserManager'
+import {
+  BrowserManager,
+  DisabledOnLinkedPageError
+} from './browser/BrowserManager'
 import { classifyTrackNavigation } from './browser/classifyTrackNavigation'
 import { FavoriteManager } from './browser/FavoriteManager'
 import { NavigationErrorManager } from './browser/NavigationErrorManager'
@@ -68,6 +69,9 @@ import { QueuePlayer, SleepTimerManager, VolumeFader } from './TrackPlayer'
 import { PlaybackTimer } from './TrackPlayer/PlaybackTimer'
 import { derivePlayingState } from './TrackPlayer/PlayingStateFactory'
 import { BrowserPathHelper } from './util/BrowserPathHelper'
+
+/** Native's now-playing artwork size, so `imageQueryParams` ask for the same image. */
+const SESSION_ARTWORK_SIZE_PX = 1200
 
 /**
  * Web implementation of AudioBrowser (unified browser + player)
@@ -103,6 +107,8 @@ export class NativeAudioBrowser
   private optionsManager: OptionsManager
   private nowPlayingManager: NowPlayingManager
   private remoteCommands: RemoteCommandController
+  /** The current track's artwork for the OS media controls, once resolved. */
+  private sessionArtworkUri: string | undefined
 
   // Player state
   private progressTimer = new PlaybackTimer()
@@ -311,6 +317,7 @@ export class NativeAudioBrowser
     this.onPlaybackChanged(newState)
     this.refreshPlayingState()
     this.remoteCommands.syncPlaybackState()
+    this.syncPositionState()
 
     if (newState.state === 'error' && newState.error) {
       this.onPlaybackError({ error: newState.error })
@@ -349,7 +356,49 @@ export class NativeAudioBrowser
    */
   private publishNowPlaying(metadata: NowPlayingMetadata): void {
     this.onNowPlayingChanged(metadata)
-    this.remoteCommands.setMetadata(metadata)
+    this.publishSessionMetadata(metadata)
+  }
+
+  /**
+   * Shows no artwork until the current track's has resolved, as iOS does,
+   * rather than the raw `artwork`, which the config may not leave a loadable
+   * URL.
+   */
+  private publishSessionMetadata(metadata: NowPlayingMetadata): void {
+    this.remoteCommands.setMetadata({
+      ...metadata,
+      artwork: this.sessionArtworkUri
+    })
+  }
+
+  /**
+   * Resolves `track`'s artwork at native's now-playing size, falling back to
+   * its own `artworkSource` as native does, then republishes the OS metadata
+   * if `track` is still current.
+   */
+  private async resolveSessionArtwork(track: Track): Promise<void> {
+    const { nowPlayingArtwork, artwork } = this.browserManager.configuration
+    const source = await this.browserManager.resolveArtworkSource(
+      track,
+      { width: SESSION_ARTWORK_SIZE_PX, height: SESSION_ARTWORK_SIZE_PX },
+      nowPlayingArtwork ?? artwork
+    )
+    if (this.current !== track) return
+    this.sessionArtworkUri = source?.uri ?? track.artworkSource?.uri
+    const nowPlaying = this.getNowPlaying()
+    if (nowPlaying) this.publishSessionMetadata(nowPlaying)
+  }
+
+  protected override onPlaybackClockChanged(): void {
+    // Whether buffering reads as paused depends on the duration.
+    this.remoteCommands.syncPlaybackState()
+    this.syncPositionState()
+  }
+
+  private syncPositionState(): void {
+    // The state can change before setup has built the element.
+    if (!this.element) return
+    this.remoteCommands.syncPositionState()
   }
 
   protected setupProgressUpdates(interval?: number) {
@@ -368,7 +417,6 @@ export class NativeAudioBrowser
           ...progress,
           track: this.queue.currentIndex || 0
         })
-        this.remoteCommands.updateProgress()
       }
     )
   }
@@ -448,15 +496,21 @@ export class NativeAudioBrowser
     // holds the same identity more than once. The identity match remains for
     // index-less paths (e.g. pre-stamp persisted state); an index-stamped path
     // with no exact match falls through to expansion, which re-scopes the
-    // queue to the tapped section.
+    // queue to the tapped section, unless it names the playing track, which
+    // the page may have moved.
     const queue = this.getQueue()
     let index = queue.findIndex((t) => t.path != null && t.path === track.path)
-    if (
-      index < 0 &&
-      track.path != null &&
-      BrowserPathHelper.extractIndex(track.path) === undefined
-    ) {
-      index = queue.findIndex((t) => getTrackIdentity(t) === trackId)
+    if (index < 0 && track.path != null) {
+      const current = this.queue.currentIndex
+      if (BrowserPathHelper.extractIndex(track.path) === undefined) {
+        index = queue.findIndex((t) => getTrackIdentity(t) === trackId)
+      } else if (
+        current !== undefined &&
+        queue[current] &&
+        getTrackIdentity(queue[current]) === trackId
+      ) {
+        index = current
+      }
     }
 
     if (index < 0) {
@@ -500,7 +554,7 @@ export class NativeAudioBrowser
    * Async implementation of track navigation with queue expansion support.
    * Matches Android's MediaSessionCallback behavior.
    */
-  private async navigateTrackAsync(track: Track): Promise<void> {
+  protected async navigateTrackAsync(track: Track): Promise<void> {
     try {
       // A disabled track is unavailable — it never plays, whichever surface
       // or stale resume path delivered the selection (Track.disabled; mirrors
@@ -541,6 +595,7 @@ export class NativeAudioBrowser
           throw new Error("Track must have either 'path' or 'src' property")
       }
     } catch (error) {
+      if (error instanceof DisabledOnLinkedPageError) return
       const message = error instanceof Error ? error.message : 'Unknown error'
       this.navigationErrorManager.setNavigationError('unknown-error', message)
     }
@@ -580,12 +635,41 @@ export class NativeAudioBrowser
   }
 
   setFavorites(favorites: string[]): void {
-    this.favoriteManager.setFavorites(favorites)
+    this.applyFavoriteChange(this.favoriteManager.setFavorites(favorites))
+  }
+
+  /**
+   * Restamps `favorited` on every copy of a track whose identity is in
+   * `changed`: the current content, then the queue and the active track in
+   * place, which is not a track change.
+   */
+  private applyFavoriteChange(changed: Set<string>): void {
+    if (changed.size === 0) return
+    const restamp = (track: Track) =>
+      this.favoriteManager.restamp(track, changed)
+    this.browserManager.restampContent(restamp)
+
+    const { currentIndex } = this.queue
+    const active =
+      currentIndex === undefined ? undefined : this.queue.getTrack(currentIndex)
+    if (!this.queue.replaceEach(restamp)) return
+    // By index: the queue may hold the active track's object more than once.
+    const updated =
+      currentIndex === undefined ? undefined : this.queue.getTrack(currentIndex)
+    if (active === this.current && updated && updated !== active) {
+      this.replaceCurrent(updated)
+    }
+    this.emitQueueChanged()
   }
 
   // MARK: Player init and config
+  clearPersistedSession(): void {
+    // The web persists no session.
+  }
+
   async setupPlayer(options: NativeSetupPlayerOptions): Promise<void> {
     await super.setupPlayer(options)
+    this.remoteCommands.registerHandlers()
     // Apply the launch options and initial state bundled in setup — same
     // atomic contract as the native platforms.
     if (options.options) this.updateOptions(options.options)
@@ -625,21 +709,8 @@ export class NativeAudioBrowser
     src: string,
     track: Track
   ): Promise<ResolvedMediaRequest> {
-    // The *resolved* request layer, not `configuration.request`: a
-    // resolver-only config would otherwise reach media with no baseUrl and no
-    // headers. Browse, search and browse artwork all read it this way too.
-    //
-    // Caught, because unlike those three this one cannot fail the load: a
-    // resolver hiccup — a token refresh timing out — would otherwise take down
-    // a track whose `src` is already absolute and public and needed no layer at
-    // all. Native degrades the same way, `getMediaRequestConfig` returning null
-    // and the original URL playing on.
-    let request: TransformableRequestConfig | undefined
-    try {
-      request = await this.browserManager.resolvedRequestConfig()
-    } catch (e) {
-      console.error('Failed to resolve the request layer for media', e)
-    }
+    const request =
+      await this.browserManager.resolvedRequestConfigOrNone('media')
     const { media } = this.browserManager.configuration
     return RequestConfigBuilder.resolveMediaRequest(src, request, media, track)
   }
@@ -663,21 +734,52 @@ export class NativeAudioBrowser
    * Matches Android, where `load()` modifies the queue: an empty queue takes
    * the track as its only entry, a populated one has its current entry
    * replaced.
+   *
+   * @returns the track to load: `track` itself when it already is the current
+   * entry, otherwise its queue form.
    */
-  private syncQueueTo(track: Track): void {
+  private syncQueueTo(track: Track): Track {
+    const { currentIndex } = this.queue
+    if (
+      currentIndex !== undefined &&
+      this.queue.getTrack(currentIndex) === track
+    ) {
+      return track
+    }
+    const entry = this.toQueueEntry(track)
     if (this.queue.length === 0) {
-      this.queue.setTracks([track])
+      this.queue.setTracks([entry])
       this.queue.currentIndex = 0
       this.emitQueueChanged()
-      return
-    }
-    if (
-      this.queue.currentIndex !== undefined &&
-      this.queue.getTrack(this.queue.currentIndex) !== track
-    ) {
-      this.queue.replaceTrack(this.queue.currentIndex, track)
+    } else if (currentIndex !== undefined) {
+      this.queue.replaceTrack(currentIndex, entry)
       this.emitQueueChanged()
     }
+    return entry
+  }
+
+  /**
+   * The form a track takes in the queue: `favorited` hydrated from the
+   * declared favorites and `artworkSource` resolved.
+   */
+  private toQueueEntry(track: Track): Track {
+    const { request, artwork } = this.browserManager.configuration
+    try {
+      return RequestConfigBuilder.transformTrackArtwork(
+        this.favoriteManager.hydrateFavorite(track),
+        request,
+        artwork
+      )
+    } catch (error) {
+      console.error('Failed to transform track:', error)
+      return track
+    }
+  }
+
+  private pendingTransitionFrom?: {
+    lastTrack: Track | undefined
+    lastIndex: number | undefined
+    lastPosition: number
   }
 
   /**
@@ -693,17 +795,20 @@ export class NativeAudioBrowser
    * `getActiveTrack()` on the loading edge depends on.
    */
   private transitionTo(track: Track): void {
+    const from = this.pendingTransitionFrom
+    this.pendingTransitionFrom = undefined
     const element = this.requireElement()
-    const lastTrack = this.current
-    const lastPosition = element.currentTime
-    const lastIndex = this.queue.lastIndex
+    const lastTrack = from ? from.lastTrack : this.current
+    const lastPosition = from ? from.lastPosition : element.currentTime
+    const lastIndex = from ? from.lastIndex : this.queue.lastIndex
     const currentIndex = this.queue.currentIndex
 
     // A re-prepare of the item already current is not a transition, and must
     // not be announced as one: ExoPlayer's `prepare()` does not re-fire
     // `onMediaItemTransition` for an unchanged media item, so a consumer that
-    // resets on a track change would have its UI wiped by every retry. The
-    // `lastTrack === track` payload was the tell.
+    // resets on a track change would have its UI wiped by every retry.
+    // `setQueue()` clears `this.current` first, so replacing the queue with the
+    // same track still announces a transition.
     const isTransition = this.current !== track
 
     // `current` first, so `getActiveTrack()` already reads the new track inside
@@ -719,6 +824,10 @@ export class NativeAudioBrowser
       // As Android's onMediaItemTransition does: a new item is a clean slate,
       // a retry of the same one keeps what the consumer set.
       this.nowPlayingManager.clearNowPlayingOverride()
+      this.sessionArtworkUri = undefined
+      this.resolveSessionArtwork(track).catch((error: unknown) => {
+        console.error('Failed to publish now-playing artwork:', error)
+      })
 
       try {
         this.onPlaybackActiveTrackChanged({
@@ -734,7 +843,7 @@ export class NativeAudioBrowser
 
       try {
         // Once, here: duration reaches the media session through
-        // `updateProgress()` on each tick, so only metadata needs publishing.
+        // `onPlaybackClockChanged()`, so only metadata needs publishing.
         // Android publishes from the same transition handler that announces.
         const nowPlaying = this.getNowPlaying()
         if (nowPlaying) {
@@ -763,12 +872,12 @@ export class NativeAudioBrowser
     this.dispatch({ type: 'trackLoading' })
   }
 
-  load(track: Track, callback?: (track: Track) => void): void {
+  load(given: Track, callback?: (track: Track) => void): void {
     // Before the queue is touched, so a load before `setupPlayer()` throws
     // rather than half-applying.
     this.requireElement()
 
-    this.syncQueueTo(track)
+    const track = this.syncQueueTo(given)
 
     // Begun here, at the call, so a newer load supersedes this one immediately
     // rather than once its own URL has resolved. Both continuations below carry
@@ -788,7 +897,6 @@ export class NativeAudioBrowser
     // Set loading flag early so seekTo() calls during async URL resolution
     // are captured as pending seeks rather than silently dropped
     this._loadInProgress = true
-    this._pendingSeek = undefined
 
     this.transitionTo(track)
 
@@ -812,7 +920,9 @@ export class NativeAudioBrowser
       if (!attempt.isCurrent) return
 
       super.load(
-        track,
+        // `current` rather than `track`: the track may have been replaced by an
+        // updated copy of itself (a favorite toggle) while the URL resolved.
+        this.current ?? track,
         (loadedTrack) => {
           // Call the provided callback if any
           if (callback) {
@@ -841,7 +951,6 @@ export class NativeAudioBrowser
       // awaits between the guard above and `super.load()`, so the attempt
       // cannot have changed. Add an await there and this needs the check back.
       this._loadInProgress = false
-      this._pendingSeek = undefined
       console.error('Error loading track:', error)
       const message =
         error instanceof Error ? error.message : 'Failed to load track'
@@ -870,7 +979,10 @@ export class NativeAudioBrowser
   // Queue mutations must reach onPlaybackQueueChanged (the contract covers
   // added/removed/reordered; Android emits via onTimelineChanged).
   override add(tracks: Track[], insertBeforeIndex?: number): void {
-    super.add(tracks, insertBeforeIndex)
+    super.add(
+      tracks.map((track) => this.toQueueEntry(track)),
+      insertBeforeIndex
+    )
     this.emitQueueChanged()
   }
 
@@ -977,6 +1089,7 @@ export class NativeAudioBrowser
   }
 
   setShuffleEnabled(enabled: boolean): void {
+    if (this.queue.shuffleEnabled === enabled) return
     super.setShuffleEnabled(enabled)
     this.onPlaybackShuffleModeChanged(enabled)
   }
@@ -1017,10 +1130,13 @@ export class NativeAudioBrowser
     this.clearSleepTimerIfFading()
   }
 
-  override stop(): void {
-    // `Player.stop()` cancels the load attempt, so an in-flight load's
-    // continuation cannot re-arm the player and revive it out of Stopped.
-    super.stop()
+  protected override halt(
+    state: typeof State.Stopped | typeof State.None,
+    onComplete?: () => void
+  ): void {
+    // `Player.halt()` cancels the load attempt, so an in-flight load's
+    // continuation cannot re-arm the player and revive it.
+    super.halt(state, onComplete)
     this.clearSleepTimerIfFading()
   }
 
@@ -1058,30 +1174,27 @@ export class NativeAudioBrowser
 
   // MARK: Queue management
   setQueue(tracks: Track[], startIndex?: number, startPosition?: number): void {
+    const previousTrack = this.current
+    const previousIndex = this.queue.currentIndex
+    const previousPosition = this.element?.currentTime ?? 0
+
     this.stop()
     // Clear stale references from previous queue
     this.current = undefined
-    // Hydrate favorites and transform artwork URLs on all tracks in the queue
-    const { request, artwork } = this.browserManager.configuration
-    this.queue.setTracks(
-      tracks.map((track) => {
-        try {
-          const hydratedTrack = this.favoriteManager.hydrateFavorite(track)
-          return RequestConfigBuilder.transformTrackArtwork(
-            hydratedTrack,
-            request,
-            artwork
-          )
-        } catch (error) {
-          console.error('Failed to transform track:', error)
-          return track // Use original track as fallback
-        }
-      })
-    )
+    this.queue.setTracks(tracks.map((track) => this.toQueueEntry(track)))
     this.emitQueueChanged()
 
     if (startIndex !== undefined && this.queue.getTrack(startIndex)) {
-      this.skip(startIndex, startPosition)
+      this.pendingTransitionFrom = {
+        lastTrack: previousTrack,
+        lastIndex: previousIndex,
+        lastPosition: previousPosition
+      }
+      try {
+        this.skip(startIndex, startPosition)
+      } finally {
+        this.pendingTransitionFrom = undefined
+      }
     }
   }
 
@@ -1091,7 +1204,7 @@ export class NativeAudioBrowser
   }
 
   getQueueVersion(): number {
-    return this.queueVersion
+    return this.player ? this.queueVersion : -1
   }
 
   getActiveTrackIndex(): number | undefined {
@@ -1106,39 +1219,26 @@ export class NativeAudioBrowser
 
   setActiveTrackFavorited(favorited: boolean): void {
     const track = this.getActiveTrack()
-    const index = this.getActiveTrackIndex()
-    if (!track || getTrackIdentity(track) === undefined || index === undefined)
-      return
+    const identity = track && getTrackIdentity(track)
+    if (!track || identity === undefined) return
+    if (this.getActiveTrackIndex() === undefined) return
 
-    // Update favorites set via manager (keyed by track identity)
     if (favorited) {
       this.favoriteManager.addFavorite(track)
     } else {
       this.favoriteManager.removeFavorite(track)
     }
+    // Even when the set already agreed: a copy may carry the opposite value.
+    this.applyFavoriteChange(new Set([identity]))
 
-    // Create updated track with new favorited state
-    const updatedTrack: Track = {
-      ...track,
-      favorited
-    }
-
-    // Replace the track in the queue
-    this.queue.replaceTrack(index, updatedTrack)
-
-    // Emit favorite changed only. A favorite toggle is an in-place mutation of
-    // the active track, not a transition — onPlaybackActiveTrackChanged and
-    // onPlaybackQueueChanged stay transition-only, and the useActiveTrack /
-    // useQueue hooks subscribe to onFavoriteChanged themselves.
-    this.onFavoriteChanged({ track: updatedTrack, favorited })
+    this.onFavoriteChanged({ track: this.current ?? track, favorited })
   }
 
   toggleActiveTrackFavorited(): void {
     const track = this.getActiveTrack()
     if (!track || getTrackIdentity(track) === undefined) return
 
-    const isFavorited = this.favoriteManager.isFavorited(track)
-    this.setActiveTrackFavorited(!isFavorited)
+    this.setActiveTrackFavorited(track.favorited !== true)
   }
 
   // MARK: Now playing metadata
@@ -1203,6 +1303,11 @@ export class NativeAudioBrowser
     // No-op on web
   }
 
+  // MARK: Requests failed before registration (Android only)
+  takeRequestsFailedBeforeRegistration(): FailedRequestCount[] {
+    return []
+  }
+
   // MARK: Battery optimization (not supported on web)
   getBatteryWarningPending(): boolean {
     return false
@@ -1233,7 +1338,7 @@ export class NativeAudioBrowser
 
   // MARK: Gate (no-op — web has no external browse surfaces)
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  setGate(_gate: NativeGate | undefined, _hasResolver: boolean): void {}
+  setGate(_gate: NativeGate | undefined, _resolves: NativeGateReason[]): void {}
 
   clearGate(): void {}
 

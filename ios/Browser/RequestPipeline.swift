@@ -1,5 +1,7 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 import os.log
 
 /// Builds and runs the browser's HTTP requests: the Request-Config Layers for browse, search,
@@ -7,39 +9,51 @@ import os.log
 @MainActor
 final class RequestPipeline {
   let logger = Logger(subsystem: "com.audiobrowser", category: "RequestPipeline")
-  private let httpClient = HttpClient()
-  private let layers = GenerationMemo<ResolvedLayers>()
+  private let httpClient: HttpClient
+  private let callbackTimeout: Duration
+  private let requestLayer = GenerationMemo<TransformableRequestConfig?>()
+  private let browseLayer = GenerationMemo<TransformableRequestConfig?>()
 
   var config = BrowserConfig() {
-    didSet { layers.invalidate() }
+    didSet { invalidateLayers() }
   }
 
-  nonisolated init() {}
+  nonisolated init(httpClient: HttpClient = HttpClient(), callbackTimeout: Duration = callbackFallbackTimeout) {
+    self.httpClient = httpClient
+    self.callbackTimeout = callbackTimeout
+  }
 
   /// Resolves the request and browse layers again on next use, as after a locale change.
   func invalidateLayers() {
-    layers.invalidate()
+    requestLayer.invalidate()
+    browseLayer.invalidate()
   }
 
-  struct ResolvedLayers {
-    let request: TransformableRequestConfig?
-    let browse: TransformableRequestConfig?
+  /// The request layer: `requestResolver`'s result, else `request`.
+  func resolvedRequestLayer() async throws -> TransformableRequestConfig? {
+    try await resolve(requestLayer) { ($0.request, $0.requestResolver) }
   }
 
-  /// The request and browse layers: each resolver's result, else the static layer. A
-  /// successful run is kept until the next invalidation, and a failed one runs again on next
-  /// use. The resolvers run one after the other, request first, as on Android and web; an
-  /// invalidation while they run resolves them again.
-  func resolvedLayers() async throws -> ResolvedLayers {
-    try await layers.value { [weak self] in
+  /// The browse layer: `browseResolver`'s result, else `browse`.
+  func resolvedBrowseLayer() async throws -> TransformableRequestConfig? {
+    try await resolve(browseLayer) { ($0.browse, $0.browseResolver) }
+  }
+
+  /// One layer, kept apart from the other until the next invalidation, so a failing browse
+  /// resolver leaves the request layer to media, artwork and search. A failed resolve runs
+  /// again on next use.
+  private func resolve(
+    _ memo: GenerationMemo<TransformableRequestConfig?>,
+    _ layer: @escaping (BrowserConfig) -> (
+      TransformableRequestConfig?, (() -> Promise<Promise<TransformableRequestConfig>>)?,
+    ),
+  ) async throws -> TransformableRequestConfig? {
+    try await memo.value { [weak self] in
       guard let self else { throw CancellationError() }
       // Read on every run: a retry after a config change must resolve the new config.
-      let config = self.config
-      // Double await: the TS side wraps a sync-or-async thunk in a JS promise, behind the
-      // bridge's promise.
-      let request = try await config.requestResolver?().awaitNested() ?? config.request
-      let browse = try await config.browseResolver?().awaitNested() ?? config.browse
-      return ResolvedLayers(request: request, browse: browse)
+      let (value, resolver) = layer(config)
+      guard let resolver else { return value }
+      return try await JSSources.nested(timeout: callbackTimeout, resolver)
     }
   }
 
@@ -62,28 +76,28 @@ final class RequestPipeline {
   }
 
   /// The HTTP request for an API-backed route: the request layer, then the `kind` layer (nil
-  /// for kinds with none), then `routeConfig` (nil for the implicit browse default).
+  /// for kinds with none, such as search), then `routeConfig` (nil for the implicit browse
+  /// default).
   /// `initialQuery` goes onto the request after the request layer, so it reaches the URL even
   /// when a later layer's transforms replace that layer's static query. Throws
-  /// `invalidConfiguration` when no layer sets a base URL.
+  /// `BrowserError.missingBaseUrl` when no layer sets a base URL.
   func buildApiRequest(
-    kind: KeyPath<ResolvedLayers, TransformableRequestConfig?>?,
+    kind: TransformableRequestConfig?,
     _ routeConfig: TransformableRequestConfig?,
     path: String,
     params: [String: String],
     initialQuery: [String: String]? = nil,
   ) async throws -> HttpClient.HttpRequest {
     var merged = RequestConfig.base(path: path)
-    let layers = try await resolvedLayers()
-    merged = try await applyLayer(layers.request, to: merged, params: params)
+    merged = try await applyLayer(resolvedRequestLayer(), to: merged, params: params)
     if let initialQuery, !initialQuery.isEmpty {
       merged = merged.copying(query: RequestLayer.mergeDicts(merged.query, initialQuery))
     }
-    merged = try await applyLayer(kind.flatMap { layers[keyPath: $0] }, to: merged, params: params)
+    merged = try await applyLayer(kind, to: merged, params: params)
     merged = try await applyLayer(routeConfig, to: merged, params: params)
 
     guard merged.baseUrl != nil else {
-      throw BrowserError.invalidConfiguration("No URL configured for route")
+      throw BrowserError.missingBaseUrl(path: path, routed: routeConfig != nil)
     }
     return HttpClient.HttpRequest(
       url: RequestLayer.buildUrl(merged, defaultPath: path),
@@ -99,24 +113,30 @@ final class RequestPipeline {
     _ routeConfig: TransformableRequestConfig?,
     path: String,
     params: [String: String],
-  ) async throws -> ResolvedTrack {
+  ) async throws -> Fetched<ResolvedTrack> {
+    // The request layer first, as on Android and web: its resolver's error wins when both fail.
+    _ = try await resolvedRequestLayer()
     let request = try await buildApiRequest(
-      kind: \.browse, routeConfig, path: path, params: params,
+      kind: resolvedBrowseLayer(), routeConfig, path: path, params: params,
     )
 
     logger.debug("Resolving content from API")
     logger.debug("  path: \(path)")
     logger.debug("  url: \(request.url)")
 
-    let result: JsonResolvedTrack = try await httpClient.requestJson(request, as: JsonResolvedTrack.self)
-    let nitroResult = result.toNitro()
+    let fetched = if path == SimpleRouter.tabsRoutePath {
+      try await httpClient.requestJsonFetched(request, as: JsonResolvedTrack.self)
+    } else {
+      try await httpClient.requestJsonFetched(request, as: JsonBrowsePage.self).map(\.page)
+    }
+    let nitroResult = fetched.value.toNitro(requestedPath: path)
 
     logger.debug("Resolved: \(nitroResult.title)")
     if let sections = nitroResult.normalizedSections {
       logger.debug("  children: \(sections.reduce(0) { $0 + $1.children.count }) tracks")
     }
 
-    return nitroResult
+    return fetched.map { _ in nitroResult }
   }
 
   /// A search route's tracks, through the request layer and `searchConfig`. The search params
@@ -134,35 +154,28 @@ final class RequestPipeline {
 
   // MARK: - Media URL Resolution
 
-  /// The media request for `originalUrl`: the request layer, the media layer, then what
-  /// `media.resolve(track)` produces over them. `track` only feeds `resolve`; its own `request`
-  /// is not merged here. A failing layer
-  /// leaves the URL as it is, with no headers.
+  /// The media request for `originalUrl`, as `RequestLayer.media` builds it. `track` only feeds
+  /// `media.resolve`; its own `request` is not merged here. On cancellation, the URL as it is,
+  /// with no headers.
   func resolveMediaUrl(_ originalUrl: String, track: Track? = nil) async -> MediaResolvedUrl {
-    let base: RequestConfig
     do {
-      base = try await applyLayer(resolvedLayers().request, to: .base(path: originalUrl), params: [:])
-    } catch {
-      logger.error("Media request layer failed: \(error.localizedDescription)")
-      return MediaResolvedUrl(url: originalUrl, headers: nil, userAgent: nil)
-    }
-
-    let resolveLayer: RequestConfig?
-    do {
-      resolveLayer = try await resolveMediaTrackConfig(track)
-    } catch {
-      logger.error("Media resolve callback failed: \(error.localizedDescription)")
-      resolveLayer = nil
-    }
-
-    do {
-      var merged = try await applyLayer(config.media, to: base, params: nil)
-      if let resolveLayer { merged = RequestLayer.merge(merged, resolveLayer) }
+      let merged = try await RequestLayer.media(
+        over: .base(path: originalUrl),
+        requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
+        resolve: { try await self.resolveMediaTrackConfig(track) },
+        mediaLayer: { try await self.applyLayer(self.config.media, to: $0, params: nil) },
+        onSkip: { layer, error in
+          switch layer {
+          case .request: self.logger.error("Media request layer failed: \(error.localizedDescription)")
+          case .media: self.logger.error("Media layer failed: \(error.localizedDescription)")
+          case .resolve: self.logger.error("Media resolve callback failed: \(error.localizedDescription)")
+          }
+        },
+      )
       let finalUrl = RequestLayer.buildUrl(merged)
       logger.debug("Media URL resolved: \(originalUrl) -> \(finalUrl)")
       return MediaResolvedUrl(url: finalUrl, headers: merged.headers, userAgent: merged.userAgent)
     } catch {
-      logger.error("Media transform failed: \(error.localizedDescription)")
       return MediaResolvedUrl(url: originalUrl, headers: nil, userAgent: nil)
     }
   }
@@ -188,21 +201,28 @@ final class RequestPipeline {
 
   // MARK: - Artwork URL Resolution
 
-  /// The image source for `track`'s artwork: an SF Symbol rendered to a file; the artwork URL
+  /// The image source for `track`'s artwork: an SF Symbol rendered to a file; none for an
+  /// `asset:` image, which only CarPlay tabs draw; the artwork URL
   /// as is when no artwork config applies; else the request layer and the artwork config, in
   /// `RequestLayer.artwork`'s order. `perRouteConfig` replaces the global artwork config;
-  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or a
-  /// callback fails.
+  /// `imageContext` is the display size, nil at browse time. Nil when there is no artwork or an
+  /// artwork callback fails.
   func resolveArtworkUrl(track: Track, perRouteConfig: ArtworkRequestConfig?, imageContext: ImageContext? = nil) async -> ImageSource? {
     let artworkUrl = track.artwork?.url
-    if let artworkUrl, SFSymbolRenderer.isSFSymbol(artworkUrl) {
-      let canvasSize: CGSize = if let w = imageContext?.width, let h = imageContext?.height {
-        CGSize(width: w, height: h)
-      } else {
-        SFSymbolRenderer.defaultCanvasSize
-      }
-      return SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
-        .map { ImageSource(uri: $0, method: nil, headers: nil, body: nil) }
+    if let artworkUrl, let local = LocalArtwork(artworkUrl) {
+      guard local == .sfSymbol else { return nil }
+      #if canImport(NitroModules)
+        let canvasSize: CGSize = if let w = imageContext?.width, let h = imageContext?.height {
+          CGSize(width: w, height: h)
+        } else {
+          SFSymbolRenderer.defaultCanvasSize
+        }
+        return SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
+          .map { ImageSource(uri: $0, method: nil, headers: nil, body: nil) }
+      #else
+        // SwiftPM tests build without the renderer.
+        return nil
+      #endif
     }
 
     guard let artworkConfig = perRouteConfig ?? config.artwork else {
@@ -210,7 +230,6 @@ final class RequestPipeline {
     }
 
     do {
-      let base = try await applyLayer(resolvedLayers().request, to: .base(path: artworkUrl), params: [:])
       let resolve: (nonisolated(nonsending)() async throws -> RequestConfig?)? =
         if artworkConfig.resolve != nil || artworkConfig.resolveSync != nil {
           { try await self.resolved(artworkConfig.resolve, artworkConfig.resolveSync, for: track) }
@@ -226,18 +245,20 @@ final class RequestPipeline {
       }
       guard let request = try await RequestLayer.artwork(
         RequestConfig(fieldsOf: artworkConfig),
-        over: base,
+        over: .base(path: artworkUrl),
+        requestLayer: { try await self.applyLayer(self.resolvedRequestLayer(), to: $0, params: [:]) },
         resolve: resolve,
         trackHasArtwork: track.artwork != nil,
         sizeQuery: RequestLayer.sizeQuery(artworkConfig.imageQueryParams, imageContext),
         transforms: transforms,
         id: track.id,
+        onSkip: { _, error in self.logger.error("Artwork request layer failed: \(error.localizedDescription)") },
       ) else { return nil }
 
       let uri = RequestLayer.buildUrl(request)
       // The unfilled `{id}` stays in the URL, so the request fails visibly.
       if RequestLayer.hasUnfilledIdToken(request) {
-        logger.warning("nowPlayingArtwork: track has no id — '{id}' left unfilled in \(uri)")
+        logger.warning("artwork: track has no id — '{id}' left unfilled in \(uri)")
       }
       logger.debug("Artwork URL transformed: \(artworkUrl ?? "nil") -> \(uri)")
       return ImageSource(
@@ -257,20 +278,15 @@ final class RequestPipeline {
   // MARK: - Config Utilities
 
   /// Awaits an async config callback, which crosses the bridge as `Promise<Promise<…>>` (the
-  /// bridge hop, then the JS promise): a single await hands a `Promise` downstream. Copies the
-  /// result out.
+  /// bridge hop, then the JS promise): a single await hands a `Promise` downstream.
+  /// Throws `CallbackTimeoutError` after `callbackTimeout`.
   func awaitAsyncConfig(_ promise: Promise<Promise<RequestConfig>>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitNested())
+    try await promise.awaitNested(timeout: callbackTimeout)
   }
 
-  /// Awaits a sync config callback (one bridge await) and copies the result out.
+  /// Awaits a sync config callback (one bridge await), timing out as `awaitAsyncConfig` does.
   func awaitSyncConfig(_ promise: Promise<RequestConfig>) async throws -> RequestConfig {
-    try await extractConfig(promise.awaitCancellable())
-  }
-
-  /// A copy of `config`, so nothing reads the Nitro bridge's value after its Promise is gone.
-  func extractConfig(_ config: RequestConfig) -> RequestConfig {
-    RequestConfig(fieldsOf: config)
+    try await promise.awaitOrTimeout(callbackTimeout)
   }
 }
 

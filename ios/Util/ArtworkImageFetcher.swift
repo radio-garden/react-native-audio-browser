@@ -8,18 +8,34 @@ import UIKit
 enum ArtworkImageFetcher {
   private static let logger = Logger(subsystem: "com.audiobrowser", category: "ArtworkImageFetcher")
 
-  /// Returns nil when the image cannot be loaded, logging a failed fetch (not an unparseable URI). A stale image whose refetch fails
-  /// falls back to the cached copy. `svgScale` wins over `downsampleTo`.
+  /// Returns nil when the image cannot be loaded; `load` says why. A stale image whose refetch
+  /// fails falls back to the cached copy.
+  /// - Parameter slot: The size in points at `scale` that an image at an `.svg` path rasterizes
+  ///   to fit.
+  /// - Parameter onCanvas: Draws the image onto a canvas of exactly `slot` (`SlotCanvasProcessor`);
+  ///   false keeps a raster image as fetched.
   /// - Parameter waitsForConnectivity: A fetch that fails for want of a connection waits for one
   ///   and tries again. A cancelled fetch that is waiting ends when the connection returns.
   @MainActor
   static func fetchImage(
     from source: ImageSource,
-    svgScale: CGFloat? = nil,
-    downsampleTo: (size: CGSize, scale: CGFloat)? = nil,
+    slot: (size: CGSize, scale: CGFloat),
+    onCanvas: Bool,
     waitsForConnectivity: Bool = false,
   ) async -> UIImage? {
-    guard let url = URL(string: source.uri) else { return nil }
+    try? await load(from: source, slot: slot, onCanvas: onCanvas, waitsForConnectivity: waitsForConnectivity).get()
+  }
+
+  /// `fetchImage`'s image, or why it could not be loaded; each failed fetch is logged once, a
+  /// cancelled one or an unparseable URI not at all.
+  @MainActor
+  static func load(
+    from source: ImageSource,
+    slot: (size: CGSize, scale: CGFloat),
+    onCanvas: Bool,
+    waitsForConnectivity: Bool = false,
+  ) async -> Result<UIImage, ArtworkLoadFailure> {
+    guard let url = URL(string: source.uri) else { return .failure(ArtworkLoadFailure(urlErrorCode: .badURL)) }
 
     var options: KingfisherOptionsInfo = []
     if let headers = source.headers, !headers.isEmpty {
@@ -32,20 +48,50 @@ enum ArtworkImageFetcher {
       }
       options.append(.requestModifier(modifier))
     }
+    let svg = SVGProcessor(slot: slot.size, scale: slot.scale)
+    let canvas = SlotCanvasProcessor(slot: slot.size, scale: slot.scale)
     let processor: (any ImageProcessor)?
-    if let svgScale {
-      processor = SVGProcessor(size: nil, scale: svgScale)
-    } else if let downsampleTo {
+    switch ArtworkProcessing(url: url, onCanvas: onCanvas) {
+    case .svg(onCanvas: true):
+      processor = svg |> canvas
+    case .svg(onCanvas: false):
+      processor = svg
+    case .downsampledOntoCanvas:
       // The only sizing that is guaranteed: a size hint sent upstream is advisory and a CDN may
       // return the original. cacheOriginalImage keeps the original on disk so another target
       // size re-processes it instead of downloading it again.
-      processor = DownsamplingImageProcessor(size: downsampleTo.size)
-      options.append(.scaleFactor(downsampleTo.scale))
+      processor = ScaledDownsamplingProcessor(size: slot.size, scale: slot.scale) |> canvas
+      options.append(.scaleFactor(slot.scale))
       options.append(.cacheOriginalImage)
-    } else {
+    case .asFetched:
       processor = nil
     }
     if let processor { options.append(.processor(processor)) }
+
+    let result: Result<UIImage, any Error> = if url.scheme?.lowercased() == "data" {
+      await retrieve(.provider(DataURLProvider(url: url)), options: options + [.cacheMemoryOnly], freshnessKey: nil)
+    } else {
+      await fetch(url, options: options, processor: processor, waitsForConnectivity: waitsForConnectivity)
+    }
+    return result.mapError { error in
+      let failure = ArtworkLoadFailure(error)
+      guard !failure.isCancellation else { return failure }
+      // A path or query may carry a token or a user's id; only the host and the failure are public.
+      logger.error(
+        "Failed to load artwork from \(url.host ?? "", privacy: .public)\(url.path.prefix(200)): \(failure.description, privacy: .public)",
+      )
+      return failure
+    }
+  }
+
+  /// Fetches `url` from the cache while its HTTP freshness lasts, else past the cache.
+  @MainActor
+  private static func fetch(
+    _ url: URL,
+    options: KingfisherOptionsInfo,
+    processor: (any ImageProcessor)?,
+    waitsForConnectivity: Bool,
+  ) async -> Result<UIImage, any Error> {
     let retry: KingfisherOptionsInfo = waitsForConnectivity ? [.retryStrategy(ConnectivityRetry())] : []
 
     // Each processed variant is fresh on its own: a variant cached before the image changed
@@ -53,17 +99,10 @@ enum ArtworkImageFetcher {
     let key = url.absoluteString + (processor?.identifier ?? "")
     // Only HTTP fetches record a lifetime, so any other scheme would otherwise refetch on every call.
     let isFresh = if ["http", "https"].contains(url.scheme?.lowercased()) { await freshness.isFresh(key) } else { true }
-    let result: Result<UIImage, any Error> = if isFresh {
-      await retrieve(url, options: options + retry, freshnessKey: key)
+    return if isFresh {
+      await retrieve(.network(url), options: options + retry, freshnessKey: key)
     } else {
       await refetch(url, options: options, retry: retry, freshnessKey: key)
-    }
-    switch result {
-    case let .success(image):
-      return image
-    case let .failure(error):
-      logger.error("Failed to load artwork from \(source.uri): \(error.localizedDescription)")
-      return nil
     }
   }
 
@@ -79,34 +118,42 @@ enum ArtworkImageFetcher {
     retry: KingfisherOptionsInfo,
     freshnessKey: String,
   ) async -> Result<UIImage, any Error> {
-    let fetched = await retrieve(url, options: options + [.forceRefresh], freshnessKey: freshnessKey)
+    let fetched = await retrieve(.network(url), options: options + [.forceRefresh], freshnessKey: freshnessKey)
     guard case let .failure(error) = fetched else { return fetched }
     if let cached = try? await KingfisherManager.shared.retrieveImage(with: url, options: options + [.onlyFromCache]) {
       return .success(cached.image)
     }
     guard !retry.isEmpty, (error as? KingfisherError)?.isConnectivity == true else { return fetched }
-    return await retrieve(url, options: options + [.forceRefresh] + retry, freshnessKey: freshnessKey)
+    return await retrieve(.network(url), options: options + [.forceRefresh] + retry, freshnessKey: freshnessKey)
   }
 
-  /// Fetches through Kingfisher and records the freshness lifetime of an image that was downloaded.
+  /// Fetches through Kingfisher and, given a `freshnessKey`, records the freshness lifetime of an image that was downloaded.
   @MainActor
   private static func retrieve(
-    _ url: URL,
+    _ source: Source,
     options: KingfisherOptionsInfo,
-    freshnessKey: String,
+    freshnessKey: String?,
   ) async -> Result<UIImage, any Error> {
     do {
-      let result = try await KingfisherManager.shared.retrieveImage(with: url, options: options)
+      let result = try await KingfisherManager.shared.retrieveImage(with: source, options: options)
       // `.none` also covers an image re-processed from the cached original; only metrics mark a download.
-      if result.cacheType == .none, let metrics = result.metrics {
+      if let freshnessKey, result.cacheType == .none, let metrics = result.metrics {
         let responses = metrics.rawMetrics.transactionMetrics.compactMap { $0.response as? HTTPURLResponse }
-        await freshness.record(freshnessKey, lifetime: ArtworkFreshness.lifetime(of: responses))
+        await freshness.record(freshnessKey, lifetime: HttpFreshness.lifetime(of: responses))
       }
       return .success(result.image)
     } catch {
       return .failure(error)
     }
   }
+}
+
+/// A data: URL's bytes: Kingfisher's downloader fails any response that is not an HTTPURLResponse,
+/// and a data: URL's is not.
+private struct DataURLProvider: ImageDataProvider {
+  let url: URL
+  var cacheKey: String { url.absoluteString }
+  func data() async throws -> Data { try Data(contentsOf: url) }
 }
 
 /// Cache keys whose image is still fresh, each stored on disk with its lifetime as expiry.

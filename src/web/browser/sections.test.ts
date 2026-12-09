@@ -59,6 +59,7 @@ describe('sectionContaining', () => {
     expect(scoped?.tappedOffset).toBeUndefined()
   })
 
+  /** @canon spec-a-tap-queues-the-playable-tracks-of-its-section */
   it('pins the tapped section via the flat index', () => {
     // Flat index 3 = second section, offset 1.
     const scoped = sectionContaining(sections, 'dup', 3)
@@ -66,6 +67,7 @@ describe('sectionContaining', () => {
     expect(scoped?.tappedOffset).toBe(1)
   })
 
+  /** @canon spec-a-stale-position-starts-at-the-first-copy */
   it('ignores a stale index whose child no longer matches', () => {
     const scoped = sectionContaining(sections, 'dup', 1)
     expect(scoped?.tracks.map((t) => t.src)).toEqual(['dup', 'x'])
@@ -81,6 +83,7 @@ describe('sectionContaining', () => {
     expect(sectionContaining(sections, 'gone', 0)).toBeUndefined()
   })
 
+  /** @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate */
   it('pins the exact copy of a within-section duplicate', () => {
     const playlist = [
       { children: [track('a'), track('b'), track('a'), track('c')] }

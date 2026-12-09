@@ -56,11 +56,19 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   let browseGate = BrowseGate()
   let trackSelector: TrackSelector
   @MainActor private(set) var initialNavigation: Task<Void, Never>?
-  @MainActor private(set) lazy var audioSession = AudioSessionController()
-  // Player state set before the player exists, by setup options or the setters; last write wins,
-  // consumed when the player comes up.
-  @MainActor var pendingPlayWhenReady: Bool?
-  @MainActor var pendingRepeatMode: RepeatMode?
+  /// Cancelled on a JS reload: the controller outlives this instance.
+  @MainActor private var audioSessionListeners: [Subscription] = []
+  @MainActor lazy var stagedPlayerState = StagedPlayerState(
+    currentPlayer: { [weak self] in self?.player },
+    onRepeatModeChanged: { [weak self] mode in
+      let event = RepeatModeChangedEvent(repeatMode: mode)
+      self?.onPlaybackRepeatModeChanged(event)
+      self?.repeatModeChangedEmitter.emit(event)
+    },
+    onPlayWhenReadyChanged: { [weak self] intent in
+      self?.onPlaybackPlayWhenReadyChanged(PlaybackPlayWhenReadyChangedEvent(playWhenReady: intent))
+    },
+  )
   @MainActor let playerOptions = PlayerUpdateOptions()
 
   @MainActor lazy var navigationError = NavigationErrorState(
@@ -115,8 +123,8 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   public var configuration: NativeBrowserConfiguration = .init(
     path: nil, request: nil, requestResolver: nil, browse: nil, browseResolver: nil, media: nil, artwork: nil, nowPlayingArtwork: nil, routes: nil,
     singleTrack: nil, handleTrackLoad: nil,
-    androidControllerOfflineError: nil, viewMoreTitle: nil, carPlayLoadingTitle: nil, resolveAlbumPath: nil,
-    formatNavigationError: nil,
+    androidControllerOfflineError: nil, viewMoreTitle: nil, viewMoreArtwork: nil, carPlayLoadingTitle: nil, resolveAlbumPath: nil,
+    formatNavigationError: nil, findTrack: nil,
   ) {
     didSet {
       // Copied on the setter's thread: the Task below outlives this call, and Nitro can reassign
@@ -141,11 +149,12 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
 
   // MARK: - Browser Callbacks
 
-  public var onPathChanged: (String) -> Void = { _ in }
-  public var onContentChanged: (ResolvedTrack?) -> Void = { _ in }
-  public var onTabsChanged: ([Track]) -> Void = { _ in }
-  public var onNavigationError: (NavigationErrorEvent) -> Void = { _ in }
-  public var onFormattedNavigationError: (FormattedNavigationError?) -> Void = { _ in }
+  /// Nitro sets these on the JS thread while the player reads them on main.
+  @Guarded public var onPathChanged: (String) -> Void = { _ in }
+  @Guarded public var onContentChanged: (ResolvedTrack?) -> Void = { _ in }
+  @Guarded public var onTabsChanged: ([Track]) -> Void = { _ in }
+  @Guarded public var onNavigationError: (NavigationErrorEvent) -> Void = { _ in }
+  @Guarded public var onFormattedNavigationError: (FormattedNavigationError?) -> Void = { _ in }
 
   /// Whether a browse path or search interaction is gated, and with what gate; set by JS. The
   /// outer Promise resolves to JS's Promise, the inner to the decision.
@@ -154,7 +163,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   /// resolved but JS has not (re)bound its resolver (a JS reload, CarPlay deciding its tabs at
   /// scene connect); serving content there would leak, like the resolver-error path in
   /// `BrowseGate.decide`. Android defaults the same way.
-  public var resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> = HybridAudioBrowser.defaultResolveGate
+  @Guarded public var resolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> = HybridAudioBrowser.defaultResolveGate
 
   static var defaultResolveGate: (NativeGateRequest) -> Promise<Promise<GateDecision>> {
     { _ in
@@ -162,74 +171,74 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
     }
   }
 
-  public var onGate: (GateEvent) -> Void = { _ in }
+  @Guarded public var onGate: (GateEvent) -> Void = { _ in }
 
   // MARK: - Player Callbacks
 
-  public var onChapterMetadata: ([ChapterMetadata]) -> Void = { _ in }
-  public var onTrackMetadata: (TrackMetadata) -> Void = { _ in }
-  public var onTimedMetadata: (TimedMetadata) -> Void = { _ in }
-  public var onPlaybackActiveTrackChanged: (PlaybackActiveTrackChangedEvent) -> Void = { _ in }
-  public var onPlaybackError: (PlaybackErrorEvent) -> Void = { _ in }
-  public var onPlaybackPlayWhenReadyChanged: (PlaybackPlayWhenReadyChangedEvent) -> Void = { _ in }
-  public var onPlaybackPlayingState: (PlayingState) -> Void = { _ in }
-  public var onPlaybackProgressUpdated: (PlaybackProgressUpdatedEvent) -> Void = { _ in }
-  public var onPlaybackInterval: () -> Void = {}
-  public var onPlaybackQueueEnded: (PlaybackQueueEndedEvent) -> Void = { _ in }
-  public var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
-  public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
-  public var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
-  public var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
-  public var onPlaybackChanged: (Playback) -> Void = { _ in }
+  @Guarded public var onChapterMetadata: ([ChapterMetadata]) -> Void = { _ in }
+  @Guarded public var onTrackMetadata: (TrackMetadata) -> Void = { _ in }
+  @Guarded public var onTimedMetadata: (TimedMetadata) -> Void = { _ in }
+  @Guarded public var onPlaybackActiveTrackChanged: (PlaybackActiveTrackChangedEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackError: (PlaybackErrorEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackPlayWhenReadyChanged: (PlaybackPlayWhenReadyChangedEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackPlayingState: (PlayingState) -> Void = { _ in }
+  @Guarded public var onPlaybackProgressUpdated: (PlaybackProgressUpdatedEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackInterval: () -> Void = {}
+  @Guarded public var onPlaybackQueueEnded: (PlaybackQueueEndedEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackQueueChanged: ([Track]) -> Void = { _ in }
+  @Guarded public var onPlaybackRepeatModeChanged: (RepeatModeChangedEvent) -> Void = { _ in }
+  @Guarded public var onPlaybackShuffleModeChanged: (Bool) -> Void = { _ in }
+  @Guarded public var onSleepTimerChanged: (SleepTimer?) -> Void = { _ in }
+  @Guarded public var onPlaybackChanged: (Playback) -> Void = { _ in }
 
   // MARK: - Remote Callbacks
 
-  public var onRemoteJumpBackward: (RemoteJumpBackwardEvent) -> Void = { _ in }
-  public var onRemoteJumpForward: (RemoteJumpForwardEvent) -> Void = { _ in }
-  public var onRemoteNext: () -> Void = {}
-  public var onRemotePause: () -> Void = {}
-  public var onRemotePlay: () -> Void = {}
-  public var onRemotePlayId: (RemotePlayIdEvent) -> Void = { _ in }
-  public var onRemotePlaySearch: (RemotePlaySearchEvent) -> Void = { _ in }
-  public var onRemotePrevious: () -> Void = {}
-  public var onRemoteSeek: (RemoteSeekEvent) -> Void = { _ in }
-  public var onRemoteSkip: (RemoteSkipEvent) -> Void = { _ in }
-  public var onRemoteStop: () -> Void = {}
+  @Guarded public var onRemoteJumpBackward: (RemoteJumpBackwardEvent) -> Void = { _ in }
+  @Guarded public var onRemoteJumpForward: (RemoteJumpForwardEvent) -> Void = { _ in }
+  @Guarded public var onRemoteNext: () -> Void = {}
+  @Guarded public var onRemotePause: () -> Void = {}
+  @Guarded public var onRemotePlay: () -> Void = {}
+  @Guarded public var onRemotePlayId: (RemotePlayIdEvent) -> Void = { _ in }
+  @Guarded public var onRemotePlaySearch: (RemotePlaySearchEvent) -> Void = { _ in }
+  @Guarded public var onRemotePrevious: () -> Void = {}
+  @Guarded public var onRemoteSeek: (RemoteSeekEvent) -> Void = { _ in }
+  @Guarded public var onRemoteSkip: (RemoteSkipEvent) -> Void = { _ in }
+  @Guarded public var onRemoteStop: () -> Void = {}
 
   // MARK: - Remote Handlers (optional overrides from JS)
 
-  public var handleRemoteJumpBackward: ((RemoteJumpBackwardEvent) -> Void)?
-  public var handleRemoteJumpForward: ((RemoteJumpForwardEvent) -> Void)?
-  public var handleRemoteNext: (() -> Void)?
-  public var handleRemotePause: (() -> Void)?
-  public var handleRemotePlay: (() -> Void)?
-  public var handleRemotePlayId: ((RemotePlayIdEvent) -> Void)?
-  public var handleRemotePlaySearch: ((RemotePlaySearchEvent) -> Void)?
-  public var handleRemotePrevious: (() -> Void)?
-  public var handleRemoteSeek: ((RemoteSeekEvent) -> Void)?
-  public var handleRemoteSkip: (() -> Void)?
-  public var handleRemoteStop: (() -> Void)?
+  @Guarded public var handleRemoteJumpBackward: ((RemoteJumpBackwardEvent) -> Void)?
+  @Guarded public var handleRemoteJumpForward: ((RemoteJumpForwardEvent) -> Void)?
+  @Guarded public var handleRemoteNext: (() -> Void)?
+  @Guarded public var handleRemotePause: (() -> Void)?
+  @Guarded public var handleRemotePlay: (() -> Void)?
+  @Guarded public var handleRemotePlayId: ((RemotePlayIdEvent) -> Void)?
+  @Guarded public var handleRemotePlaySearch: ((RemotePlaySearchEvent) -> Void)?
+  @Guarded public var handleRemotePrevious: (() -> Void)?
+  @Guarded public var handleRemoteSeek: ((RemoteSeekEvent) -> Void)?
+  @Guarded public var handleRemoteSkip: (() -> Void)?
+  @Guarded public var handleRemoteStop: (() -> Void)?
 
   // MARK: - Other Callbacks
 
-  public var onOptionsChanged: (Options) -> Void = { _ in }
-  public var onFavoriteChanged: (FavoriteChangedEvent) -> Void = { _ in }
-  public var onNowPlayingChanged: (NowPlayingMetadata) -> Void = { _ in }
-  public var onOnlineChanged: (Bool) -> Void = { _ in } {
+  @Guarded public var onOptionsChanged: (Options) -> Void = { _ in }
+  @Guarded public var onFavoriteChanged: (FavoriteChangedEvent) -> Void = { _ in }
+  @Guarded public var onNowPlayingChanged: (NowPlayingMetadata) -> Void = { _ in }
+  @Guarded public var onOnlineChanged: (Bool) -> Void = { _ in } {
     didSet {
       // A new subscriber hears the current state at once.
       onOnlineChanged(networkMonitor.isOnline)
     }
   }
 
-  public var onEqualizerChanged: (EqualizerSettings) -> Void = { _ in }
-  public var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Void = { _ in }
-  public var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Void = { _ in }
-  public var onSystemVolumeChanged: (Double) -> Void = { _ in }
+  @Guarded public var onEqualizerChanged: (EqualizerSettings) -> Void = { _ in }
+  @Guarded public var onBatteryWarningPendingChanged: (BatteryWarningPendingChangedEvent) -> Void = { _ in }
+  @Guarded public var onBatteryOptimizationStatusChanged: (BatteryOptimizationStatusChangedEvent) -> Void = { _ in }
+  @Guarded public var onSystemVolumeChanged: (Double) -> Void = { _ in }
 
-  public var onOutputChanged: (Output) -> Void = { _ in }
+  @Guarded public var onOutputChanged: (Output) -> Void = { _ in }
 
-  public var onCarConnectedChanged: (Bool) -> Void = { _ in } {
+  @Guarded public var onCarConnectedChanged: (Bool) -> Void = { _ in } {
     didSet {
       // A new subscriber hears the current state at once: the scene may have connected before
       // this JS runtime subscribed.
@@ -250,8 +259,12 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
       HybridAudioBrowser.shared?.destroyPlayer()
       HybridAudioBrowser.shared?.dropStaleJSCallbacks()
       HybridAudioBrowser.shared = self
-      audioSession.outputChanged.addListener { [weak self] in self?.onOutputChanged($0) }
-      audioSession.volumeChanged.addListener { [weak self] in self?.onSystemVolumeChanged($0) }
+      audioSessionListeners = [
+        AudioSessionController.shared.outputChanged.subscribe { [weak self] in self?.onOutputChanged($0) },
+        AudioSessionController.shared.routeChanged.subscribeOnMain { HybridAudioBrowser.carConnection.output = $0 },
+        AudioSessionController.shared.volumeChanged.subscribe { [weak self] in self?.onSystemVolumeChanged($0) },
+      ]
+      HybridAudioBrowser.carConnection.output = AudioSessionController.currentOutput?.type
       // Registered whether or not JS subscribes: the player needs it too.
       networkMonitor.changed.addListener { [weak self] isOnline in
         guard let self else { return }
@@ -262,7 +275,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
       }
       browseGate.resolve = { [weak self] request in
         guard let self else { throw CancellationError() }
-        return try await resolveGate(request).awaitNestedOrTimeout()
+        return try await resolveGate(request).awaitNested(timeout: callbackFallbackTimeout)
       }
       // Unconditional: `shared` is weak, so after a reload the old instance may be gone while
       // CarPlay is still subscribed to its emitters.
@@ -271,7 +284,10 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
     forwardBrowserEventsToJS()
   }
 
-  @MainActor private var didDropJSCallbacks = false
+  @MainActor private(set) var didDropJSCallbacks = false
+
+  /// Runs `setupPlayer` calls one at a time, in call order.
+  let setupTurns = SerialTurns()
 
   /// Drops every JS callback native code can invoke on its own (browse resolvers,
   /// `handleTrackLoad`, `resolveAlbumPath`, `formatNavigationError`, `resolveGate`, the now-playing
@@ -284,6 +300,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   private func dropStaleJSCallbacks() {
     guard !didDropJSCallbacks else { return }
     didDropJSCallbacks = true
+    audioSessionListeners = []
     // Assigning `config` marks the browser configured, and a never-configured browser must keep
     // CarPlay and Siri waiting on `playerAndConfiguredBrowser`, not serve them an empty config.
     if browserManager.isConfigured {
@@ -310,7 +327,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
 
   @MainActor
   private static func destroy(_ player: Player?, _ engine: AVPlayerEngine?) {
-    player?.clear()
+    player?.tearDown()
     engine?.destroy()
   }
 

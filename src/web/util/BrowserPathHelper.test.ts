@@ -66,3 +66,77 @@ describe('BrowserPathHelper.navigationErrorKind', () => {
     )
   })
 })
+
+describe('BrowserPathHelper.buildUrl', () => {
+  const base = 'https://api.example.com'
+
+  it('keeps a path with a colon after its first slash relative', () => {
+    expect(BrowserPathHelper.buildUrl(base, '/shows/a:b')).toBe(
+      `${base}/shows/a:b`
+    )
+    expect(BrowserPathHelper.buildUrl(base, 'shows/a:b')).toBe(
+      `${base}/shows/a:b`
+    )
+  })
+
+  it.each([
+    'HTTPS://other.example.com/a.mp3',
+    'blob:https://app.example.com/0b1c2d3e',
+    'data:image/png;base64,iVBORw0KGgo=',
+    'file:///music/a.mp3',
+    '//cdn.example.com/a.mp3'
+  ])('returns %s without the base', (url) => {
+    expect(BrowserPathHelper.buildUrl(base, url)).toBe(url)
+  })
+})
+
+describe('BrowserPathHelper linked paths', () => {
+  it("strip to the linked page and name the tapped page's path", () => {
+    const linked = BrowserPathHelper.buildLinked(
+      '/recent',
+      'a b',
+      '/home?x=1',
+      2
+    )
+
+    expect(BrowserPathHelper.stripTrackId(linked)).toBe('/recent')
+    expect(BrowserPathHelper.extractTrackId(linked)).toBe('a b')
+    expect(BrowserPathHelper.extractIndex(linked)).toBeUndefined()
+    expect(BrowserPathHelper.extractOrigin(linked)).toBe(
+      BrowserPathHelper.build('/home?x=1', 'a b', 2)
+    )
+    expect(
+      BrowserPathHelper.extractOrigin(BrowserPathHelper.build('/home', 'a', 2))
+    ).toBeUndefined()
+  })
+})
+
+describe('BrowserPathHelper with # fragments in parent paths', () => {
+  it('round-trips extractTrackId, extractIndex, and stripTrackId on paths containing #', () => {
+    for (const parent of [
+      '/library#rock',
+      '/search?q=jazz#top',
+      'https://example.com/list#sec'
+    ]) {
+      const url = BrowserPathHelper.build(parent, 'song.mp3', 2)
+      expect(BrowserPathHelper.extractTrackId(url)).toBe('song.mp3')
+      expect(BrowserPathHelper.extractIndex(url)).toBe(2)
+      expect(BrowserPathHelper.stripTrackId(url)).toBe(parent)
+    }
+  })
+
+  it('round-trips buildLinked and extractOrigin when paths contain #', () => {
+    const linked = BrowserPathHelper.buildLinked(
+      '/recent#top',
+      'a b',
+      '/home?x=1#sec',
+      2
+    )
+
+    expect(BrowserPathHelper.stripTrackId(linked)).toBe('/recent#top')
+    expect(BrowserPathHelper.extractTrackId(linked)).toBe('a b')
+    expect(BrowserPathHelper.extractOrigin(linked)).toBe(
+      BrowserPathHelper.build('/home?x=1#sec', 'a b', 2)
+    )
+  })
+})

@@ -20,8 +20,9 @@ private final class Rig {
     loop.updatePolicy(from: .second(RetryConfig(
       maxRetries: maxRetries.map(Double.init), maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
     )))
-    loop.onRetry = { [unowned self] _ in connect() }
-    loop.onError = { [unowned self] in
+    loop.onRetry = { [weak self] _ in self?.connect() }
+    loop.onError = { [weak self] in
+      guard let self else { return }
       errors.append((clock.nowMs, $0))
       current += 1
     }
@@ -51,8 +52,9 @@ private final class Rig {
   /// Runs `action` `afterMs` from now, unless the connection it belongs to has gone.
   func later(_ afterMs: Int, _ action: @escaping (RetryLoop) -> Void) {
     let connection = current
-    clock.at(clock.nowMs + afterMs) { [unowned self] in
-      if connection == current { action(loop) }
+    clock.at(clock.nowMs + afterMs) { [weak self] in
+      guard let self, connection == current else { return }
+      action(loop)
     }
   }
 
@@ -269,9 +271,8 @@ struct RetryLoopCaseTests {
     rig.play(Rig.fails(afterMs: 50))
     rig.clock.at(60_000) { rig.loop.onlineChanged(true) }
     await rig.run(untilMs: 300_000)
-    // Offline, the wait asks again every half second from the failure at 50 ms.
-    #expect(rig.connects.prefix(2) == [0, 60_050])
-    #expect(rig.errors.map(\.atMs) == [72_100])
+    #expect(rig.connects.prefix(2) == [0, 60_000])
+    #expect(rig.errors.map(\.atMs) == [72_050])
   }
 
   /// A silence that ends with no failure after audio played is a stall, not the failure before it.
@@ -335,6 +336,7 @@ struct RetryLoopHandleErrorTests {
     return (loop, record)
   }
 
+  /// @canon spec-an-error-that-cannot-be-retried-is-final-at-once
   @Test func aNonRetryableErrorSurfacesAtOnce() {
     let (loop, record) = makeLoop()
     loop.handleError(URLError(.badURL), context: .playback)
@@ -343,6 +345,7 @@ struct RetryLoopHandleErrorTests {
     #expect(loop.pendingTask == nil)
   }
 
+  /// @canon spec-an-error-that-cannot-be-retried-is-final-at-once
   @Test func aDisabledPolicySurfacesAtOnce() {
     let (loop, record) = makeLoop()
     loop.updatePolicy(from: nil)
@@ -477,6 +480,20 @@ struct RetryLoopHandleErrorTests {
     await task?.value
     #expect(record.reloads.isEmpty)
     #expect(record.errors.isEmpty)
+  }
+
+  @Test func cancellingWhileWaitingForNetworkClearsIsRetrying() async {
+    let (loop, record) = makeLoop()
+    loop.onlineChanged(false)
+    loop.handleError(URLError(.timedOut), context: .playback)
+    #expect(loop.isRetrying)
+    #expect(loop.pendingTask == nil)
+
+    loop.cancel()
+    #expect(!loop.isRetrying)
+    loop.onlineChanged(true)
+    await loop.pendingTask?.value
+    #expect(record.reloads.isEmpty)
   }
 }
 

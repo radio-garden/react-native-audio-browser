@@ -7,19 +7,42 @@ import Testing
 @MainActor
 private final class BrowserMock: TrackSelectionBrowser {
   var trackLoadHandlerResult = false
-  var expandQueueResult: (tracks: [Track], selectedIndex: Int)?
+  var expandQueueResult: (tracks: [Track], selectedIndex: Int, sourcePath: String)?
   var expandQueueError: Error?
 
   var trackLoadEvents: [TrackLoadEvent] = []
   var expandedPaths: [String] = []
 
+  /// Expansions of these paths, and track-load handlers for these track ids, answer only after
+  /// `release()`.
+  var held: Set<String> = []
+  private(set) var waiting: [CheckedContinuation<Void, Never>] = []
+
+  func release() {
+    let resuming = waiting
+    waiting = []
+    held = []
+    for continuation in resuming {
+      continuation.resume()
+    }
+  }
+
+  private func hold(_ key: String?) async {
+    guard let key, held.contains(key) else { return }
+    await withCheckedContinuation { waiting.append($0) }
+  }
+
   func awaitTrackLoadHandler(event: TrackLoadEvent) async -> Bool {
     trackLoadEvents.append(event)
+    await hold(event.track.id)
     return trackLoadHandlerResult
   }
 
-  func expandQueueFromContextualPath(_ path: String) async throws -> (tracks: [Track], selectedIndex: Int)? {
+  func expandQueueFromContextualPath(_ path: String) async throws
+    -> (tracks: [Track], selectedIndex: Int, sourcePath: String)?
+  {
     expandedPaths.append(path)
+    await hold(path)
     if let error = expandQueueError {
       throw error
     }
@@ -31,6 +54,7 @@ private final class BrowserMock: TrackSelectionBrowser {
 private final class PlayerMock: TrackSelectionPlayer {
   var tracks: [Track] = []
   var queueSourcePath: String?
+  var currentIndex = -1
 }
 
 private enum MockError: Error {
@@ -45,6 +69,14 @@ private func makeSelector() -> (TrackSelector, BrowserMock, PlayerMock) {
   let player = PlayerMock()
   let selector = TrackSelector(browserManager: browser)
   return (selector, browser, player)
+}
+
+@MainActor
+private func yieldUntil(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+  for _ in 0 ..< 1000 where !condition() {
+    await Task.yield()
+  }
+  #expect(condition(), sourceLocation: sourceLocation)
 }
 
 // MARK: - Browsable Track
@@ -219,6 +251,7 @@ struct ContextualPathQueueReuseTests {
     #expect(browser.expandedPaths.isEmpty)
   }
 
+  /// @canon spec-a-stamped-tap-with-no-exact-match-queues-its-section-again
   @Test func indexStampedPathNotInQueue_reExpandsInsteadOfIdentitySkip() async {
     let (selector, browser, player) = makeSelector()
     let parentPath = "/city"
@@ -233,9 +266,11 @@ struct ContextualPathQueueReuseTests {
       Track(path: stamped("dup", 0), src: "dup"),
       Track(path: stamped("x", 1), src: "x"),
     ]
+    player.currentIndex = 1
     browser.expandQueueResult = (
       tracks: [Track(path: stamped("y", 4), src: "y"), Track(path: stamped("dup", 5), src: "dup")],
       selectedIndex: 1,
+      sourcePath: parentPath,
     )
 
     let track = Track(path: stamped("dup", 5), src: "dup")
@@ -248,6 +283,112 @@ struct ContextualPathQueueReuseTests {
     #expect(startIndex == 1)
     #expect(sourcePath == parentPath)
     #expect(browser.expandedPaths == [stamped("dup", 5)])
+  }
+
+  /// @canon spec-a-stamped-tap-on-the-playing-track-moves-to-it
+  @Test func indexStampedPathOfThePlayingTrack_skipsToItAfterThePageMovedIt() async {
+    let (selector, browser, player) = makeSelector()
+    let parentPath = "/recent"
+    func stamped(_ id: String, _ index: Int) -> String {
+      BrowserPathHelper.build(parentPath: parentPath, trackId: id, index: index)
+    }
+
+    // Playing "b" moved it to the top of the page; the queue still holds it at 1.
+    player.queueSourcePath = parentPath
+    player.tracks = [
+      Track(path: stamped("a", 0), src: "a"),
+      Track(path: stamped("b", 1), src: "b"),
+    ]
+    player.currentIndex = 1
+
+    let result = await selector.select(track: Track(path: stamped("b", 0), src: "b"), player: player)
+    guard case let .play(.skipTo(index)) = result else {
+      Issue.record("expected .play(.skipTo), got \(result)")
+      return
+    }
+    #expect(index == 1)
+    #expect(browser.expandedPaths.isEmpty)
+  }
+}
+
+// MARK: - Linked path fallback
+
+@Suite("a linked path's fallback")
+@MainActor
+struct LinkedFallbackTests {
+  let linked = BrowserPathHelper.buildLinked(linkedPath: "/recent", trackId: "b", originPath: "/home", originIndex: 2)
+
+  @Test func aFailedLinkedPageQueuesTheOriginFromTheOrigin() async throws {
+    var expanded: [String] = []
+    let queue = try await SectionScope.expanding(linked) { path in
+      expanded.append(path)
+      if path.hasPrefix("/recent") { throw MockError.expansion }
+      return (tracks: [Track(src: "a"), Track(src: "b")], selectedIndex: 1)
+    }
+    #expect(expanded == [linked, "/home?__trackId=b&__index=2"])
+    #expect(queue?.sourcePath == "/home")
+    #expect(queue?.tracks.map(\.src) == ["a", "b"])
+  }
+
+  @Test func aLinkedPageWithoutTheTrackQueuesTheOrigin() async throws {
+    let queue = try await SectionScope.expanding(linked) { path in
+      path.hasPrefix("/recent") ? nil : (tracks: [Track(src: "b")], selectedIndex: 0)
+    }
+    #expect(queue?.sourcePath == "/home")
+  }
+
+  @Test func aCancelledTapDoesNotFallBack() async {
+    var expanded: [String] = []
+    let task = Task { @MainActor in
+      try await SectionScope.expanding(linked) { path in
+        expanded.append(path)
+        withUnsafeCurrentTask { $0?.cancel() }
+        throw CancellationError()
+      }
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+    #expect(expanded == [linked])
+  }
+
+  @Test func aLinkedPageThatDisablesTheTrackIsNotFallenBackFrom() async {
+    var expanded: [String] = []
+    await #expect(throws: SectionScope.DisabledOnLinkedPage.self) {
+      try await SectionScope.expanding(linked) { path in
+        expanded.append(path)
+        throw SectionScope.DisabledOnLinkedPage()
+      }
+    }
+    #expect(expanded == [linked])
+  }
+
+  @Test func aTrackItsLinkedPageDisables_playsNothing() async {
+    let (selector, browser, player) = makeSelector()
+    browser.expandQueueError = SectionScope.DisabledOnLinkedPage()
+
+    let result = await selector.select(track: Track(path: linked, src: "b"), player: player)
+
+    guard case .none = result else {
+      Issue.record("expected .none, got \(result)")
+      return
+    }
+    #expect(browser.trackLoadEvents.isEmpty)
+  }
+
+  @Test func aTapInThePreviewAfterAFallbackQueuesTheLinkedPageAgain() async {
+    let (selector, browser, player) = makeSelector()
+    // The fallback queue: the preview's tracks, from /home.
+    player.queueSourcePath = "/home"
+    player.tracks = [Track(path: linked, src: "b")]
+    browser.expandQueueResult = (tracks: [Track(src: "a"), Track(src: "b"), Track(src: "c")], selectedIndex: 1, sourcePath: "/recent")
+
+    let result = await selector.select(track: Track(path: linked, src: "b"), player: player)
+
+    guard case let .play(.setQueue(tracks, _, sourcePath)) = result else {
+      Issue.record("expected .play(.setQueue), got \(result)")
+      return
+    }
+    #expect(tracks.count == 3)
+    #expect(sourcePath == "/recent")
   }
 }
 
@@ -267,7 +408,7 @@ struct ContextualPathExpansionTests {
       Track(id: "b", src: "song.mp3"),
       Track(id: "c", src: "last.mp3"),
     ]
-    browser.expandQueueResult = (tracks: expandedTracks, selectedIndex: 1)
+    browser.expandQueueResult = (tracks: expandedTracks, selectedIndex: 1, sourcePath: parentPath)
 
     let track = Track(id: "t1", path: contextualPath, src: trackSrc)
     let result = await selector.select(track: track, player: player)
@@ -296,6 +437,7 @@ struct ContextualPathExpansionTests {
     browser.expandQueueResult = (
       tracks: [Track(id: "a", src: "song.mp3")],
       selectedIndex: 0,
+      sourcePath: parentPath,
     )
 
     let track = Track(id: "t1", path: contextualPath, src: trackSrc)
@@ -306,6 +448,7 @@ struct ContextualPathExpansionTests {
     }
   }
 
+  /// @canon spec-a-tapped-track-gone-from-the-page-plays-alone
   @Test func expansionReturnsNil_fallsBackToLoadTrack() async {
     let (selector, browser, player) = makeSelector()
     let parentPath = "/library/radio"
@@ -377,7 +520,7 @@ struct DisabledTrackTests {
 
   @Test func disabledContextual_neverExpands() async {
     let (selector, browser, player) = makeSelector()
-    browser.expandQueueResult = (tracks: [Track(id: "a", src: "a")], selectedIndex: 0)
+    browser.expandQueueResult = (tracks: [Track(id: "a", src: "a")], selectedIndex: 0, sourcePath: "/home")
     let track = Track(
       id: "t1", path: "/home?__trackId=t1", src: "https://example.com/a.mp3", disabled: true,
     )
@@ -387,5 +530,130 @@ struct DisabledTrackTests {
       return
     }
     #expect(browser.expandedPaths.isEmpty)
+  }
+}
+
+// MARK: - Selection Order
+
+@Suite("selection order")
+@MainActor
+struct SelectionOrderTests {
+  /// A selection running beside the test, and its result once it has one.
+  @MainActor
+  private final class PendingSelection {
+    private var result: TrackSelector.SelectionResult?
+
+    init(_ selector: TrackSelector, _ track: Track, _ player: PlayerMock) {
+      Task { result = await selector.select(track: track, player: player) }
+    }
+
+    func value() async -> TrackSelector.SelectionResult? {
+      await yieldUntil { result != nil }
+      return result
+    }
+  }
+
+  /// Starts selecting a contextual track whose expansion stays held until `browser.release()`.
+  private func selectHeldInExpansion(
+    _ selector: TrackSelector, _ browser: BrowserMock, _ player: PlayerMock,
+  ) async -> PendingSelection {
+    let path = BrowserPathHelper.build(parentPath: "/library/radio", trackId: "older")
+    browser.held = [path]
+    browser.expandQueueResult = (tracks: [Track(id: "older", src: "older.mp3")], selectedIndex: 0, sourcePath: "/library/radio")
+    let selection = PendingSelection(selector, Track(id: "older", path: path, src: "older.mp3"), player)
+    await yieldUntil { browser.waiting.count == 1 }
+    return selection
+  }
+
+  @Test func olderExpansionFinishingLast_isSupersededAndNotOfferedToTheApp() async {
+    let (selector, browser, player) = makeSelector()
+    let older = await selectHeldInExpansion(selector, browser, player)
+
+    let newer = await selector.select(track: Track(id: "newer", src: "newer.mp3"), player: player)
+    guard case let .play(.loadTrack(loaded)) = newer else {
+      Issue.record("expected .play(.loadTrack), got \(newer)")
+      return
+    }
+    #expect(loaded.id == "newer")
+
+    browser.release()
+    let olderResult = await older.value()
+    guard case .superseded = olderResult else {
+      Issue.record("expected .superseded, got \(String(describing: olderResult))")
+      return
+    }
+    #expect(browser.trackLoadEvents.map(\.track.id) == ["newer"])
+  }
+
+  @Test func olderTrackLoadHandlerFinishingLast_isSuperseded() async {
+    let (selector, browser, player) = makeSelector()
+    browser.held = ["older"]
+    let older = PendingSelection(selector, Track(id: "older", src: "older.mp3"), player)
+    await yieldUntil { browser.waiting.count == 1 }
+
+    let newer = await selector.select(track: Track(id: "newer", src: "newer.mp3"), player: player)
+    guard case .play = newer else {
+      Issue.record("expected .play, got \(newer)")
+      return
+    }
+
+    browser.release()
+    let olderResult = await older.value()
+    guard case .superseded = olderResult else {
+      Issue.record("expected .superseded, got \(String(describing: olderResult))")
+      return
+    }
+  }
+
+  @Test func laterInterceptedSelection_supersedesTheOlderOne() async {
+    let (selector, browser, player) = makeSelector()
+    let older = await selectHeldInExpansion(selector, browser, player)
+
+    browser.trackLoadHandlerResult = true
+    let newer = await selector.select(track: Track(id: "newer", src: "newer.mp3"), player: player)
+    guard case .intercepted = newer else {
+      Issue.record("expected .intercepted, got \(newer)")
+      return
+    }
+
+    browser.release()
+    let olderResult = await older.value()
+    guard case .superseded = olderResult else {
+      Issue.record("expected .superseded, got \(String(describing: olderResult))")
+      return
+    }
+    #expect(browser.trackLoadEvents.map(\.track.id) == ["newer"])
+  }
+
+  @Test func laterBrowse_leavesTheOlderSelectionToPlay() async {
+    let (selector, browser, player) = makeSelector()
+    let older = await selectHeldInExpansion(selector, browser, player)
+
+    let browse = await selector.select(track: Track(id: "folder", path: "/library"), player: player)
+    guard case .browse = browse else {
+      Issue.record("expected .browse, got \(browse)")
+      return
+    }
+
+    browser.release()
+    let olderResult = await older.value()
+    guard case .play(.setQueue) = olderResult else {
+      Issue.record("expected .play(.setQueue), got \(String(describing: olderResult))")
+      return
+    }
+  }
+
+  @Test func laterDisabledTrack_leavesTheOlderSelectionToPlay() async {
+    let (selector, browser, player) = makeSelector()
+    let older = await selectHeldInExpansion(selector, browser, player)
+
+    _ = await selector.select(track: Track(id: "gone", src: "gone.mp3", disabled: true), player: player)
+
+    browser.release()
+    let olderResult = await older.value()
+    guard case .play(.setQueue) = olderResult else {
+      Issue.record("expected .play(.setQueue), got \(String(describing: olderResult))")
+      return
+    }
   }
 }

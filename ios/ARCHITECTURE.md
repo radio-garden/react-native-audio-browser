@@ -174,7 +174,7 @@ PIPO -->|KVO + NotificationCenter + metadata output| AVP
 
 %% Platform
 RCC -->|addTarget| MPRC
-NPIC -->|linkPlayer| MPNS
+NPIC -->|Owns, swaps its player| MPNS
 TP -->|Owns, primes on failed first load| SAP
 ASC -->|"setCategory, setActive"| AS
 ASC -.->|AudioSessionPlayer| PC

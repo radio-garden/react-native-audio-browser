@@ -5,34 +5,52 @@ import Testing
 @testable import AudioBrowserTestable
 
 /// Runs against the real `MPRemoteCommandCenter`: its `init()` is unavailable, so the process-wide
-/// `shared()` singleton is the only center, hence `.serialized`.
+/// `shared()` singleton is the only center, hence `.serialized`. The app never gives the controller
+/// that center; these tests do because they can build no other.
 @Suite("RemoteCommandController", .serialized)
 @MainActor
 struct RemoteCommandControllerTests {
   final class SpyCallbacks: RemoteCommandCallbacks {
     var events: [String] = []
+    var remoteIsPlaying = false
     func remotePlay() { events.append("play") }
     func remotePause() { events.append("pause") }
     func remoteStop() { events.append("stop") }
     func remoteNext() { events.append("next") }
     func remotePrevious() { events.append("previous") }
-    func remoteJumpForward(interval: Double) { events.append("jumpForward:\(interval)") }
-    func remoteJumpBackward(interval: Double) { events.append("jumpBackward:\(interval)") }
-    func remoteSeek(position: Double) { events.append("seek:\(position)") }
+    func remoteJumpForward(intervalSeconds: Double) { events.append("jumpForward:\(intervalSeconds)") }
+    func remoteJumpBackward(intervalSeconds: Double) { events.append("jumpBackward:\(intervalSeconds)") }
+    func remoteSeek(positionSeconds: Double) { events.append("seek:\(positionSeconds)") }
     func remoteChangeRepeatMode(mode: RepeatMode) { events.append("repeat:\(mode)") }
     func remoteChangeShuffleMode(enabled: Bool) { events.append("shuffle:\(enabled)") }
     func remoteChangePlaybackRate(rate: Float) { events.append("rate:\(rate)") }
   }
 
+  /// Resets the shared center directly: a controller never removes a target, so an earlier
+  /// test's targets stay until removed here.
   private func makeController() -> (RemoteCommandController, SpyCallbacks) {
-    // Clears whatever an earlier test left enabled on the shared center.
     let center = MPRemoteCommandCenter.shared()
-    let reset = RemoteCommandController(remoteCommandCenter: center)
-    reset.enable(commands: Set(RemoteCommand.allCases))
-    reset.disableAll()
-
+    for command in RemoteCommand.allCases.map({ $0.mpCommand(in: center) }) {
+      command.isEnabled = false
+      command.removeTarget(nil)
+    }
     let spy = SpyCallbacks()
     return (RemoteCommandController(remoteCommandCenter: center, callbacks: spy), spy)
+  }
+
+  /// MediaPlayer's own list of `command`'s targets, the `handlers=[…]` its description prints.
+  private func handlers(of command: MPRemoteCommand) -> Substring? {
+    command.description.firstRange(of: /handlers=\[[^\]]*\]/).map { command.description[$0] }
+  }
+
+  @Test func togglePlayPauseMapsToItsCommand() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.enable(commands: [.togglePlayPause])
+
+    #expect(center.togglePlayPauseCommand.isEnabled)
+    #expect(!center.playCommand.isEnabled)
   }
 
   @Test func changedJumpIntervalKeepsCommandEnabled() {
@@ -63,7 +81,33 @@ struct RemoteCommandControllerTests {
     #expect(center.changePlaybackRateCommand.supportedPlaybackRates == [1.0, 1.5, 2.0])
   }
 
-  @Test func removedCommandIsDisabledAndUntargeted() {
+  /// @canon spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update
+  @Test func eachCommandKeepsItsOneTarget() throws {
+    let (controller, _) = makeController()
+    let enabled: [RemoteCommand] = [.pause, .next, .skipForward, .changePlaybackRate]
+    let commands = enabled.map { $0.mpCommand(in: MPRemoteCommandCenter.shared()) }
+
+    controller.enable(commands: Set(enabled), playbackRates: [1.0])
+    let before = try commands.map { try #require(handlers(of: $0)) }
+    #expect(before.allSatisfy { $0 != "handlers=[]" && !$0.contains(",") })
+
+    controller.enable(commands: [.play, .pause], forwardJumpInterval: 30, playbackRates: [1.0, 2.0])
+    controller.disableAll()
+    controller.enable(commands: Set(enabled))
+
+    #expect(commands.map(handlers) == before)
+  }
+
+  @Test func aNeverEnabledCommandHasNoTarget() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.enable(commands: [.play])
+
+    #expect(handlers(of: center.skipForwardCommand) == "handlers=[]")
+  }
+
+  @Test func removedCommandIsDisabled() {
     let (controller, _) = makeController()
     let center = MPRemoteCommandCenter.shared()
 
@@ -111,7 +155,7 @@ struct RemoteCommandControllerTests {
     #expect(!center.changePlaybackRateCommand.isEnabled)
   }
 
-  @Test func disableAllClearsEveryTarget() {
+  @Test func disableAllDisablesEveryCommand() {
     let (controller, _) = makeController()
     let center = MPRemoteCommandCenter.shared()
 
@@ -169,5 +213,61 @@ struct RemoteCommandControllerTests {
     #expect(center.changeShuffleModeCommand.currentShuffleType == .items)
     #expect(center.changeRepeatModeCommand.currentRepeatType == .all)
     #expect(center.changeShuffleModeCommand.isEnabled)
+  }
+
+  /// @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+  @Test func updateShuffleAndRepeatModesPushToCommandCenter() {
+    let (controller, _) = makeController()
+    let center = MPRemoteCommandCenter.shared()
+
+    controller.updateShuffleMode(true)
+    #expect(center.changeShuffleModeCommand.currentShuffleType == .items)
+
+    controller.updateShuffleMode(false)
+    #expect(center.changeShuffleModeCommand.currentShuffleType == .off)
+
+    controller.updateRepeatMode(.track)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .one)
+
+    controller.updateRepeatMode(.queue)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .all)
+
+    controller.updateRepeatMode(.off)
+    #expect(center.changeRepeatModeCommand.currentRepeatType == .off)
+  }
+}
+
+/// The toggle's decision, apart from the command center, so not serialized with it.
+@Suite("RemoteCommandCallbacks.remoteTogglePlayPause")
+@MainActor
+struct RemoteTogglePlayPauseTests {
+  @Test func togglePausesWhenPlaying() {
+    let spy = RemoteCommandControllerTests.SpyCallbacks()
+    spy.remoteIsPlaying = true
+    spy.remoteTogglePlayPause()
+    #expect(spy.events == ["pause"])
+  }
+
+  @Test func togglePlaysWhenNotPlaying() {
+    let spy = RemoteCommandControllerTests.SpyCallbacks()
+    spy.remoteTogglePlayPause()
+    #expect(spy.events == ["play"])
+  }
+
+  /// After a terminal error the play intent stays raised, but the Player is not playing: a click
+  /// must reload, not pause.
+  @Test func togglePlaysAfterATerminalError() {
+    let player = makePlayer()
+    player.setPlayWhenReady(true)
+    player.transition(.avPlayerPlaying)
+    #expect(player.remoteIsPlaying)
+    player.transition(.errorOccurred(.playbackFailed))
+    #expect(player.playWhenReady)
+
+    let spy = RemoteCommandControllerTests.SpyCallbacks()
+    spy.remoteIsPlaying = player.remoteIsPlaying
+    spy.remoteTogglePlayPause()
+
+    #expect(spy.events == ["play"])
   }
 }

@@ -16,6 +16,11 @@
  */
 export class LoadAttempt {
   private cancelled = false
+  /**
+   * The seeks that arrived during this load; discarded on cancellation.
+   * Without a `position`, `offset` applies to wherever the load itself starts.
+   */
+  pendingSeek: { position?: number; offset: number } | undefined
 
   /** Abandons this attempt; every continuation holding it will bail. */
   cancel(): void {

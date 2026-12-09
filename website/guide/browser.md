@@ -441,6 +441,14 @@ The position is only a tie-breaker. If the page has changed by the time the queu
 
 Tapping a row that's already in the current queue from the same page skips in place rather than requeueing the section.
 
+A section that previews a longer list, a rail of a few stations with a `path` to all of them, can queue the whole list instead. Give it `queue: 'path'`:
+
+```ts
+{ title: 'Recently played', path: '/recent', queue: 'path', children: firstSix }
+```
+
+A tap on one of its tracks then queues the `/recent` page's section that holds the tapped track, and starts at that track. The page is resolved when the track is tapped, so a page not yet browsed costs a request. The track is found there by its identity alone, since its position in the preview says nothing about its position on the page. A tap on the `/recent` page itself afterwards skips in place, since both taps queue from the same source. If the page fails to resolve, or no longer holds the track, the tap queues the section's own tracks instead, and the next tap tries the page again. Without a `path`, `queue: 'path'` queues the section itself, as the default `queue: 'section'` does.
+
 **`handleTrackLoad`** — intercept loading entirely. When set, tapping a track calls _your_ handler **instead of** the library auto-playing, and native waits for your promise to resolve before continuing. The two branches differ:
 
 ```ts
@@ -463,6 +471,27 @@ configureBrowser({
 In the video branch, returning without calling the player tells the library the tap is handled and audio stays as it is. In the audio branch, call [`setQueue` and `play`](/guide/basic-usage) yourself. Both return `void`, so there is nothing to await on them.
 
 Native **awaits the promise your handler returns**. Anything you `await` inside, such as an auth check or a fetch, delays the tap being treated as handled. Keep slow work out of the handler, or start it without awaiting it.
+
+### Playing an id that was never browsed
+
+Android only. A car can ask to play a row's `id` in a process that never showed that row: it resumes the last track after the app was closed, or acts on a voice pick. The library knows which track an `id` names only from browsing, so give it **`findTrack`** to answer the rest:
+
+```ts
+configureBrowser({
+  findTrack: async ({ id }) => {
+    const item = await api.item(id)
+    return item && { id, title: item.name, src: item.audioUrl }
+  }
+})
+```
+
+It is called for an `id` that is neither browsed in this process, a path, nor an http(s) URL, both for a play and for an item lookup. Return a Track with a `src`, or `undefined` for an `id` you don't know. The answer plays and is reported under the `id` the car sent, and it is remembered, so the same `id` is not asked again. An answer without `src`, a throw, or no answer within 10 seconds fails the play, and the car is told it failed. Once `findTrack` is set, such an `id` is never browsed as a path.
+
+If your app sets a queue, loads, skips or clears while `findTrack` is answering, the app's choice wins and the car's play is dropped. So don't restore a last queue at startup in a process a car may have started.
+
+The [Gate](/guide/gate) doesn't apply to these plays: they are hearing, not finding, so the resolver isn't asked and `onGate` doesn't fire. To refuse one, return `undefined` from `findTrack`; the play fails as for an unknown `id`.
+
+A car can start your app's process with no activity in the foreground. React Native pauses JavaScript timers there, so anything in `findTrack` that waits on a timer does not run until an activity opens.
 
 ## Reading and driving browse state
 
@@ -516,6 +545,16 @@ The tree isn't static — content changes, languages switch, environments move. 
 | The config _shape_ itself changed                  | `configureBrowser(newConfig)`        |
 
 `notifyContentChanged(path)` refreshes a single path in place — external controllers re-fetch just that page. `invalidateAllContent()` clears every cache and re-resolves all visible surfaces (and re-runs your [resolvers](#resolvers-values-that-change-rarely)) — this is what you call after a language or domain switch.
+
+A page can also expire. When a page fetched over HTTP comes with a positive `Cache-Control: max-age`, iOS and Android keep it that long (minus `Age`).
+
+Then CarPlay re-fetches it in place while it shows it, and Android Auto while it is subscribed to it, which it stays for every page it visited until it disconnects. Any other surface re-fetches it on its next visit.
+
+However stale it arrives, a page is kept at least 30 seconds. A visit to an expired page gets it at once while it is re-fetched behind it.
+
+A re-fetch that fails keeps the old page and is tried again a lifetime later. Only a refusal drops it: a 4xx other than 408 and 429, or a body that doesn't decode.
+
+Any other response is cached until one of the tools above clears it. The web keeps no page cache.
 
 `configureBrowser` replaces everything wholesale and re-runs initial navigation: the in-app browser opens `path` (or the first tab) again. On web it opens the first tab only when `tabs` is an array, and `/` otherwise. CarPlay and Android Auto keep their place; if the tabs changed, CarPlay rebuilds its tab bar once the user is back at the root.
 
@@ -658,7 +697,8 @@ Three config-level platform options round it out:
 
 - `carPlayLoadingTitle`: a localized "Loading…" on older CarPlay.
 - `androidControllerOfflineError`: shows an offline error in Android Auto and other external controllers when the network is lost. It defaults to `true`.
-- [`viewMoreTitle`](/api/types/browser/#viewmoretitle): titles the "view more" row Android Auto appends to a section with a `path`. It is read again on `invalidateAllContent()`.
+- [`viewMoreTitle`](/api/types/browser/#viewmoretitle): subtitles the "view more" row Android Auto appends to a section with a `path`, which the section titles. It is read again on `invalidateAllContent()`.
+- [`viewMoreArtwork`](/api/types/browser/#viewmoreartwork): artwork for that row's tile in a `grid` section, in place of the library's arrow icon.
 
 The CarPlay now-playing album line is tappable when the active track has an `albumPath`. For tracks without one, a `resolveAlbumPath` callback maps the track to a browse path. In both cases the track needs an `album`. See [CarPlay](/guide/carplay) and [Android Auto](/guide/android-auto) for the platform setup these build on.
 

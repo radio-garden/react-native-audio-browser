@@ -16,7 +16,7 @@ graph TD
     end
 
     subgraph "Nitro Bridge"
-        AB[AudioBrowser.kt<br/>- HybridAudioBrowserSpec<br/>- Owns BrowserManager<br/>- Proxies player calls<br/>- Gate state machine<br/>- Car connection]
+        AB[AudioBrowser.kt<br/>- HybridAudioBrowserSpec<br/>- Owns BrowserManager<br/>- Proxies player calls<br/>- Owns BrowseGate<br/>- Car connection]
         ABP[AudioBrowserPackage.kt]
         CB[Callbacks.kt<br/>- Event interface to JS]
     end
@@ -90,10 +90,10 @@ graph TD
     subgraph "Artwork Pipeline"
         CBL[CoilBitmapLoader.kt<br/>- Media3 BitmapLoader<br/>- now-playing/lock-screen]
         CAL[CoilArtworkLoader.kt<br/>- URL → Bitmap core]
-        CALH[CoilArtworkLoaderHolder.kt<br/>- ArtworkProviderDeps handoff]
+        APDH[ArtworkProviderDepsHolder.kt<br/>- ArtworkProviderDeps handoff]
         ACP[ArtworkContentProvider.kt<br/>- content:// for Android Auto]
         AU[ArtworkUris.kt<br/>- SHA-256 tokens]
-        SAR[SvgArtworkRenderer.kt]
+        SAD[SvgArtworkDetector.kt]
     end
 
     subgraph "Battery"
@@ -167,7 +167,7 @@ graph TD
     S --> MLS
     S --> HTS
     S --> CBL
-    S --> CALH
+    S --> APDH
     S -->|getMediaSessionCallback| MSC
     S -->|onForegroundServiceStart…| BWS
 
@@ -226,18 +226,18 @@ graph TD
     %% Artwork pipeline
     CBL -->|resolveDisplayArtwork| P
     CBL --> CAL
-    CBL --> SAR
+    CBL --> SAD
     TF -->|toBrowseMediaItem| BAR
     TF --> AU
     BAR --> ACP
-    ACP --> CALH
-    CALH --> CAL
+    ACP --> APDH
+    APDH --> CAL
     MLS -->|setBitmapLoader| CBL
 
     %% Factories
     TF --> M3
     TF --> MEB
-    TF --> SAR
+    TF --> SAD
     PSF --> P
     RMF --> P
     AACTF --> PEF
@@ -267,7 +267,7 @@ graph TD
     class MSC,MSCM,CC session
     class STM,ST,VF,EC,EM,NCM,SVM audio
     class S,HTS service
-    class CBL,CAL,CALH,ACP,AU,SAR artwork
+    class CBL,CAL,APDH,ACP,AU,SAD artwork
     class BOH,BWS battery
     class PM,PSO,PUO,RP model
     class TF,MA,PSF,RF,RMF,AACTF,MEB,BPH util
@@ -283,7 +283,7 @@ graph TD
   and player APIs to JS. Owns the `BrowserManager`, binds to the `Service` (it _is_ the
   `ServiceConnection`), and proxies every player control to `service.player`. Also owns:
   - Navigation orchestration and `NavigationError` formatting (with optional JS formatter callback)
-  - The **gate** state machine (`GateState`/`gateDecision`) — a fail-closed access control choke point
+  - The **gate** (`BrowseGate`, through `gateDecision`) — a fail-closed access control choke point
     consulted by the media-session browse/search enforcement sites and `Player.playFromSearch`
   - Battery-optimization status tracking via `ProcessLifecycleOwner`
   - Car-connection observation via `androidx.car.app` `CarConnection` (process-wide, single observer)
@@ -294,6 +294,8 @@ graph TD
 
 ### Browser System
 
+- **BrowseGate.kt**: The gate's state (default chrome, the kinds JS resolves) and its fail-closed
+  decision. Owned by `AudioBrowser`.
 - **BrowserManager.kt**: Core navigation engine. Route resolution, HTTP API execution, response
   transformation, layer (request/browse) config resolution, search, queue expansion, and JS callback
   invocation. Maintains an LRU `trackCache` (~3000) and content cache (~20), hydrates favorite state,
@@ -320,7 +322,7 @@ graph TD
 
 ### HTTP Layer
 
-- **HttpClient.kt**: OkHttp wrapper (`request`, `requestJson<T>`). Standard OkHttp + logging
+- **HttpClient.kt**: OkHttp wrapper (`request`). Standard OkHttp + logging
   interceptor; does **not** install the AIA TLS toolkit itself.
 - **RequestConfigBuilder.kt**: Converts Nitro config objects to HTTP requests, merging static config
   layers and composing async/sync transform/resolve callbacks. Delegates URL building to
@@ -370,7 +372,7 @@ trust anchors, so they cannot weaken trust.
 - **PlayerEngineFactory.kt**: `buildPlayerEngine(...)` pure-constructs one engine generation —
   `DynamicLoadControl`, `MediaFactory`, and the configured `ExoPlayer` — returned as a `PlayerEngine`.
 - **DynamicLoadControl.kt**: Custom `LoadControl` with thread-safe, runtime-configurable buffer
-  thresholds; defines the `BufferConfig` data class and exposes `isRebuffering`.
+  thresholds; defines the `BufferConfig` data class.
 - **AutomaticBufferManager.kt**: Adaptive buffer management — monitors rebuffers, computes drain rate,
   and adjusts the rebuffer threshold (target: sustain 60s without rebuffering). Resets on track change.
 - **MediaFactory.kt**: `MediaSource.Factory` that assembles the DataSource chain (transform → http →
@@ -414,7 +416,7 @@ trust anchors, so they cannot weaken trust.
 
 - **Service.kt**: `MediaLibraryService` for background playback and Android Auto / external
   controllers. Creates the `Player`, the shared Coil `ImageLoader` (SVG + disk cache), the
-  `CoilBitmapLoader`, the `ArtworkProviderDeps` (published via `CoilArtworkLoaderHolder`), and the
+  `CoilBitmapLoader`, the `ArtworkProviderDeps` (published via `ArtworkProviderDepsHolder`), and the
   `MediaLibrarySession`. Parses `MEDIA_PLAY_FROM_SEARCH` voice intents, applies app-killed behavior,
   binds `HeadlessTaskService`, and records battery warnings on
   `onForegroundServiceStartNotAllowedException`.
@@ -432,9 +434,9 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 - **Android Auto browse** (cross-process): `TrackFactory.toBrowseMediaItem` mints a SHA-256
   `ArtworkUris` token, registers the resolved artwork in `BrowseArtworkRegistry`, and emits a
   `content://` URI. `ArtworkContentProvider` (different uid) parses the token, validates it against the
-  registry, fetches deps from `CoilArtworkLoaderHolder` (`ArtworkProviderDeps`), and serves a cached
+  registry, fetches deps from `ArtworkProviderDepsHolder` (`ArtworkProviderDeps`), and serves a cached
   PNG via `CoilArtworkLoader`.
-- **SvgArtworkRenderer.kt**: `.svg` URL detection for decoder selection.
+- **SvgArtworkDetector.kt**: `.svg` URL detection for decoder selection.
 
 ### Battery
 
@@ -467,7 +469,7 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 
 ### Extensions
 
-- **NumberExt.kt**: `toSeconds()` / `toMilliseconds()`.
+- **NumberExt.kt**: `msToSeconds()`.
 - **EnumExtensions.kt**: `find()` enum-by-property lookup.
 - **ResolvedTrackExt.kt**: `ResolvedTrack.toTrack()` — single canonical browse-result → playback-track
   conversion.
@@ -528,13 +530,17 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
    **Player.resolveDisplayArtwork** → **BrowserManager.displayArtworkSource** (registry hit) →
    queue-tag lookup → header-only fallback, decoding via **CoilArtworkLoader.kt**.
 3. For Android Auto browse, **ArtworkContentProvider.kt** serves PNGs from `content://` tokens using
-   deps published through **CoilArtworkLoaderHolder.kt**.
+   deps published through **ArtworkProviderDepsHolder.kt**.
 
 ### Gate (access control) Flow
 
-- **AudioBrowser** holds an atomic `GateState`. `setGate`/`clearGate` re-query subscribed controllers.
-- `gateDecision(request)` is the single choke point: no gate → allow; active gate without resolver →
-  static chrome; active gate with resolver → ask JS, **failing closed** on error/timeout.
+- **BrowseGate** (`browser/BrowseGate.kt`) holds the gate's state; **AudioBrowser** owns one, and its
+  `setGate`/`clearGate` re-query subscribed controllers.
+- `gateDecision(request)` is the single choke point: no gate → allow; a request of a kind the
+  resolver does not resolve (every kind, without a resolver) → default chrome; otherwise → ask JS,
+  **failing closed** on error/timeout.
+- The gate tile's sentinel `/__gate` never asks JS: `gateTileChrome()` answers it with the default
+  chrome.
 - Enforcement sites: **MediaSessionCallback** browse/search and **Player.playFromSearch**.
 
 ### Buffer Management Flow

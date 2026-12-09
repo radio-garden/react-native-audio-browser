@@ -19,6 +19,14 @@ export interface MediaSessionActions {
   jumpBackward(interval: number): void
 }
 
+/**
+ * Whether a track of this duration gets a position state; live streams
+ * (infinite or unknown duration) have no seekable timeline.
+ */
+export function hasPositionState(duration: number): boolean {
+  return Number.isFinite(duration) && duration > 0
+}
+
 /** Fallback skip interval (seconds) when the browser omits a seek offset. */
 const DEFAULT_SEEK_INTERVAL = 10
 
@@ -47,14 +55,13 @@ export class MediaSessionManager {
     'seekbackward'
   ]
 
-  constructor(actions: MediaSessionActions) {
+  constructor(private readonly actions: MediaSessionActions) {
     this.session =
       typeof navigator !== 'undefined' &&
       'mediaSession' in navigator &&
       typeof MediaMetadata !== 'undefined'
         ? navigator.mediaSession
         : undefined
-    if (this.session) this.registerHandlers(this.session, actions)
   }
 
   /**
@@ -89,7 +96,7 @@ export class MediaSessionManager {
   }): void {
     if (!this.session?.setPositionState) return
     const { duration, position, playbackRate } = state
-    if (!Number.isFinite(duration) || duration <= 0) {
+    if (!hasPositionState(duration)) {
       // No seekable timeline (live radio) — clear any stale position.
       this.session.setPositionState()
       return
@@ -117,10 +124,13 @@ export class MediaSessionManager {
     this.session.playbackState = 'none'
   }
 
-  private registerHandlers(
-    session: MediaSession,
-    actions: MediaSessionActions
-  ): void {
+  /**
+   * Routes the OS media controls into the actions. Until this is called the
+   * session has no handlers, so a command does not reach the player.
+   */
+  registerHandlers(): void {
+    const { session, actions } = this
+    if (!session) return
     const set = (
       action: MediaSessionAction,
       handler: MediaSessionActionHandler

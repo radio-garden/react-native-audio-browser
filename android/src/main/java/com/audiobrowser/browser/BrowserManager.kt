@@ -1,19 +1,25 @@
 package com.audiobrowser.browser
 
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaSession
 import com.audiobrowser.extension.identity
+import com.audiobrowser.http.Fetched
 import com.audiobrowser.http.HttpClient
+import com.audiobrowser.http.HttpFreshness
 import com.audiobrowser.http.RequestConfigBuilder
 import com.audiobrowser.util.BrowserPathHelper
-import com.audiobrowser.util.FALLBACK_TIMEOUT
+import com.audiobrowser.util.GenerationMemo
+import com.audiobrowser.util.SearchParamsFactory
 import com.audiobrowser.util.TrackFactory
 import com.audiobrowser.util.artworkOf
 import com.audiobrowser.util.awaitCancellable
-import com.audiobrowser.util.awaitNested
+import com.audiobrowser.util.awaitJsPromise
+import com.audiobrowser.util.awaitNestedOrTimeout
 import com.audiobrowser.util.awaitOrTimeout
+import com.audiobrowser.util.withCallbackTimeout
 import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.BrowserSourceCallbackParam
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____
@@ -25,20 +31,33 @@ import com.margelo.nitro.audiobrowser.RequestConfig
 import com.margelo.nitro.audiobrowser.ResolvedTrack
 import com.margelo.nitro.audiobrowser.SearchParams
 import com.margelo.nitro.audiobrowser.Section
+import com.margelo.nitro.audiobrowser.SectionQueue
 import com.margelo.nitro.audiobrowser.StyleDisplay
 import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.audiobrowser.TransformableRequestConfig
 import com.margelo.nitro.core.Promise
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
-class BrowserManager {
+class BrowserManager(
+  pageContext: CoroutineContext = Dispatchers.Default,
+  now: () -> Long = SystemClock::elapsedRealtime,
+) {
   private val router = SimpleRouter()
   private val httpClient = HttpClient()
   private val json = Json {
@@ -50,6 +69,11 @@ class BrowserManager {
   private var onContentChanged: ((ResolvedTrack?) -> Unit)? = null
   private var onTabsChanged: ((Array<Track>) -> Unit)? = null
   private var onArtworkRegistriesCleared: (() -> Unit)? = null
+  private var onPageExpired: ((String) -> Unit)? = null
+  private var onPageRefreshed: ((String) -> Unit)? = null
+
+  /** Whether an expired page may be refetched now; offline it is served as it is. */
+  @Volatile var isOnline: () -> Boolean = { true }
 
   private var path: String = "/"
     set(value) {
@@ -83,16 +107,26 @@ class BrowserManager {
 
   // Keyed by id, path and src (see cacheTrack), so one track takes up to three entries.
   private val trackCache = LruCache<String, Track>(3000)
+  private val trackCacheLock = Any()
 
-  private val contentCache = LruCache<String, ResolvedTrack>(20)
+  private val pageScope = CoroutineScope(SupervisorJob() + pageContext)
+  private val contentCache =
+    PageCache<ResolvedTrack>(
+      maxSize = 20,
+      scope = pageScope,
+      now = now,
+      canRefetch = { isOnline() },
+      keepsStale = ::keepsStalePage,
+      onExpired = { path -> onPageExpired?.invoke(path) },
+      onRefreshed = { path -> onPageRefreshed?.invoke(path) },
+    )
 
-  // Moves on clearContentCache, so a fetch that outlives one caches nothing; [pageGenerations]
-  // does the same for one path, and is cleared only together with a move of this. Separate from
-  // layerGeneration, which also moves on every path change. Car browses run on IO threads and
-  // the clear on the JS thread: each check and its write hold [cacheLock].
-  @Volatile private var contentGeneration = 0
-  private val pageGenerations = HashMap<String, Int>()
-  private var tabsGeneration = -1
+  // Moves on every clearContentCache, so a search or tabs query that outlives one stores nothing;
+  // separate from layerGeneration, which also moves on every path change. Car browses run on IO
+  // threads and the clear on the JS thread: a search or tabs check and its write hold [cacheLock],
+  // as clearContentCache does around the clear.
+  @Volatile private var clearEpoch = 0
+  private var tabsEpoch = -1
   private val cacheLock = Any()
 
   // Query and results stored as one pair, so a concurrent reader never matches one query with
@@ -114,34 +148,27 @@ class BrowserManager {
   var config: BrowserConfig = BrowserConfig()
     set(value) {
       field = value
-      layerGeneration += 1
-      artworkResolutions.clear()
-      onArtworkRegistriesCleared?.invoke()
+      startNewGeneration()
     }
 
-  // Request/browse resolver layers, resolved once per generation and merged per request. The
+  private fun startNewGeneration() {
+    layerGeneration += 1
+    requestLayer.invalidate()
+    browseLayer.invalidate()
+    artworkResolutions.clear()
+    onArtworkRegistriesCleared?.invoke()
+  }
+
+  // Request/browse resolver layers, each resolved once per generation and merged per request. The
   // generation moves on a new config or clearContentCache (invalidateAllContent).
-  private var layerGeneration = 0
-  private var resolvedLayerGeneration = -1
-  private var resolvedRequestLayer: TransformableRequestConfig? = null
-  private var resolvedBrowseLayer: TransformableRequestConfig? = null
+  @Volatile private var layerGeneration = 0
+  private val requestLayer = GenerationMemo<TransformableRequestConfig?>(pageScope)
+  private val browseLayer = GenerationMemo<TransformableRequestConfig?>(pageScope)
 
   // Cached on the same generation, but resolved lazily: only a browse that appends a "view more"
   // row asks for it.
   private var resolvedViewMoreTitleGeneration = -1
   private var resolvedViewMoreTitle = DEFAULT_VIEW_MORE_TITLE
-
-  internal val layerGenerationForTest: Int
-    get() = layerGeneration
-
-  internal val resolvedLayerGenerationForTest: Int
-    get() = resolvedLayerGeneration
-
-  internal val resolvedRequestLayerForTest: TransformableRequestConfig?
-    get() = resolvedRequestLayer
-
-  internal val resolvedBrowseLayerForTest: TransformableRequestConfig?
-    get() = resolvedBrowseLayer
 
   /**
    * Maps produced artwork URIs back to the track and config that made them, so display-time loading
@@ -150,10 +177,19 @@ class BrowserManager {
    */
   val artworkResolutions = ArtworkResolutionRegistry()
 
-  /** Sets the favorited track identities (id when non-blank, else src). */
-  fun setFavorites(favorites: List<String>) {
-    favoriteIds = favorites.toSet()
+  /**
+   * Sets the favorited track identities (id when non-blank, else src) and restamps the content on
+   * screen, the content cache and the track cache. Main thread only.
+   *
+   * @return the change, for the queue to follow; null when the set already held these identities
+   */
+  fun setFavorites(favorites: List<String>): FavoriteChange? {
+    val replaced = favorites.toSet()
+    val change = FavoriteChange.between(favoriteIds, replaced)
+    favoriteIds = replaced
     Timber.d("Set ${favoriteIds.size} favorite IDs")
+    change?.let(::restampFavorites)
+    return change
   }
 
   fun setFavoriteEnabled(enabled: Boolean) {
@@ -168,6 +204,22 @@ class BrowserManager {
         favoriteIds - identity
       }
     Timber.d("Updated favorite for '$identity' to $favorited (total: ${favoriteIds.size})")
+    restampFavorites(FavoriteChange.toggle(identity, favorited))
+  }
+
+  private fun restampFavorites(change: FavoriteChange) {
+    content?.let { change.restamp(it) }?.let { content = it }
+    // A cache hit re-keys the track cache from the cached page, so the page must follow too.
+    synchronized(cacheLock) {
+      contentCache.update { page -> change.restamp(page) { change.restampStamped(it) } }
+    }
+    // Every cached key for a changed identity follows: bare id, src, and each list's contextual
+    // path.
+    synchronized(trackCacheLock) {
+      trackCache.snapshot().forEach { (key, track) ->
+        change.restampStamped(track)?.let { trackCache.put(key, it) }
+      }
+    }
   }
 
   /**
@@ -180,6 +232,16 @@ class BrowserManager {
     if (track.identity == null) return track
 
     return track.copy(favorited = isFavorite(track))
+  }
+
+  /**
+   * [track] with the favorite state the favorite set holds for it now, where it carries one. Main
+   * thread only.
+   */
+  fun withCurrentFavorite(track: Track): Track {
+    if (!favoriteEnabled || track.favorited == null || track.identity == null) return track
+    val favorited = isFavorite(track)
+    return if (favorited == track.favorited) track else track.copy(favorited = favorited)
   }
 
   private fun isFavorite(track: Track): Boolean =
@@ -198,14 +260,20 @@ class BrowserManager {
     )
   }
 
-  private fun cacheTrack(track: Track) {
-    track.id?.takeUnless { it.isBlank() }?.let { trackCache.put(it, track) }
-    track.path?.let { trackCache.put(it, track) }
-    track.src?.let { trackCache.put(it, track) }
+  /** With [rekey] false, keeps a key that already names a track. */
+  private fun cacheTrack(track: Track, rekey: Boolean = true) {
+    synchronized(trackCacheLock) {
+      val put = { key: String ->
+        if (rekey || trackCache.get(key) == null) trackCache.put(key, track)
+      }
+      track.id?.takeUnless { it.isBlank() }?.let(put)
+      track.path?.let(put)
+      track.src?.let(put)
+    }
   }
 
-  private fun cacheChildren(resolvedTrack: ResolvedTrack) {
-    resolvedTrack.flattenedChildren?.forEach { cacheTrack(it) }
+  private fun cacheChildren(resolvedTrack: ResolvedTrack, rekey: Boolean = true) {
+    resolvedTrack.flattenedChildren?.forEach { cacheTrack(it, rekey) }
   }
 
   // Warns once per page: the check runs again on every onGetChildren serve. Concurrent: those
@@ -258,9 +326,9 @@ class BrowserManager {
   }
 
   /**
-   * The contextual path to expand a queue from, or null. A stable-id mediaId resolves through the
-   * track cache to the container it was most recently browsed in: a legacy car controller
-   * round-trips only the mediaId, so the cache is what remembers which list the row came from.
+   * The contextual path to expand a queue from, or null. Browse rows carry their contextual path
+   * directly as `mediaId`; bare ids from a legacy controller or older session resolve through the
+   * track cache to the container they were most recently browsed in.
    */
   fun contextualPathFor(mediaId: String): String? {
     if (BrowserPathHelper.isContextual(mediaId)) return mediaId
@@ -268,73 +336,132 @@ class BrowserManager {
   }
 
   /**
-   * A cache miss is reachable: a controller can replay a mediaId this process never browsed (a
-   * search result after process death). When the mediaId is a playable URL, or the item's
-   * requestMetadata carries the playable uri (stamped by TrackFactory), it builds a minimal track
-   * from the item's metadata.
-   *
-   * @throws IllegalStateException when the mediaId is not cached and no playable URL is available
+   * The track for [id]: the cached one, else the one `findTrack` answers (see [findUncachedTrack]).
    */
-  private fun resolveMediaItemToTrack(mediaItem: MediaItem): Track {
+  suspend fun trackFor(id: String): Track? = getCachedTrack(id) ?: findUncachedTrack(id)
+
+  private fun bareTrackId(mediaId: String): String? =
+    BrowserPathHelper.trackIdOf(mediaId).takeIf(BrowserPathHelper::isBareId)
+
+  /**
+   * Whether [id] is `findTrack`'s alone to answer: a bare id, or a contextual path whose
+   * `__trackId` is one, while `findTrack` is set. Such an id is never browsed as a path.
+   */
+  fun answersOnlyByFindTrack(id: String): Boolean =
+    config.findTrack != null && bareTrackId(id) != null
+
+  private val findScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private val findsInFlight = ConcurrentHashMap<String, Deferred<Track?>>()
+
+  /**
+   * The playable track the consumer's `findTrack` answers for [id] (bare or contextual
+   * `__trackId`), carrying that bare id as its own and cached under it alone. Concurrent calls for
+   * one id share one `findTrack` call, which a caller's cancellation leaves running for the others.
+   * Null when [id] is a non-contextual path or http(s) URL, or when `findTrack` is unset, answers
+   * nothing, answers a track without `src`, throws, or outruns [FALLBACK_TIMEOUT].
+   */
+  suspend fun findUncachedTrack(id: String): Track? {
+    val bareId = bareTrackId(id) ?: return null
+    val findTrack = config.findTrack ?: return null
+    val found =
+      findsInFlight
+        .computeIfAbsent(bareId) {
+          findScope
+            .async(start = CoroutineStart.LAZY) { find(findTrack, bareId) }
+            .also { lookup -> lookup.invokeOnCompletion { findsInFlight.remove(bareId, lookup) } }
+        }
+        .await()
+    return found?.let(::hydrateFavorite)
+  }
+
+  private suspend fun find(findTrack: suspend (String) -> Track?, id: String): Track? {
+    val track =
+      try {
+        findTrack(id)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.e(e, "findTrack failed for id='$id'")
+        return null
+      }
+    if (track?.src == null) {
+      Timber.w("findTrack found no playable track for id='$id'")
+      return null
+    }
+    // Keep the requested bare id as the track's own (a legacy controller may replay by it). Not
+    // under its path or src: a found track must not answer for a browse path it names.
+    return track.copy(id = id).also { synchronized(trackCacheLock) { trackCache.put(id, it) } }
+  }
+
+  /**
+   * A cache miss is reachable: a controller can replay a mediaId this process never browsed (a
+   * search result or the last track after process death). When the mediaId is a playable URL, or
+   * the item's requestMetadata carries the playable uri (stamped by TrackFactory), it builds a
+   * minimal track from the item's metadata on a cache miss; otherwise it asks [trackFor].
+   *
+   * @throws IllegalStateException when the mediaId is neither cached, a playable URL, nor found
+   */
+  private suspend fun resolveMediaItemToTrack(mediaItem: MediaItem): Track {
     val mediaId = mediaItem.mediaId
+
+    val fallbackSrc =
+      if (BrowserPathHelper.isHttpUrl(mediaId)) {
+        mediaId
+      } else {
+        mediaItem.requestMetadata.mediaUri?.toString()
+      }
+    if (fallbackSrc == null) {
+      return trackFor(mediaId)
+        ?: throw IllegalStateException("MediaItem neither cached nor found: $mediaId")
+    }
 
     getCachedTrack(mediaId)?.let { cachedTrack ->
       Timber.d("Resolved mediaId='$mediaId' from cache: '${cachedTrack.title}'")
       return cachedTrack
     }
 
-    val fallbackSrc =
-      if (mediaId.startsWith("http://") || mediaId.startsWith("https://")) {
-        mediaId
-      } else {
-        mediaItem.requestMetadata.mediaUri?.toString()
-      }
-    if (fallbackSrc != null) {
-      Timber.w("Cache MISS for mediaId='$mediaId' - building minimal track from media item")
-      val metadata = mediaItem.mediaMetadata
-      return hydrateFavorite(
-        Track(
-          // A mediaId distinct from the playable uri is the stable id; keeping it lets the car's
-          // now-playing row match.
-          id = mediaId.takeIf { it != fallbackSrc },
-          path = null,
-          src = fallbackSrc,
-          artwork = artworkOf(metadata.artworkUri?.toString()),
-          artworkSource = null,
-          request = null,
-          title = metadata.title?.toString() ?: mediaId,
-          subtitle = metadata.artist?.toString(),
-          artist = null,
-          albumPath = null,
-          album = metadata.albumTitle?.toString(),
-          description = metadata.description?.toString(),
-          genre = metadata.genre?.toString(),
-          duration = null,
-          style = null,
-          disabled = null,
-          favorited = null,
-          live = null,
-          icyCharset = null,
-        )
+    Timber.w("Cache MISS for mediaId='$mediaId' - building minimal track from media item")
+    val metadata = mediaItem.mediaMetadata
+    return hydrateFavorite(
+      Track(
+        id = BrowserPathHelper.trackIdOf(mediaId).takeIf { it != fallbackSrc },
+        path = mediaId.takeIf(BrowserPathHelper::isContextual),
+        src = fallbackSrc,
+        artwork = artworkOf(metadata.artworkUri?.toString()),
+        artworkSource = null,
+        request = null,
+        title = metadata.title?.toString() ?: mediaId,
+        subtitle = metadata.artist?.toString(),
+        artist = null,
+        albumPath = null,
+        album = metadata.albumTitle?.toString(),
+        description = metadata.description?.toString(),
+        genre = metadata.genre?.toString(),
+        duration = null,
+        style = null,
+        disabled = null,
+        favorited = null,
+        live = null,
+        icyCharset = null,
       )
-    }
-
-    throw IllegalStateException("MediaItem not found in cache: $mediaId")
+    )
   }
 
   /**
    * Resolves the items `MediaSessionCallback.onSetMediaItems()` receives. A single item with a
    * search query plays the search results from that item; a single contextual item expands to the
-   * tapped section's queue. Otherwise each item resolves through the track cache. Disabled tracks
-   * are dropped and the start index shifts to match.
+   * tapped section's queue, its source page passed to [onQueueSource]. Otherwise each item resolves
+   * through the track cache. Disabled tracks are dropped and the start index shifts to match.
    *
    * @throws IllegalStateException when the start track is disabled, every track is disabled, or a
-   *   mediaId is neither cached nor a playable URL
+   *   mediaId is neither cached, a playable URL, nor found by `findTrack`
+   * @throws DisabledOnLinkedPageException when a single item's linked page holds it only disabled
    */
   suspend fun resolveMediaItemsForPlayback(
     mediaItems: List<MediaItem>,
     startIndex: Int,
     startPositionMs: Long,
+    onQueueSource: (String) -> Unit = {},
   ): MediaSession.MediaItemsWithStartPosition {
     if (mediaItems.size == 1) {
       val mediaItem = mediaItems[0]
@@ -343,9 +470,10 @@ class BrowserManager {
       if (searchQuery != null) {
         Timber.d("Handling search playback request for query: $searchQuery")
 
-        val searchResults = search(searchQuery)
         val searchTracks =
-          searchResults.flattenedChildren?.filterNot { it.disabled == true }?.toTypedArray()
+          (getCachedSearchResults(searchQuery) ?: searchedOrNull(searchQuery))
+            ?.filterNot { it.disabled == true }
+            ?.toTypedArray()
 
         if (searchTracks != null && searchTracks.isNotEmpty()) {
           val mediaId = mediaItem.mediaId
@@ -386,6 +514,7 @@ class BrowserManager {
 
         if (expanded != null) {
           val (tracks, selectedIndex) = expanded
+          onQueueSource(expanded.sourcePath)
 
           val expandedMediaItems = tracks.map { track -> TrackFactory.toMedia3(track) }
 
@@ -400,7 +529,7 @@ class BrowserManager {
 
     val resolvedTracks = mediaItems.map { resolveMediaItemToTrack(it) }
 
-    // Refusal fails the future: Media3 surfaces an error to the controller and current playback
+    // Refusal fails the future, which the session reports to the controller, and current playback
     // stays untouched, where an empty item list would clear the timeline. Android Auto and
     // Assistant request playback through Media3's legacy path, which passes C.INDEX_UNSET for
     // "the first item": normalize before the guard, or the refusal misses the cars.
@@ -440,36 +569,22 @@ class BrowserManager {
     }
   }
 
-  /** Resolves the page at [path]; a contextual path resolves its parent container. */
-  suspend fun resolve(path: String, useCache: Boolean = true): ResolvedTrack {
-    Timber.d("=== RESOLVE: path='$path' (useCache=$useCache) ===")
+  /**
+   * Resolves the page at [path]; a contextual path resolves its parent container. With [rekey]
+   * false, a track the cache already holds keeps its entry, so `contextualPathFor` still names the
+   * page it was browsed on.
+   */
+  suspend fun resolve(path: String, rekey: Boolean = true): ResolvedTrack {
+    Timber.d("=== RESOLVE: path='$path' ===")
 
     val normalizedPath = BrowserPathHelper.stripTrackId(path)
     if (normalizedPath != path) {
       Timber.d("Stripped __trackId from contextual path: '$normalizedPath'")
     }
 
-    if (useCache) {
-      contentCache.get(normalizedPath)?.let { cached ->
-        Timber.d("Content cache HIT for path='$normalizedPath'")
-        // Re-key the track cache on a hit too: contextualPathFor must see the most recently
-        // browsed container.
-        cacheChildren(cached)
-        return hydrateChildren(cached)
-      }
-      Timber.d("Content cache MISS for path='$normalizedPath'")
-    }
-
-    val generation = synchronized(cacheLock) { pageGeneration(normalizedPath) }
-    val resolvedTrack = resolveUncached(normalizedPath)
-
-    synchronized(cacheLock) {
-      if (generation == pageGeneration(normalizedPath)) {
-        contentCache.put(normalizedPath, resolvedTrack)
-      }
-    }
-
-    cacheChildren(resolvedTrack)
+    val resolvedTrack = contentCache.value(normalizedPath) { resolveUncached(normalizedPath) }
+    // Re-keyed on a cache hit too: contextualPathFor must see the most recently browsed container.
+    cacheChildren(resolvedTrack, rekey)
 
     return hydrateChildren(resolvedTrack)
   }
@@ -479,14 +594,9 @@ class BrowserManager {
     require(!BrowserPathHelper.isContextual(path)) {
       "invalidateContentCache() expects a container path, not a contextual path: $path"
     }
-    synchronized(cacheLock) {
-      pageGenerations[path] = (pageGenerations[path] ?: 0) + 1
-      contentCache.remove(path)
-    }
+    contentCache.remove(path)
     Timber.d("Invalidated content cache for path='$path'")
   }
-
-  private fun pageGeneration(path: String) = contentGeneration to pageGenerations[path]
 
   /**
    * Clears every cached page and the last search, which nothing else evicts, and re-resolves the
@@ -495,35 +605,33 @@ class BrowserManager {
    */
   fun clearContentCache() {
     synchronized(cacheLock) {
-      contentGeneration += 1
-      pageGenerations.clear()
-      contentCache.evictAll()
+      contentCache.clear()
+      clearEpoch += 1
       lastSearch = null
     }
-    layerGeneration += 1
-    artworkResolutions.clear()
-    onArtworkRegistriesCleared?.invoke()
+    startNewGeneration()
     Timber.d("Cleared all content cache")
   }
 
-  private suspend fun resolveUncached(path: String): ResolvedTrack {
+  private suspend fun resolveUncached(path: String): Fetched<ResolvedTrack> {
     // With no route matched, the implicit default fetches the path via the request + browse config.
     val match = config.routes?.let { findBestRouteMatch(path, it) }
 
-    val resolvedTrack: ResolvedTrack
+    val fetched: Fetched<ResolvedTrack>
     val effectiveArtworkConfig: ArtworkRequestConfig?
     if (match != null) {
       val (routeEntry, routeParams) = match
       Timber.d("Matched route: ${routeEntry.path} with params: $routeParams")
-      resolvedTrack = resolveRouteEntry(routeEntry, path, routeParams)
+      fetched = resolveRouteEntry(routeEntry, path, routeParams)
       effectiveArtworkConfig = routeEntry.artwork ?: config.artwork
     } else {
       Timber.d("No route matched for path: $path — using implicit default")
-      resolvedTrack = executeApiRequest(null, path, mapOf("path" to path))
+      fetched = executeApiRequest(null, path, mapOf("path" to path))
       effectiveArtworkConfig = config.artwork
     }
 
-    val sections = resolvedTrack.normalizedSections ?: return resolvedTrack
+    val resolvedTrack = fetched.value
+    val sections = resolvedTrack.normalizedSections ?: return fetched
     // Before the sections are folded, while each level is still attributable.
     InertStyleDiagnostic.warn(path, resolvedTrack.style, sections)
     // The contextual index is the flat page position: children in section order (ADR 0009).
@@ -535,6 +643,8 @@ class BrowserManager {
         .map { section ->
           val base = flatIndex
           flatIndex += section.children.size
+          val linkedPath =
+            section.path?.takeIf { it.isNotEmpty() && section.queue == SectionQueue.PATH }
           section to
             section.children.mapIndexed { offset, track ->
               async {
@@ -547,7 +657,10 @@ class BrowserManager {
                 // Regenerated on every browse so the path names the container it was browsed in;
                 // the flat position breaks ties between duplicate identities.
                 if (track.src != null && trackIdentity != null) {
-                  val contextualPath = BrowserPathHelper.build(path, trackIdentity, index)
+                  val contextualPath =
+                    if (linkedPath != null)
+                      BrowserPathHelper.buildLinked(linkedPath, trackIdentity, path, index)
+                    else BrowserPathHelper.build(path, trackIdentity, index)
                   transformedTrack = transformedTrack.copy(path = contextualPath)
 
                   Timber.d(
@@ -575,7 +688,7 @@ class BrowserManager {
         }
     }
 
-    return resolvedTrack.copy(sections = transformedSections.toTypedArray(), children = null)
+    return fetched.map { it.copy(sections = transformedSections.toTypedArray(), children = null) }
   }
 
   private suspend fun transformArtworkUrl(
@@ -624,65 +737,88 @@ class BrowserManager {
    * Expands a contextual path into the playable, enabled tracks of the tapped section (ADR 0006)
    * and the start index, or only the tapped track when `singleTrack` is set. Returns null when the
    * path is not contextual, the tapped identity is no longer on the page or is disabled, or
-   * resolution fails; the caller then plays the stored single track.
+   * resolution fails; the caller then plays the stored single track. A `'path'`-queued section's
+   * child that its linked page does not queue queues its own section, on the page it was tapped on,
+   * which is then the queue's [ExpandedQueue.sourcePath].
+   *
+   * @throws DisabledOnLinkedPageException when that linked page holds the track only disabled
    */
-  suspend fun expandQueueFromContextualPath(contextualPath: String): Pair<Array<Track>, Int>? {
-    val trackId = BrowserPathHelper.extractTrackId(contextualPath) ?: return null
+  suspend fun expandQueueFromContextualPath(contextualPath: String): ExpandedQueue? {
+    expandScoped(contextualPath)?.let { (tracks, index) ->
+      return ExpandedQueue(tracks, index, BrowserPathHelper.stripTrackId(contextualPath))
+    }
+    val origin = BrowserPathHelper.extractOrigin(contextualPath) ?: return null
+    Timber.d("Linked page gave no queue for $contextualPath, queueing its origin: $origin")
+    return expandScoped(origin)?.let { (tracks, index) ->
+      ExpandedQueue(tracks, index, BrowserPathHelper.stripTrackId(origin))
+    }
+  }
 
-    Timber.d("Expanding queue from contextual path: $contextualPath (trackId=$trackId)")
+  /**
+   * What a restore of the contextual [contextualPath]'s [track] loads, resolving each page once: a
+   * linked path's page as a tap queues it, then, when that gives nothing, the page it was tapped
+   * on, where a track gone from it goes in (see [SectionScope.restoreQueue]).
+   *
+   * @param stored the identities of the stored queue [track] is current in
+   */
+  suspend fun expandQueueForRestore(
+    contextualPath: String,
+    track: Track,
+    stored: Set<String>,
+  ): RestoreExpansion {
+    val origin =
+      BrowserPathHelper.extractOrigin(contextualPath)
+        ?: return restoreExpansion(contextualPath, track, stored, insertGone = true)
+    val linked = restoreExpansion(contextualPath, track, stored, insertGone = false)
+    if (linked != RestoreExpansion.Unavailable) return linked
+    return restoreExpansion(origin, track, stored, insertGone = true)
+  }
+
+  private suspend fun restoreExpansion(
+    contextualPath: String,
+    track: Track,
+    stored: Set<String>,
+    insertGone: Boolean,
+  ): RestoreExpansion {
+    val sections = pageSections(contextualPath) ?: return RestoreExpansion.Unavailable
+    return SectionScope.restoreQueue(
+      sections,
+      contextualPath,
+      track,
+      stored,
+      insertGone,
+      config.singleTrack,
+    )
+  }
+
+  /** The sections of a contextual path's page; null when it has none or fails to resolve. */
+  private suspend fun pageSections(contextualPath: String): List<Section>? =
+    try {
+      resolve(contextualPath, rekey = false).normalizedSections?.takeIf { it.isNotEmpty() }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Timber.w(e, "Restore could not resolve $contextualPath")
+      null
+    }
+
+  private suspend fun expandScoped(contextualPath: String): Pair<Array<Track>, Int>? {
+    if (BrowserPathHelper.extractTrackId(contextualPath) == null) return null
+
+    Timber.d("Expanding queue from contextual path: $contextualPath")
 
     try {
-      val parentPath = BrowserPathHelper.stripTrackId(contextualPath)
-      val parentResolvedTrack = resolve(parentPath)
-      val sections = parentResolvedTrack.normalizedSections
-
+      val sections = resolve(contextualPath, rekey = false).normalizedSections
       if (sections.isNullOrEmpty()) {
         Timber.w("Parent has no children, cannot expand queue")
         return null
       }
-
-      // The stamped flat index pins which section and which copy was tapped; a stale index falls
-      // back to the first identity match. A vanished identity aborts: queueing the changed list
-      // would resume the wrong station.
-      val tappedIndex = BrowserPathHelper.extractIndex(contextualPath)
-      val scoped = SectionScope.scoped(sections, trackId, tappedIndex) ?: return null
-      val sectionTracks = scoped.section.children.toList()
-      val tappedOffset = scoped.tappedOffset
-
-      val playableTracks =
-        sectionTracks.filter { track -> track.src != null && track.disabled != true }
-
-      if (playableTracks.isEmpty()) {
-        Timber.w("Parent has no playable tracks, cannot expand queue")
-        return null
-      }
-
-      val selectedIndex =
-        if (
-          tappedOffset != null &&
-            sectionTracks[tappedOffset].src != null &&
-            sectionTracks[tappedOffset].disabled != true
-        ) {
-          sectionTracks.take(tappedOffset + 1).count { it.src != null && it.disabled != true } - 1
-        } else {
-          playableTracks.indexOfFirst { track -> track.identity == trackId }
-        }
-
-      if (selectedIndex < 0) {
-        Timber.w("Track with identity='$trackId' not found in playable children")
-        return null
-      }
-
-      if (config.singleTrack) {
-        Timber.d("singleTrack=true - returning single track at index $selectedIndex")
-        return Pair(arrayOf(playableTracks[selectedIndex]), 0)
-      }
-
-      Timber.d(
-        "singleTrack=false - returning ${playableTracks.size} playable tracks (from ${sectionTracks.size} in section), starting at index $selectedIndex"
-      )
-      return Pair(playableTracks.toTypedArray(), selectedIndex)
+      // A vanished identity gives no queue: queueing the changed list would resume the wrong
+      // station.
+      return SectionScope.queue(sections, contextualPath, config.singleTrack)
     } catch (e: CancellationException) {
+      throw e
+    } catch (e: DisabledOnLinkedPageException) {
       throw e
     } catch (e: Exception) {
       Timber.e(e, "Error expanding queue from contextual path: $contextualPath")
@@ -709,24 +845,43 @@ class BrowserManager {
     return content
   }
 
-  /** Re-resolves the current path, bypassing the cache. Errors are logged, never thrown. */
-  suspend fun refresh() {
+  /**
+   * Re-resolves the current path, bypassing the cache, and returns whether it published the
+   * content. Overtaken by a later navigation or refresh, it publishes nothing and returns false,
+   * its failure only logged.
+   *
+   * @throws Exception when resolution fails and nothing has overtaken it
+   */
+  suspend fun refresh(): Boolean {
     val navigationId = ++currentNavigationId
 
     val currentPath = path
     Timber.d("Refreshing content for path: $currentPath")
 
     try {
-      contentCache.remove(currentPath)
-      val content = resolve(currentPath, useCache = false)
+      contentCache.remove(BrowserPathHelper.stripTrackId(currentPath))
+      val content = resolve(currentPath)
 
-      if (navigationId == currentNavigationId) {
-        this.content = content
-      }
+      if (navigationId != currentNavigationId) return false
+      this.content = content
+      return true
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
-      Timber.e(e, "Error refreshing content for path: $currentPath")
+      if (navigationId == currentNavigationId) throw e
+      Timber.e(e, "Error in overtaken refresh for path: $currentPath")
+      return false
     }
   }
+
+  /** A fresh search's results, or null when it fails. */
+  private suspend fun searchedOrNull(query: String): Array<Track>? =
+    try {
+      search(query).flattenedChildren?.toTypedArray()
+    } catch (e: Exception) {
+      if (e is CancellationException) throw e
+      null
+    }
 
   /** Returns the results of the most recent search when [query] matches it, else null. */
   fun getCachedSearchResults(query: String): Array<Track>? {
@@ -736,25 +891,14 @@ class BrowserManager {
   }
 
   suspend fun searchPlayable(query: String): Array<Track>? {
-    return searchPlayable(
-      SearchParams(
-        query = query,
-        mode = null,
-        genre = null,
-        artist = null,
-        album = null,
-        title = null,
-        playlist = null,
-        reference = MediaReference.UNKNOWN,
-      )
-    )
+    return searchPlayable(SearchParamsFactory.fromQuery(query))
   }
 
   /**
    * Returns the playable results, or null when there are none. A browsable first result plays its
    * children instead.
    *
-   * @throws Exception when the search callback fails; a failed API search returns null
+   * @throws Exception when the search fails
    */
   suspend fun searchPlayable(params: SearchParams): Array<Track>? {
     val searchResults = search(params)
@@ -784,30 +928,19 @@ class BrowserManager {
   }
 
   suspend fun search(query: String): ResolvedTrack {
-    return search(
-      SearchParams(
-        query = query,
-        mode = null,
-        genre = null,
-        artist = null,
-        album = null,
-        title = null,
-        playlist = null,
-        reference = MediaReference.UNKNOWN,
-      )
-    )
+    return search(SearchParamsFactory.fromQuery(query))
   }
 
   /**
    * Runs a fresh search and keeps its results for [getCachedSearchResults].
    *
-   * @throws Exception when the search callback fails; a failed API search yields no results
+   * @throws Exception when the search fails
    */
   suspend fun search(params: SearchParams): ResolvedTrack {
     Timber.d("Executing fresh search for: ${params.query} (mode=${params.mode})")
 
     val searchPath = BrowserPathHelper.createSearchPath(params.query)
-    val generation = contentGeneration
+    val epoch = clearEpoch
 
     try {
       // Search results skip validateTrack, so one without a path or src is dropped here:
@@ -850,7 +983,7 @@ class BrowserManager {
         )
 
       synchronized(cacheLock) {
-        if (generation == contentGeneration) lastSearch = params.query to searchResults
+        if (epoch == clearEpoch) lastSearch = params.query to searchResults
       }
 
       cacheChildren(searchResolvedTrack)
@@ -898,13 +1031,37 @@ class BrowserManager {
     onArtworkRegistriesCleared = callback
   }
 
+  /** Stops every page fetch and expiry timer; nothing is pushed after. */
+  fun dispose() {
+    pageScope.cancel()
+  }
+
+  /**
+   * Refetches the page [path] resolves to when it has expired, and returns once that settles;
+   * [setOnPageRefreshed]'s callback tells when it replaced the page.
+   */
+  suspend fun refreshPage(path: String) {
+    val normalizedPath = BrowserPathHelper.stripTrackId(path)
+    contentCache.revalidate(normalizedPath) { resolveUncached(normalizedPath) }
+  }
+
+  /** Called with a cached page's path once a refetch replaced it. */
+  fun setOnPageRefreshed(callback: (String) -> Unit) {
+    onPageRefreshed = callback
+  }
+
+  /** Called with a cached page's path once the lifetime its response stated has passed. */
+  fun setOnPageExpired(callback: (String) -> Unit) {
+    onPageExpired = callback
+  }
+
   /**
    * Resolves the tabs once per [clearContentCache]; later calls return that result. The previous
    * tabs stay until new ones resolve.
    */
   suspend fun queryTabs(): Array<Track> {
-    val generation = contentGeneration
-    synchronized(cacheLock) { tabs.takeIf { tabsGeneration == generation } }
+    val epoch = clearEpoch
+    synchronized(cacheLock) { tabs.takeIf { tabsEpoch == epoch } }
       ?.let {
         return it
       }
@@ -919,9 +1076,9 @@ class BrowserManager {
     }
 
     synchronized(cacheLock) {
-      if (generation == contentGeneration) {
+      if (epoch == clearEpoch) {
         this.tabs = tabs
-        tabsGeneration = generation
+        tabsEpoch = epoch
       }
     }
     return tabs
@@ -962,26 +1119,32 @@ class BrowserManager {
     entry: NativeRouteEntry,
     path: String,
     routeParams: Map<String, String>,
-  ): ResolvedTrack {
+  ): Fetched<ResolvedTrack> {
     entry.browseCallback?.let { callback ->
       Timber.d("Resolving route via callback")
       val param = BrowserSourceCallbackParam(path, routeParams)
       // Nitro flattens `(ResolvedTrack | BrowseError) | Promise<BrowseResult>` into three arms.
-      return callback
-        .invoke(param)
-        .awaitCancellable()
-        .match(
-          first = { resolvedTrack -> resolvedTrack },
-          second = { browseError -> throw CallbackException(browseError.error) },
-          third = { promise ->
-            promise
+      return Fetched(
+        fromCallback {
+          withCallbackTimeout {
+            callback
+              .invoke(param)
               .awaitCancellable()
               .match(
                 first = { resolvedTrack -> resolvedTrack },
                 second = { browseError -> throw CallbackException(browseError.error) },
+                third = { promise ->
+                  promise
+                    .awaitJsPromise()
+                    .match(
+                      first = { resolvedTrack -> resolvedTrack },
+                      second = { browseError -> throw CallbackException(browseError.error) },
+                    )
+                },
               )
-          },
-        )
+          }
+        }
+      )
     }
 
     entry.browseConfig?.let { apiConfig ->
@@ -991,7 +1154,7 @@ class BrowserManager {
 
     entry.browseStatic?.let { staticTrack ->
       Timber.d("Resolving route via static track")
-      return staticTrack
+      return Fetched(staticTrack)
     }
 
     throw ContentNotFoundException(path)
@@ -1008,7 +1171,7 @@ class BrowserManager {
 
     searchEntry.searchCallback?.let { callback ->
       Timber.d("Resolving search via callback")
-      return callback.invoke(params).awaitNested()
+      return fromCallback { callback.invoke(params).awaitNestedOrTimeout() }
     }
 
     searchEntry.searchConfig?.let { apiConfig ->
@@ -1030,7 +1193,7 @@ class BrowserManager {
     }
 
     Timber.d("Resolving tabs via route entry")
-    val resolvedTrack = resolveRouteEntry(tabsEntry, TABS_ROUTE_PATH, emptyMap())
+    val resolvedTrack = resolveRouteEntry(tabsEntry, TABS_ROUTE_PATH, emptyMap()).value
 
     return resolvedTrack.flattenedChildren?.toTypedArray() ?: emptyArray()
   }
@@ -1038,33 +1201,20 @@ class BrowserManager {
   private suspend fun resolveLayer(
     staticConfig: TransformableRequestConfig?,
     resolver: Func_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____?,
-  ): TransformableRequestConfig? {
-    if (resolver == null) return staticConfig
-    // The TS layer wraps the thunk in Promise.resolve: await the bridge promise, then the JS one.
-    return resolver.invoke().awaitNested()
-  }
-
-  // No in-flight dedupe: concurrent first requests may both resolve, which is harmless, and a
-  // resolver that throws caches nothing, so the next request retries.
-  internal suspend fun ensureLayersResolved() {
-    if (resolvedLayerGeneration == layerGeneration) return
-    val generation = layerGeneration
-    val req = resolveLayer(config.request, config.requestResolver)
-    val brw = resolveLayer(config.browse, config.browseResolver)
-    if (generation != layerGeneration) return
-    resolvedRequestLayer = req
-    resolvedBrowseLayer = brw
-    resolvedLayerGeneration = generation
-  }
+  ): TransformableRequestConfig? =
+    if (resolver == null) staticConfig
+    else fromCallback { resolver.invoke().awaitNestedOrTimeout() }
 
   /**
    * The request layer for the current generation. Media URLs and artwork read it through here,
    * never `config.request`, which a resolver-only config leaves unset.
    */
-  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? {
-    ensureLayersResolved()
-    return resolvedRequestLayer
-  }
+  internal suspend fun resolvedRequestConfig(): TransformableRequestConfig? =
+    requestLayer.value { resolveLayer(config.request, config.requestResolver) }
+
+  /** The browse layer for the current generation. */
+  internal suspend fun resolvedBrowseConfig(): TransformableRequestConfig? =
+    browseLayer.value { resolveLayer(config.browse, config.browseResolver) }
 
   /**
    * The title of the "view more" row appended to a pathed section where the header can't be tapped
@@ -1105,8 +1255,6 @@ class BrowserManager {
     params: Map<String, String>,
     initialQuery: Map<String, String>? = null,
   ): HttpClient.HttpRequest {
-    ensureLayersResolved()
-
     var merged =
       RequestConfig(
         method = null,
@@ -1118,7 +1266,7 @@ class BrowserManager {
         contentType = null,
         userAgent = null,
       )
-    resolvedRequestLayer?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
+    resolvedRequestConfig()?.let { merged = RequestConfigBuilder.mergeConfig(merged, it, params) }
     if (!initialQuery.isNullOrEmpty()) {
       merged = merged.copy(query = (merged.query ?: emptyMap()) + initialQuery)
     }
@@ -1135,30 +1283,20 @@ class BrowserManager {
     apiConfig: TransformableRequestConfig?,
     path: String,
     routeParams: Map<String, String>,
-  ): ResolvedTrack {
+  ): Fetched<ResolvedTrack> {
     return withContext(Dispatchers.IO) {
-      ensureLayersResolved()
+      // The request layer first, as on iOS and web: its resolver's error wins when both fail.
+      resolvedRequestConfig()
       // apiConfig is null for the implicit default.
-      val httpRequest = buildApiRequest(resolvedBrowseLayer, apiConfig, path, routeParams)
-      val response = httpClient.request(httpRequest)
-
-      response.fold(
-        onSuccess = { httpResponse ->
-          if (httpResponse.isSuccessful) {
-            val jsonResolvedTrack = json.decodeFromString<JsonResolvedTrack>(httpResponse.body)
-            jsonResolvedTrack.toNitro()
-          } else {
-            Timber.w(
-              "HTTP request failed with status ${httpResponse.code} for ${httpRequest.url}: ${httpResponse.body}"
-            )
-            throw HttpStatusException(httpResponse.code, "Server returned ${httpResponse.code}")
+      val httpRequest = buildApiRequest(resolvedBrowseConfig(), apiConfig, path, routeParams)
+      val fetched =
+        fetchJson<JsonResolvedTrack>(httpRequest, "a page") {
+          // A browse page needs its title (BrowserSource); the tabs page does not.
+          if (it.title == null && path != TABS_ROUTE_PATH) {
+            throw SerializationException("Field 'title' is required for a browse page")
           }
-        },
-        onFailure = { exception ->
-          Timber.e(exception, "HTTP request failed")
-          throw NetworkException("Network request failed: ${exception.message}", exception)
-        },
-      )
+        }
+      fetched.map { it.toNitro(requestedPath = path) }
     }
   }
 
@@ -1167,63 +1305,81 @@ class BrowserManager {
     params: SearchParams,
   ): Array<Track> {
     return withContext(Dispatchers.IO) {
-      try {
-        val searchQueryParams = buildMap {
-          put("q", params.query)
-          params.mode?.let { put("mode", it.toString().lowercase()) }
-          if (params.reference == MediaReference.MY) put("reference", "my")
-          params.genre?.let { put("genre", it) }
-          params.artist?.let { put("artist", it) }
-          params.album?.let { put("album", it) }
-          params.title?.let { put("title", it) }
-          params.playlist?.let { put("playlist", it) }
-        }
-
-        // No browse layer and no route: search is its own kind.
-        val httpRequest =
-          buildApiRequest(
-            kindConfig = apiConfig,
-            routeConfig = null,
-            // A layer's static path never applies, so the search config's path seeds the base.
-            path = apiConfig.path,
-            params = emptyMap(),
-            initialQuery = searchQueryParams,
-          )
-        val response = httpClient.request(httpRequest)
-
-        response.fold(
-          onSuccess = { httpResponse ->
-            if (httpResponse.isSuccessful) {
-              // A bare Track array, unlike browse's page object.
-              val jsonTracks = json.decodeFromString<List<JsonTrack>>(httpResponse.body)
-              jsonTracks.map { it.toNitro() }.toTypedArray()
-            } else {
-              Timber.w(
-                "Search HTTP request failed with status ${httpResponse.code}: ${httpResponse.body}"
-              )
-              emptyArray()
-            }
-          },
-          onFailure = { exception ->
-            Timber.e(exception, "Search HTTP request failed")
-            emptyArray()
-          },
-        )
-      } catch (e: Exception) {
-        Timber.e(e, "Error executing search API request")
-        emptyArray()
+      val searchQueryParams = buildMap {
+        put("q", params.query)
+        params.mode?.let { put("mode", it.toString().lowercase()) }
+        if (params.reference == MediaReference.MY) put("reference", "my")
+        params.genre?.let { put("genre", it) }
+        params.artist?.let { put("artist", it) }
+        params.album?.let { put("album", it) }
+        params.title?.let { put("title", it) }
+        params.playlist?.let { put("playlist", it) }
       }
+
+      // No browse layer and no route: search is its own kind.
+      val httpRequest =
+        buildApiRequest(
+          kindConfig = apiConfig,
+          routeConfig = null,
+          // A layer's static path never applies, so the search config's path seeds the base.
+          path = apiConfig.path,
+          params = emptyMap(),
+          initialQuery = searchQueryParams,
+        )
+      // A bare Track array, unlike browse's page object.
+      fetchJson<List<JsonTrack>>(httpRequest, "a track list")
+        .value
+        .map { it.toNitro() }
+        .toTypedArray()
+    }
+  }
+
+  /**
+   * The body of [httpRequest]'s response decoded as [T], which [validate] may still refuse by
+   * throwing, kept for the response's [HttpFreshness].
+   *
+   * @throws HttpStatusException for a non-2xx response, or a 2xx body that is not [expected]
+   * @throws NetworkException when the request fails in transit; a request [HttpClient] refuses (an
+   *   invalid URL, an unsupported method) throws as it is
+   */
+  private suspend inline fun <reified T> fetchJson(
+    httpRequest: HttpClient.HttpRequest,
+    expected: String,
+    validate: (T) -> Unit = {},
+  ): Fetched<T> {
+    val httpResponse =
+      httpClient.request(httpRequest).getOrElse { exception ->
+        if (exception !is IOException) throw exception
+        throw NetworkException("Network request failed: ${exception.message}", exception)
+      }
+    if (!httpResponse.isSuccessful) {
+      Timber.w(
+        "HTTP request failed with status ${httpResponse.code} for ${httpRequest.url}: ${httpResponse.body}"
+      )
+      throw HttpStatusException(httpResponse.code, "Server returned ${httpResponse.code}")
+    }
+    return try {
+      Fetched(
+        json.decodeFromString<T>(httpResponse.body).also(validate),
+        HttpFreshness.of(httpResponse.headers),
+      )
+    } catch (e: Exception) {
+      throw HttpStatusException(
+        httpResponse.code,
+        "Server returned ${httpResponse.code} with a response that is not $expected: ${e.message}",
+        e,
+      )
     }
   }
 }
 
 class ContentNotFoundException(val path: String) : Exception("Content not found")
 
-class HttpStatusException(val statusCode: Int, message: String) : Exception(message)
+/** A non-2xx response, or a 2xx response whose body does not parse. */
+class HttpStatusException(val statusCode: Int, message: String, cause: Throwable? = null) :
+  Exception(message, cause)
 
 class NetworkException(message: String, cause: Throwable? = null) : Exception(message, cause)
-
-class CallbackException(message: String) : Exception(message)
 
 /** Mirrors NativeBrowserConfiguration from JS. */
 data class BrowserConfig(
@@ -1246,10 +1402,40 @@ data class BrowserConfig(
   val singleTrack: Boolean = false,
   val androidControllerOfflineError: Boolean = true,
   val viewMoreTitle: (() -> Promise<String>)? = null,
+  val viewMoreArtwork: String? = null,
+  val findTrack: (suspend (id: String) -> Track?)? = null,
 ) {
   val hasSearch: Boolean
     get() {
       val searchEntry = routes?.find { it.path == BrowserManager.SEARCH_ROUTE_PATH }
       return searchEntry?.searchCallback != null || searchEntry?.searchConfig != null
     }
+}
+
+/** A tap's queue, its start index, and the page it was expanded from. */
+data class ExpandedQueue(val tracks: Array<Track>, val startIndex: Int, val sourcePath: String)
+
+/** What a restore's expansion of a persisted track's contextual path gives. */
+sealed interface RestoreExpansion {
+  data class Queue(val queue: ExpandedQueue) : RestoreExpansion
+
+  /** The page now holds the track only disabled: it never plays. */
+  data object Refused : RestoreExpansion
+
+  /** No fresh queue (no contextual path, a failed page): the stored queue loads instead. */
+  data object Unavailable : RestoreExpansion
+}
+
+/** The page a linked path queues marks the tapped track disabled: the tap plays nothing. */
+class DisabledOnLinkedPageException(trackId: String) :
+  IllegalStateException("Refusing playback of a track its linked page disables: $trackId")
+
+/**
+ * Whether a failed refetch leaves its stale page cached: anything but a definite refusal, which is
+ * a 4xx other than 408 and 429, or a 2xx whose body is not a page.
+ */
+internal fun keepsStalePage(e: Exception): Boolean {
+  if (e !is HttpStatusException) return true
+  val code = e.statusCode
+  return code == 408 || code == 429 || code !in 200..299 && code !in 400..499
 }

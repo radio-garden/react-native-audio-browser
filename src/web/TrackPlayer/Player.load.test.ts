@@ -14,6 +14,7 @@ class LoadTestPlayer extends Player {
   constructor() {
     super()
     this.element = {
+      currentTime: 0,
       play: () => Promise.resolve(),
       pause: () => {}
     } as unknown as HTMLMediaElement
@@ -34,8 +35,24 @@ class LoadTestPlayer extends Player {
     return this.state
   }
 
+  resolveLoad(index: number): void {
+    this.resolvers[index]?.()
+  }
+
   rejectLoad(index: number, err: unknown): void {
     this.rejecters[index]?.(err)
+  }
+
+  get currentTime(): number {
+    return this.element?.currentTime ?? 0
+  }
+
+  get position(): number {
+    return this.requireElement().currentTime
+  }
+
+  set position(seconds: number) {
+    this.requireElement().currentTime = seconds
   }
 }
 
@@ -82,6 +99,36 @@ describe('Player.load rejection staleness', () => {
     await tick()
 
     expect(player.read().state).toBe('error')
+  })
+})
+
+describe('Player.seekBy during a load', () => {
+  it('offsets the position the load starts at', async () => {
+    const player = new LoadTestPlayer()
+    player.load(track(1), () => player.seekTo(30))
+    player.seekBy(10)
+
+    player.resolveLoad(0)
+    await tick()
+
+    expect(player.position).toBe(40)
+  })
+
+  it('offsets the position play() resumes at after stop()', async () => {
+    const player = new LoadTestPlayer()
+    player.load(track(1))
+    player.resolveLoad(0)
+    await tick()
+    player.position = 300
+    player.stop()
+    player.position = 0
+
+    player.play()
+    player.seekBy(15)
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.position).toBe(315)
   })
 })
 
@@ -218,5 +265,33 @@ describe('Player.load active track on failure', () => {
 
     expect(player.current?.id).toBe('x')
     expect(player.read().state).toBe('error')
+  })
+})
+
+describe('Player.load pending seek supersession', () => {
+  it('discards a seekTo queued during a load that is superseded by a newer load', async () => {
+    const player = new LoadTestPlayer()
+
+    player.load(track(1))
+    player.seekTo(30)
+    player.load(track(2))
+
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.currentTime).toBe(0)
+  })
+
+  it('discards a seekBy queued during a load that is superseded by a newer load', async () => {
+    const player = new LoadTestPlayer()
+
+    player.load(track(1))
+    player.seekBy(15)
+    player.load(track(2))
+
+    player.resolveLoad(1)
+    await tick()
+
+    expect(player.currentTime).toBe(0)
   })
 })

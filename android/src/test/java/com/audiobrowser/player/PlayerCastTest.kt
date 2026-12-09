@@ -5,13 +5,19 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
+import com.audiobrowser.model.RetryPolicy
 import com.audiobrowser.remote.FakeReceiver
 import com.audiobrowser.remote.FakeRemote
+import com.audiobrowser.remote.RemoteSwitchingPlayer
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
+import java.net.UnknownHostException
 import java.time.Duration
+import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +27,8 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.robolectric.RobolectricTestRunner
@@ -38,32 +46,104 @@ class PlayerCastTest {
       RuntimeEnvironment.getApplication(),
       castRemote = { _, _ -> remote },
       sonosRemote = { _, _ -> FakeRemote(looper) },
+      remoteResolveContext = EmptyCoroutineContext,
     )
   private val receiver: FakeReceiver
     get() = remote.player
 
   private val callbacks = mock(Callbacks::class.java)
 
+  /** Takes the phone's connection and answers nothing: the phone's loads neither play nor fail. */
+  private val silent = loopbackServerSocket()
+
   @Before
   fun cast() {
     player.setup(
       PlayerSetupOptions(
+        retryPolicy = RetryPolicy.Infinite(),
         remoteOutputs =
-          RemoteOutputsOptions(cast = true, castReceiverApplicationId = null, sonos = null)
+          RemoteOutputsOptions(cast = true, castReceiverApplicationId = null, sonos = null),
       )
     )
     player.setCallbacks(callbacks)
     player.sessionPlayer.setMediaItems(
-      listOf(TrackFactory.toMedia3(TestFixtures.track(title = "a", src = "https://s/a.mp3")))
+      listOf(
+        TrackFactory.toMedia3(
+          TestFixtures.track(title = "a", src = "http://127.0.0.1:${silent.localPort}/a.mp3")
+        )
+      )
     )
     player.playWhenReady = true
     remote.startSession()
-    idleUntil("remote") { !player.localEngine.isActive }
+    idleExpecting("remote") { !player.localEngine.isActive }
     player.sessionPlayer.prepare()
-    idleUntil("the item on the receiver") { receiver.loads.isNotEmpty() }
+    idleExpecting("the item on the receiver") { receiver.loads.isNotEmpty() }
   }
 
-  @After fun release() = player.destroy()
+  @After
+  fun release() {
+    player.destroy()
+    silent.close()
+  }
+
+  @Test
+  fun `a controller's next at the queue's end on a stopped receiver loads nothing`() {
+    player.stop()
+    idle()
+    val loads = receiver.loads.size
+
+    player.forwardingPlayer.seekToNext()
+    idle()
+
+    assertEquals(loads, receiver.loads.size)
+  }
+
+  @Test
+  fun `a controller's previous that restarts the item on a stopped receiver loads nothing`() {
+    player.stop()
+    idle()
+    val loads = receiver.loads.size
+
+    player.forwardingPlayer.seekToPrevious()
+    idle()
+
+    assertEquals(loads, receiver.loads.size)
+  }
+
+  @Test
+  fun `the receiver taking over is a fresh connect, not a stall`() {
+    remote.endSession()
+    idleExpecting("local") { player.localEngine.isActive }
+    player.setPlaybackState(PlaybackState.PLAYING)
+    val stalls = mutableListOf<Boolean>()
+    doAnswer { stalls.add(player.isStalled) }
+      .`when`(callbacks)
+      .onPlaybackChanged(any() ?: Playback(PlaybackState.NONE, null))
+
+    remote.startSession()
+    idleExpecting("the receiver playing") { player.playbackState == PlaybackState.PLAYING }
+
+    assertTrue(stalls.isNotEmpty())
+    assertEquals(emptyList<Boolean>(), stalls.filter { it })
+  }
+
+  @Test
+  fun `the phone taking back over is a fresh connect, not a stall`() {
+    receiver.readiness = MediaPlayer.STATE_READY
+    receiver.update()
+    idleExpecting("the receiver playing") { player.playbackState == PlaybackState.PLAYING }
+    val stalls = mutableListOf<Boolean>()
+    doAnswer { stalls.add(player.isStalled) }
+      .`when`(callbacks)
+      .onPlaybackChanged(any() ?: Playback(PlaybackState.NONE, null))
+
+    remote.endSession()
+    idleExpecting("the phone buffering") {
+      player.localEngine.isActive && player.playbackState == PlaybackState.BUFFERING
+    }
+
+    assertEquals(emptyList<Boolean>(), stalls.filter { it })
+  }
 
   @Test
   fun `a receiver falling behind the live window is a remote error, not a local restart`() {
@@ -93,7 +173,7 @@ class PlayerCastTest {
 
     remote.endSession()
 
-    idleUntil("the phone playing") { player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE }
+    idleExpecting("the phone playing") { player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE }
     assertTrue(player.exoPlayer.playWhenReady)
     assertNotEquals(PlaybackState.ERROR, player.playbackState)
   }
@@ -107,7 +187,7 @@ class PlayerCastTest {
       ),
       startIndex = 1,
     )
-    idleUntil("the start item on the receiver") { receiver.loads.size == 2 }
+    idleExpecting("the start item on the receiver") { receiver.loads.size == 2 }
 
     assertEquals("https://s/c.mp3", receiver.loads.last().item.localConfiguration?.uri.toString())
     assertEquals(1, player.currentIndex)
@@ -141,7 +221,7 @@ class PlayerCastTest {
         TestFixtures.track(title = "c", src = "https://s/c.mp3"),
       )
     )
-    idleUntil("the first item on the receiver") { receiver.loads.size == 2 }
+    idleExpecting("the first item on the receiver") { receiver.loads.size == 2 }
     receiver.durationMs = 180_000
     receiver.positionMs = 179_000
     receiver.update()
@@ -149,10 +229,39 @@ class PlayerCastTest {
     player.sleepTimer.setEndOfTrack()
 
     remote.end()
-    idleUntil("the next item on the receiver") { receiver.loads.size == 3 }
+    idleExpecting("the next item on the receiver") { receiver.loads.size == 3 }
 
     assertTrue(player.sleepTimer.get().isFirst)
     assertFalse(receiver.loads.last().autoplay)
+  }
+
+  @Test
+  fun `a connection that fails before the hand-back is heard is retried, not an error`() {
+    // The only failure report is the one the listener below makes.
+    player.load(TestFixtures.track(title = "b", src = "http://127.0.0.1:${silent.localPort}/a"))
+    idleExpecting("the track on the receiver") { receiver.loads.size == 2 }
+    // The playback thread can fail an offline load before the main thread hears of the
+    // hand-back that prepared it. Robolectric starts offline.
+    player.exoPlayer.addListener(
+      object : MediaPlayer.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+          if (playbackState != MediaPlayer.STATE_BUFFERING) return
+          player.exoPlayer.removeListener(this)
+          player.onLoadFailure(UnknownHostException(), inPlace = false)
+        }
+      }
+    )
+
+    remote.endSession()
+    idle()
+    player.playerListener.onPlayerError(
+      PlaybackException("offline", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+    )
+    idle()
+
+    assertNotEquals(PlaybackState.ERROR, player.playbackState)
+    assertEquals(true, player.getPlayback().error?.retrying)
+    assertTrue("the loop holds the engine to reconnect it", player.retryLoop!!.reconnecting)
   }
 
   private fun calls(name: String) =
@@ -160,13 +269,23 @@ class PlayerCastTest {
 
   private fun idle() = shadowOf(looper).idle()
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    repeat(200) {
-      idle()
-      if (condition()) return
-      // Casting starts after a resolution on a background thread.
-      Thread.sleep(10)
-    }
-    fail("never $what")
+  private fun idleExpecting(what: String, condition: () -> Boolean) {
+    idle()
+    if (!condition()) fail("not $what\n${state()}")
+  }
+
+  private fun state(): String {
+    val events =
+      mockingDetails(callbacks).invocations.toList().takeLast(20).joinToString("\n  ") {
+        "${it.method.name}(${it.arguments.joinToString().take(160)})"
+      }
+    return """
+      |state=${player.playbackState} route=${(player.sessionPlayer as? RemoteSwitchingPlayer)?.routeDescription}
+      |phone: active=${player.localEngine.isActive} state=${player.exoPlayer.playbackState} playWhenReady=${player.exoPlayer.playWhenReady} items=${player.exoPlayer.mediaItemCount} error=${player.exoPlayer.playerError?.errorCodeName}
+      |retry: reconnecting=${player.retryLoop?.reconnecting}
+      |last callbacks:
+      |  $events
+    """
+      .trimMargin()
   }
 }

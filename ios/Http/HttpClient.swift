@@ -1,6 +1,11 @@
 import Foundation
 import os.log
 
+/// A response that failed with its HTTP status.
+protocol HttpStatusError: LocalizedError {
+  var code: Int { get }
+}
+
 /// Counterpart of the Kotlin `HttpClient`; change request building and error messages in both.
 final class HttpClient: @unchecked Sendable {
   static let defaultUserAgent = "react-native-audio-browser"
@@ -20,7 +25,7 @@ final class HttpClient: @unchecked Sendable {
   }
 
   /// A non-2xx response.
-  struct HttpException: LocalizedError {
+  struct HttpException: HttpStatusError {
     let code: Int
     let responseBody: String
 
@@ -36,37 +41,56 @@ final class HttpClient: @unchecked Sendable {
     }
   }
 
+  /// A 2xx response whose body does not decode as the type asked for.
+  struct UndecodableResponse: HttpStatusError {
+    let code: Int
+    let reason: String
+
+    var errorDescription: String? {
+      reason
+    }
+  }
+
   enum HttpClientError: LocalizedError {
     case invalidUrl(String)
     case unsupportedMethod(HttpMethod)
     case notHttp
-    case undecodable(String)
 
     var errorDescription: String? {
       switch self {
       case let .invalidUrl(url): "Invalid URL: \(url)"
       case let .unsupportedMethod(method): "Unsupported HTTP method: \(method.stringValue)"
       case .notHttp: "Invalid response type"
-      case let .undecodable(reason): reason
       }
     }
+  }
+
+  /// Whether a failed refetch leaves its stale page cached: anything but a definite refusal, which
+  /// is a 4xx other than 408 and 429, or a body that is not a page.
+  static func keepsStalePage(after error: any Error) -> Bool {
+    if error is UndecodableResponse { return false }
+    guard let error = error as? HttpException else { return true }
+    return error.code == 408 || error.code == 429 || !(400 ..< 500).contains(error.code)
   }
 
   init(session: URLSession = .shared) {
     self.session = session
   }
 
-  /// Sends `httpRequest` and returns the status code and body, whatever the status.
-  private func request(_ httpRequest: HttpRequest) async throws -> (code: Int, data: Data) {
+  /// Sends `httpRequest` and returns the status code, body and response, whatever the status.
+  private func request(_ httpRequest: HttpRequest) async throws -> (code: Int, data: Data, response: HTTPURLResponse) {
     guard let url = URL(string: httpRequest.url) else { throw HttpClientError.invalidUrl(httpRequest.url) }
 
     var urlRequest = URLRequest(url: url)
     urlRequest.timeoutInterval = Self.timeoutSeconds
+    // URLCache answers a fresh entry with the Age it was stored with, which would restart a page's
+    // lifetime; revalidating still lets a 304 reuse its body.
+    urlRequest.cachePolicy = .reloadRevalidatingCacheData
     httpRequest.headers?.forEach { name, value in
       urlRequest.setValue(value, forHTTPHeaderField: name)
     }
     // A `User-Agent` header wins over `userAgent`, as in the media and artwork paths.
-    if httpRequest.headers?["User-Agent"] == nil {
+    if urlRequest.value(forHTTPHeaderField: "User-Agent") == nil {
       urlRequest.setValue(httpRequest.userAgent, forHTTPHeaderField: "User-Agent")
     }
 
@@ -91,28 +115,46 @@ final class HttpClient: @unchecked Sendable {
       let (data, response) = try await session.data(for: urlRequest)
       guard let response = response as? HTTPURLResponse else { throw HttpClientError.notHttp }
       logResponse(code: response.statusCode, data: data, url: httpRequest.url)
-      return (response.statusCode, data)
+      return (response.statusCode, data, response)
     } catch {
       logger.error("✗ Error for \(httpRequest.url): \(error.localizedDescription)")
       throw error
     }
   }
 
-  /// Sends `httpRequest` and decodes a 2xx body as `T`; any other status throws `HttpException`.
+  /// Sends `httpRequest` and decodes a 2xx body as `T`, throwing `UndecodableResponse` when it
+  /// does not decode; any other status throws `HttpException`.
   /// A GET sends no body; HEAD and OPTIONS throw `HttpClientError.unsupportedMethod`.
   func requestJson<T: Decodable>(_ httpRequest: HttpRequest, as type: T.Type) async throws -> T {
-    let (code, data) = try await request(httpRequest)
+    try await requestJsonFetched(httpRequest, as: type).value
+  }
+
+  /// `requestJson`, kept for the response's `HttpFreshness`.
+  func requestJsonFetched<T: Decodable>(_ httpRequest: HttpRequest, as type: T.Type) async throws -> Fetched<T> {
+    let (code, data, response) = try await request(httpRequest)
     guard (200 ..< 300).contains(code) else {
       throw HttpException(code: code, responseBody: String(decoding: data, as: UTF8.self))
     }
     do {
-      return try JSONDecoder().decode(type, from: data)
-    } catch let DecodingError.keyNotFound(key, context) {
-      throw HttpClientError.undecodable("Missing required key '\(key.stringValue)' at path: \(Self.path(context))")
-    } catch let DecodingError.typeMismatch(type, context) {
-      throw HttpClientError.undecodable("Type mismatch for \(type) at path: \(Self.path(context))")
-    } catch let DecodingError.valueNotFound(type, context) {
-      throw HttpClientError.undecodable("Value not found for \(type) at path: \(Self.path(context))")
+      return try Fetched(value: JSONDecoder().decode(type, from: data), freshness: HttpFreshness(response))
+    } catch {
+      throw UndecodableResponse(code: code, reason: Self.reason(error))
+    }
+  }
+
+  private static func reason(_ error: Error) -> String {
+    guard let error = error as? DecodingError else { return error.localizedDescription }
+    return switch error {
+    case let .keyNotFound(key, context):
+      "Missing required key '\(key.stringValue)' at path: \(path(context))"
+    case let .typeMismatch(type, context):
+      "Type mismatch for \(type) at path: \(path(context))"
+    case let .valueNotFound(type, context):
+      "Value not found for \(type) at path: \(path(context))"
+    case let .dataCorrupted(context):
+      context.debugDescription
+    @unknown default:
+      error.localizedDescription
     }
   }
 

@@ -51,6 +51,7 @@ class LiveSeekCommandTest {
       seekTo = seekTo,
       skipToNext = null,
       skipToPrevious = null,
+      skipToQueueItem = null,
       jumpForward = null,
       jumpBackward = null,
       favorite = null,
@@ -60,12 +61,7 @@ class LiveSeekCommandTest {
     )
 
   private fun update(capabilities: PlayerCapabilities) =
-    manager.updateMediaSession(
-      session,
-      capabilities,
-      remoteButtonLayout = null,
-      searchAvailable = false,
-    )
+    manager.updateMediaSession(session, capabilities, remoteButtonLayout = null)
 
   private fun offersSeek(): Boolean =
     manager

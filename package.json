@@ -34,7 +34,7 @@
     "android/fix-prefab.gradle",
     "android/gradle.properties",
     "android/CMakeLists.txt",
-    "android/src",
+    "android/src/**",
     "ios/**/*.h",
     "ios/**/*.m",
     "ios/**/*.mm",
@@ -58,22 +58,23 @@
     "android:format:check": "yarn workspace example-native android:format:check",
     "android:gradle-stop": "yarn workspace example-native android:gradle-stop",
     "android:ide": "yarn workspace example-native android:ide",
+    "android:lint": "yarn workspace example-native android:lint",
     "android:logs": "react-native log-android",
     "android:test": "yarn workspace example-native android:test",
     "android:types": "yarn workspace example-native android:types",
-    "build": "yarn prepare",
+    "build": "bob build && echo '{\"type\":\"commonjs\"}' > lib/typescript/package.json",
     "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
-    "codegen": "node codegen/index.js --logLevel=\"debug\" && node post-script.cjs && node codegen/strip-struct-equality.cjs && yarn build",
-    "prepare": "bob build && echo '{\"type\":\"commonjs\"}' > lib/typescript/package.json && yarn hooks:install",
+    "codegen": "node codegen/index.js --logLevel=\"debug\" && node post-script.cjs && node codegen/strip-struct-equality.cjs && yarn build && yarn hooks:install",
+    "prepack": "yarn build",
     "hooks:install": "git config core.hooksPath .githooks || exit 0",
     "example": "yarn workspace example-native",
-    "ci:android": "yarn android:format:check && yarn android:types && yarn android:test",
+    "ci:android": "yarn android:format:check && yarn android:types && yarn android:test && yarn android:lint",
     "ci:format": "oxfmt --check --ignore-path .gitignore --ignore-path .oxfmtignore .",
-    "ci:format:ios": "scripts/swiftformat.sh --lint ios",
+    "ci:format:ios": "scripts/swiftformat.sh ios Package.swift --lint",
     "ci:ios": "yarn ci:format:ios && yarn ios:test",
     "ci:lint": "oxlint --type-aware src",
     "format": "oxfmt --write --ignore-path .gitignore --ignore-path .oxfmtignore .",
-    "ios:format": "scripts/swiftformat.sh ios",
+    "ios:format": "scripts/swiftformat.sh ios Package.swift",
     "ios:ide": "yarn workspace example-native ios:ide",
     "ios:rebuild": "yarn workspace example-native ios:rebuild",
     "ios:test": "swift test --disable-sandbox",
@@ -83,9 +84,12 @@
     "stream-server": "node scripts/stream-server/index.ts",
     "test": "vitest run",
     "types": "tsc --noEmit",
-    "vocab-check": "node scripts/vocab-check.ts"
+    "vocab-check": "node scripts/vocab-check.ts",
+    "canon:platforms": "node scripts/canon-platforms.ts",
+    "canon:check": "node scripts/canon-platforms.ts --check && canon check"
   },
   "devDependencies": {
+    "@bigmistqke/canon": "0.6.0",
     "@react-native-community/cli": "15.0.0-alpha.2",
     "@semantic-release/changelog": "^6.0.3",
     "@semantic-release/git": "^10.0.1",
@@ -115,7 +119,7 @@
   "peerDependencies": {
     "react": ">=18.2.0",
     "react-native": ">=0.76.0",
-    "react-native-nitro-modules": ">=0.35.0",
+    "react-native-nitro-modules": ">=0.37.2",
     "shaka-player": "^4.7.9"
   },
   "peerDependenciesMeta": {
@@ -124,6 +128,44 @@
     }
   },
   "packageManager": "yarn@4.18.0",
+  "canon": {
+    "documents": [
+      "CANON.md",
+      "canon/requests.md",
+      "canon/retry.md",
+      "canon/controllers.md",
+      "canon/now-playing.md",
+      "canon/restore.md",
+      "canon/gate.md",
+      "canon/audio-tap.md"
+    ],
+    "suites": "canon/platforms",
+    "sources": [
+      "src",
+      "canon",
+      "scripts"
+    ],
+    "references": [
+      "GLOSSARY.md",
+      "CONTRIBUTING.md"
+    ],
+    "runners": [
+      "vitest",
+      {
+        "calls": [
+          "android",
+          "ios"
+        ],
+        "fails": [
+          "fails"
+        ],
+        "from": [
+          "./runners"
+        ]
+      }
+    ],
+    "command": "yarn canon"
+  },
   "react-native-builder-bob": {
     "source": "src",
     "output": "lib",

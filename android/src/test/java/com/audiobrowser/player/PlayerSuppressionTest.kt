@@ -7,10 +7,12 @@ import androidx.media3.common.C
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.remote.FakeRemote
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
+import com.margelo.nitro.audiobrowser.NowPlayingUpdate
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackState
 import com.margelo.nitro.audiobrowser.PlayingState
@@ -22,7 +24,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -109,7 +110,7 @@ class PlayerSuppressionTest {
     val seen = mutableListOf<Boolean>()
     player.nowPlaying.formatter = { params ->
       seen += params.playWhenReady
-      null
+      NowPlayingUpdate(null, null, null)
     }
 
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
@@ -153,7 +154,7 @@ class PlayerSuppressionTest {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engine = player.exoPlayer
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     idle()
 
     assertSame(engine, player.exoPlayer)
@@ -169,7 +170,7 @@ class PlayerSuppressionTest {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     audioManager.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     // ExoPlayer requests focus on its playback thread and posts a refusal back.
     Thread.sleep(200)
     idle()
@@ -192,8 +193,8 @@ class PlayerSuppressionTest {
         idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
         focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
         val engine = player.exoPlayer
-        // A different maxBuffer each time, so each setup() rebuilds.
-        player.setup(PlayerSetupOptions(maxBuffer = 120_000.0 + i))
+        // A different maxBufferMs each time, so each setup() rebuilds.
+        player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0 + i))
         assertSame(engine, player.exoPlayer)
         drop()
 
@@ -209,7 +210,7 @@ class PlayerSuppressionTest {
   fun `a play during a transient focus loss runs a held rebuild after it`() {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engine = player.exoPlayer
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     assertSame(engine, player.exoPlayer)
 
     // ExoPlayer's play() asks for focus again, so it plays over the transient loss.
@@ -230,7 +231,7 @@ class PlayerSuppressionTest {
     idle()
     val engine = player.exoPlayer
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
 
     assertNotSame(engine, player.exoPlayer)
   }
@@ -247,7 +248,7 @@ class PlayerSuppressionTest {
     val engine = player.exoPlayer
     player.setup(
       PlayerSetupOptions(
-        maxBuffer = 120_000.0,
+        maxBufferMs = 120_000.0,
         remoteOutputs =
           RemoteOutputsOptions(cast = true, castReceiverApplicationId = null, sonos = null),
       )
@@ -266,7 +267,7 @@ class PlayerSuppressionTest {
   fun `a held rebuild runs when the engine idles`() {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engine = player.exoPlayer
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     assertSame(engine, player.exoPlayer)
 
     // As a terminal error does: the engine idles with the intent and the suppression unchanged.
@@ -281,9 +282,9 @@ class PlayerSuppressionTest {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engines = mutableSetOf(player.exoPlayer)
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     engines += player.exoPlayer
-    player.setup(PlayerSetupOptions(maxBuffer = 130_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 130_000.0))
     engines += player.exoPlayer
     focus(AudioManager.AUDIOFOCUS_GAIN)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
@@ -292,7 +293,7 @@ class PlayerSuppressionTest {
 
     assertEquals("one rebuild", 2, engines.size)
 
-    player.setup(PlayerSetupOptions(maxBuffer = 130_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 130_000.0))
     assertSame(engine, player.exoPlayer)
   }
 
@@ -301,7 +302,7 @@ class PlayerSuppressionTest {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engine = player.exoPlayer
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     player.setup(PlayerSetupOptions())
     focus(AudioManager.AUDIOFOCUS_GAIN)
     idleUntil("playing") { player.playbackState == PlaybackState.PLAYING }
@@ -313,7 +314,7 @@ class PlayerSuppressionTest {
   fun `destroying the player drops a held rebuild`() {
     focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
     val engine = player.exoPlayer
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
 
     player.destroy()
     idle()
@@ -336,18 +337,18 @@ class PlayerSuppressionTest {
     }
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, " +
-            "exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
-        )
-      Thread.sleep(10)
-      idle()
-    }
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      afterIdle = {
+        if (C.TRACK_TYPE_AUDIO !in player.exoPlayer.trackSelectionParameters.disabledTrackTypes)
+          disableAudio()
+      },
+      describe = {
+        "${player.playbackState}, exo ${player.exoPlayer.playbackState}, ${player.exoPlayer.playerError}"
+      },
+      condition = condition,
+    )
 
   private fun idle() {
     shadowOf(Looper.getMainLooper()).idle()

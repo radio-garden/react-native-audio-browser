@@ -4,6 +4,9 @@ import MediaPlayer
 import NitroModules
 import os.log
 
+/// Distinguishes placeholder carrier items used solely to hold now-playing info from real playable items.
+private final class NowPlayingCarrierItem: AVPlayerItem {}
+
 /// Carries out what the `Player` decides; holds no playback policy.
 @MainActor
 final class AVPlayerEngine: PlayerEngine {
@@ -11,55 +14,66 @@ final class AVPlayerEngine: PlayerEngine {
 
   var onEvent: (@MainActor (EngineEvent) -> Void)?
   private weak var callbacks: AVPlayerEngineCallbacks?
-  private weak var audioSession: AudioSessionController?
 
   let nowPlayingInfoController: NowPlayingInfoController
   let nowPlayingUpdater: NowPlayingUpdater
   let remoteCommandController: RemoteCommandController
   private let mediaLoader: MediaLoader
   private let silentAudioPrimer = SilentAudioPrimer()
+  private let audioTap: (any AudioTapDriver)?
 
-  private var avPlayer = AVPlayer()
+  private var avPlayer: AVPlayer
   private var playerObserver: PlayerObserver?
   private var itemObserver: ItemObserver?
+  private var desiredVolume: Float = 1
   private var rate: Float = 1
   private var skipAvailability = (canNext: false, canPrevious: false)
   private var icyCharset: String?
-  private let bufferDuration: Double
+  private let bufferDurationMs: Double
 
   /// - Parameters:
-  ///   - bufferDuration: 0 lets AVPlayer choose, minimising stalls.
+  ///   - bufferDurationMs: 0 lets AVPlayer choose, minimising stalls.
   ///   - nowPlayingEnabled: When false the now-playing surface ignores the override and formatter.
   init(
     callbacks: AVPlayerEngineCallbacks?,
     resolver: MediaResolving?,
-    audioSession: AudioSessionController,
     networkStatus: (any NetworkStatusProviding)?,
-    bufferDuration: Double,
+    bufferDurationMs: Double,
     nowPlayingEnabled: Bool,
-    nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate?>)?,
-    nowPlayingInfoController: NowPlayingInfoController = NowPlayingInfoController(),
+    nowPlayingFormatter: ((FormatNowPlayingParams) -> Promise<NowPlayingUpdate>)?,
   ) {
     self.callbacks = callbacks
-    self.audioSession = audioSession
-    self.bufferDuration = bufferDuration
+    self.bufferDurationMs = bufferDurationMs
+    if #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) {
+      audioTap = AVPlayerAudioTap()
+    } else {
+      audioTap = nil
+    }
+    let avPlayer = AVPlayer()
+    self.avPlayer = avPlayer
+    let nowPlayingInfoController = NowPlayingInfoController(player: avPlayer)
     self.nowPlayingInfoController = nowPlayingInfoController
     nowPlayingUpdater = NowPlayingUpdater(
       nowPlayingInfoController: nowPlayingInfoController,
       networkStatus: networkStatus,
       enabled: nowPlayingEnabled,
+      artworkLoader: { [weak resolver] track in
+        await NowPlayingArtworkLoader.load(for: track) { track, imageContext in
+          await resolver?.resolveNowPlayingArtwork(track: track, imageContext: imageContext)
+        }
+      },
       formatter: nowPlayingFormatter,
     )
-    remoteCommandController = RemoteCommandController(callbacks: callbacks)
+    remoteCommandController = RemoteCommandController(
+      remoteCommandCenter: nowPlayingInfoController.remoteCommandCenter,
+      callbacks: callbacks,
+    )
     mediaLoader = MediaLoader { [weak resolver] src, track in
       await resolver?.resolveMediaUrl(src, track: track) ?? MediaResolvedUrl(url: src, headers: nil, userAgent: nil)
     }
 
-    mediaLoader.bufferDuration = bufferDuration
+    mediaLoader.bufferDurationMs = bufferDurationMs
     mediaLoader.onEvent = { [weak self] in self?.mediaLoaderDidEmit($0) }
-    nowPlayingUpdater.artworkUrlResolver = { [weak resolver] track, imageContext in
-      await resolver?.resolveNowPlayingArtwork(track: track, imageContext: imageContext)
-    }
     nowPlayingUpdater.onChanged = { [weak self] in self?.callbacks?.playerDidChangeNowPlaying($0) }
     remoteCommandController.skipAvailability = { [weak self] in
       self?.skipAvailability ?? (false, false)
@@ -69,8 +83,9 @@ final class AVPlayerEngine: PlayerEngine {
 
   /// Releases the player for good, with its now-playing session, observers and remote commands.
   func destroy() {
+    audioTap?.destroy()
     remoteCommandController.disableAll()
-    nowPlayingInfoController.unlinkPlayer()
+    nowPlayingInfoController.destroySession()
     playerObserver?.invalidate()
     playerObserver = nil
     stopObservingItem()
@@ -131,17 +146,32 @@ final class AVPlayerEngine: PlayerEngine {
     return seconds
   }
 
+  var offsetFromLive: Double? {
+    guard let item = avPlayer.currentItem, item.duration.isIndefinite else { return nil }
+    let seconds = item.recommendedTimeOffsetFromLive.seconds
+    return seconds.isFinite && seconds > 0 ? seconds : nil
+  }
+
   var isPlaybackLikelyToKeepUp: Bool {
     avPlayer.currentItem?.isPlaybackLikelyToKeepUp ?? false
   }
+
+  var isPlaying: Bool { avPlayer.timeControlStatus == .playing }
 
   var isAirPlayRoute: Bool {
     AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
   }
 
   var volume: Float {
-    get { avPlayer.volume }
-    set { avPlayer.volume = newValue }
+    get { desiredVolume }
+    set {
+      desiredVolume = newValue
+      if let audioTap {
+        audioTap.setVolume(newValue)
+      } else {
+        avPlayer.volume = newValue
+      }
+    }
   }
 
   // MARK: - Loading
@@ -155,7 +185,7 @@ final class AVPlayerEngine: PlayerEngine {
     mediaLoader.cancelAll()
   }
 
-  func dropAsset() {
+  private func dropAsset() {
     stopObservingItem()
     mediaLoader.clearAsset()
   }
@@ -167,7 +197,7 @@ final class AVPlayerEngine: PlayerEngine {
 
   func replaceItemWithNowPlayingCarrier() {
     dropAsset()
-    let carrier = AVPlayerItem(asset: AVMutableComposition())
+    let carrier = NowPlayingCarrierItem(asset: AVMutableComposition())
     nowPlayingInfoController.prepareItem(carrier)
     avPlayer.replaceCurrentItem(with: carrier)
   }
@@ -180,26 +210,42 @@ final class AVPlayerEngine: PlayerEngine {
   var playerFailed: Bool { avPlayer.status == .failed }
 
   func recreate() {
+    replaceAVPlayer { nowPlayingInfoController.swapPlayer(to: $0) }
+  }
+
+  func recreateAfterMediaServicesReset() {
+    assert(!remoteCommandController.isHandlingEvent, "a remote command's handler would lose its center")
+    replaceAVPlayer {
+      nowPlayingInfoController.replaceSession(with: $0)
+      remoteCommandController.switchCommandCenter(nowPlayingInfoController.remoteCommandCenter)
+    }
+  }
+
+  private func replaceAVPlayer(attach: (AVPlayer) -> Void) {
     playerObserver?.invalidate()
-    nowPlayingInfoController.unlinkPlayer()
-    let volume = avPlayer.volume
     avPlayer = AVPlayer()
-    avPlayer.volume = volume
+    attach(avPlayer)
     setUpAVPlayer()
   }
 
   private func setUpAVPlayer() {
+    // Keep audio playback on AirPlay Audio / background audio instead of handing off to AirPlay video.
     avPlayer.allowsExternalPlayback = false
-    avPlayer.automaticallyWaitsToMinimizeStalling = bufferDuration == 0
+    avPlayer.automaticallyWaitsToMinimizeStalling = bufferDurationMs == 0
     playerObserver = PlayerObserver(player: avPlayer) { [weak self] in self?.playerDidEmit($0) }
-    remoteCommandController.switchCommandCenter(nowPlayingInfoController.linkPlayer(avPlayer))
     avPlayer.defaultRate = rate
+    if let audioTap {
+      audioTap.observe(avPlayer) { $0 is NowPlayingCarrierItem }
+    } else {
+      avPlayer.volume = desiredVolume
+    }
   }
 
   // MARK: - Transport
 
   func play() {
     avPlayer.play()
+    // Re-apply non-default rate explicitly because AVPlayer.play() can reset rate to 1.0 on item start.
     if rate != 1 { avPlayer.rate = rate }
   }
 
@@ -208,7 +254,7 @@ final class AVPlayerEngine: PlayerEngine {
   }
 
   func capForwardBuffer(_ seconds: Double?) {
-    avPlayer.currentItem?.preferredForwardBufferDuration = seconds ?? bufferDuration / 1000
+    avPlayer.currentItem?.preferredForwardBufferDuration = seconds ?? bufferDurationMs / 1000
   }
 
   func setRate(_ rate: Float, playing: Bool) {
@@ -274,16 +320,12 @@ final class AVPlayerEngine: PlayerEngine {
 
   // MARK: - Audio Session
 
-  func activateAudioSession() {
-    audioSession?.activate { [weak self] in self?.nowPlayingInfoController.reactivateSessionIfNeeded() }
+  func reactivateNowPlayingSession() {
+    nowPlayingInfoController.reactivateSessionIfNeeded()
   }
 
-  func cancelAudioSessionRelease() {
-    audioSession?.cancelRelease()
-  }
-
-  func scheduleAudioSessionRelease() {
-    audioSession?.scheduleRelease()
+  func updateAudioTap(_ transition: AudioTapStreamTransition) {
+    audioTap?.handleStreamTransition(transition)
   }
 
   // MARK: - Observed Events
@@ -310,7 +352,7 @@ final class AVPlayerEngine: PlayerEngine {
     switch event {
     case .readyToPlay:
       // Ends the short start buffer `MediaLoader.resolveAndLoad` may have given the item.
-      avPlayer.currentItem?.preferredForwardBufferDuration = bufferDuration / 1000
+      avPlayer.currentItem?.preferredForwardBufferDuration = bufferDurationMs / 1000
     case let .likelyToKeepUp(isLikely): onEvent?(.likelyToKeepUp(isLikely))
     case let .failed(error), let .failedToPlayToEnd(error): reportFailure(error)
     case .playedToEnd: onEvent?(.playedToEnd)
@@ -367,19 +409,13 @@ final class AVPlayerEngine: PlayerEngine {
   // `MPNowPlayingSession` publishes only through the linked player's current item, so a load that
   // fails before an item exists (a dead host on a cold start) shows nothing on the lock screen or
   // CarPlay. The failed asset's item carries the publishing, unobserved so its `.failed` status
-  // cannot re-report the loader's error. A successful load replaces it; a retry leaves it in
-  // place, so the surface doesn't flicker.
+  // cannot re-report the loader's error. A successful load replaces it; a retry keeps a carrier
+  // in its place, so the surface doesn't flicker.
   private func attachPublishingCarrierItemIfNeeded() {
     guard avPlayer.currentItem == nil, let asset = mediaLoader.asset else { return }
     logger.notice("Attaching publishing-carrier item for failed load")
-    let item = AVPlayerItem(asset: asset)
+    let item = NowPlayingCarrierItem(asset: asset)
     nowPlayingInfoController.prepareItem(item)
     avPlayer.replaceCurrentItem(with: item)
   }
-}
-
-@MainActor
-protocol MediaResolving: AnyObject {
-  func resolveMediaUrl(_ src: String, track: Track?) async -> MediaResolvedUrl
-  func resolveNowPlayingArtwork(track: Track, imageContext: ImageContext?) async -> ImageSource?
 }

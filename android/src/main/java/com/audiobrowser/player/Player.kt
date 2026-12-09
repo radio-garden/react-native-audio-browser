@@ -19,41 +19,53 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionError
 import com.audiobrowser.AudioBrowser
 import com.audiobrowser.Callbacks
+import com.audiobrowser.browser.ExpandedQueue
+import com.audiobrowser.browser.FavoriteChange
 import com.audiobrowser.browser.displayArtworkSource
 import com.audiobrowser.browser.resolveArtworkUrl
 import com.audiobrowser.browser.resolveMediaUrl
 import com.audiobrowser.browser.unattributedArtworkSource
 import com.audiobrowser.cast.createCastRemote
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
+import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.identity
+import com.audiobrowser.extension.msToSeconds
+import com.audiobrowser.model.EngineOptionsStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
+import com.audiobrowser.navigationErrorFor
 import com.audiobrowser.remote.RemoteOutputsController
 import com.audiobrowser.remote.RemotePlayback
 import com.audiobrowser.remote.RemoteUrls
 import com.audiobrowser.sonos.SonosRemote
 import com.audiobrowser.util.ArtworkRoutes
-import com.audiobrowser.util.ArtworkUris
 import com.audiobrowser.util.Automotive
+import com.audiobrowser.util.BrowserPathHelper
 import com.audiobrowser.util.CoilBitmapLoader
 import com.audiobrowser.util.NetworkConnectivityMonitor
 import com.audiobrowser.util.PlayingStateFactory
 import com.audiobrowser.util.RepeatModeFactory
-import com.audiobrowser.util.SvgArtworkRenderer
+import com.audiobrowser.util.SearchOfferStore
+import com.audiobrowser.util.SvgArtworkDetector
 import com.audiobrowser.util.TrackFactory
 import com.audiobrowser.util.TrackFactory.setFavorite
 import com.audiobrowser.util.awaitOrTimeout
 import com.audiobrowser.util.isAutomotive
+import com.audiobrowser.util.withTimeoutAsFailure
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
+import com.margelo.nitro.audiobrowser.FailedRequestKind
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.GateReason
 import com.margelo.nitro.audiobrowser.ImageContext
 import com.margelo.nitro.audiobrowser.ImageSource
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
+import com.margelo.nitro.audiobrowser.NavigationError
+import com.margelo.nitro.audiobrowser.NavigationErrorType
 import com.margelo.nitro.audiobrowser.NowPlayingMetadata
 import com.margelo.nitro.audiobrowser.Playback
 import com.margelo.nitro.audiobrowser.PlaybackError
@@ -68,16 +80,20 @@ import com.margelo.nitro.audiobrowser.Track
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.coroutines.CoroutineContext
+import kotlin.properties.Delegates
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import timber.log.Timber
 
 /**
@@ -105,8 +121,15 @@ internal constructor(
   internal val context: Context,
   castRemote: (Context, String?) -> RemotePlayback?,
   sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
+  private val browserRegistrationTimeout: Duration = 10.seconds,
+  remoteResolveContext: CoroutineContext = Dispatchers.IO,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
+
+  internal constructor(
+    context: Context,
+    browserRegistrationTimeout: Duration,
+  ) : this(context, ::createCastRemote, ::SonosRemote, browserRegistrationTimeout)
 
   val appKilledPlaybackBehavior: AppKilledPlaybackBehavior
     get() = options.appKilledPlaybackBehavior
@@ -126,10 +149,12 @@ internal constructor(
       // A permanent loss pauses, as media3 does while playing.
       onLoss = { playWhenReady = false },
       onSuppressionChanged = {
-        // Posted: it changes the play intent the loop is reporting from.
-        mainHandler.post {
+        // Front of queue: a 0-delay reconnect may already be posted at `now`, and must not fire
+        // before suppression drops the loop's play intent.
+        mainHandler.postAtFrontOfQueue {
           retryLoop?.playIntentChanged(shouldPlayWhenReady)
           refreshPlayingState()
+          nowPlaying.renderIfPlayWhenReadyChanged()
         }
       },
     )
@@ -138,7 +163,8 @@ internal constructor(
   val networkMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(context)
   internal val equalizer =
     EqualizerController(onSettingsChanged = { settings -> callbacks?.onEqualizerChanged(settings) })
-  private val mediaSessionCallback = MediaSessionCallback(this)
+  private val mediaSessionCallback =
+    MediaSessionCallback(this, searchAvailable = SearchOfferStore.lastHasSearch(context))
   internal val playbackStateStore = PlaybackStateStore(this)
   // Fades the local engine only: a remote receiver keeps its own volume.
   internal val volumeFader =
@@ -172,6 +198,7 @@ internal constructor(
       ::resolveRemoteUrls,
       castRemote,
       sonosRemote,
+      remoteResolveContext,
       localHeld = { retryLoop?.reconnecting == true },
     )
 
@@ -223,16 +250,16 @@ internal constructor(
               PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             )
         )
-        exoPlayer.stop()
+        stopEngine()
       }
     }
 
   private var lastEmittedPlayWhenReady: Boolean? = null
 
   /**
-   * Emits a playWhenReady change to JS once per value. Both the synchronous clear at ENDED in
-   * [setPlaybackState] and the media3 listener (changes ExoPlayer makes itself, e.g. audio focus)
-   * call it; their overlap is dropped.
+   * Emits a playWhenReady change to JS once per value. Both the synchronous clear at ENDED and
+   * STOPPED in [setPlaybackState] and the media3 listener (changes ExoPlayer makes itself, e.g.
+   * audio focus) call it; their overlap is dropped.
    */
   internal fun emitPlayWhenReadyChanged(value: Boolean) {
     if (lastEmittedPlayWhenReady == value) return
@@ -247,9 +274,6 @@ internal constructor(
   @Volatile private var browserRegistered = CompletableDeferred<AudioBrowser>()
   private var _coilBitmapLoader: CoilBitmapLoader? = null
 
-  /** For SVG pre-rendering of Android Auto browse items. Set by the service. */
-  var imageLoader: coil3.ImageLoader? = null
-
   /**
    * Called on the main thread when a resumption meant to start playback fails. Set by the service.
    */
@@ -258,11 +282,12 @@ internal constructor(
   /** Maps the browse content provider's content:// tokens to artwork URLs. */
   val browseArtworkRegistry = com.audiobrowser.browser.BrowseArtworkRegistry()
 
+  val artworkRoutes = ArtworkRoutes(browseArtworkRegistry, context.packageName)
+
   init {
     Automotive.device = context.isAutomotive
     TrackFactory.favoriteEnabled = options.capabilities.favoriteEnabled
-    TrackFactory.artworkRoutes =
-      ArtworkRoutes(browseArtworkRegistry, ArtworkUris.authorityFor(context.packageName))
+    TrackFactory.artworkRoutes = artworkRoutes
   }
 
   var coilBitmapLoader: CoilBitmapLoader?
@@ -278,6 +303,8 @@ internal constructor(
         browserRegistered = CompletableDeferred()
       }
       field = value
+      // Covers a browser assigned after its options were applied.
+      value?.browserManager?.setFavoriteEnabled(options.capabilities.favoriteEnabled)
     }
 
   /**
@@ -294,32 +321,37 @@ internal constructor(
       mediaSessionCallback.notifyBrowserReady()
     }
 
+    val hasSearch = audioBrowser.browserManager.config.hasSearch
+    SearchOfferStore.record(context, hasSearch)
     if (::mediaSession.isInitialized) {
-      val searchAvailable = audioBrowser.browserManager.config.hasSearch
-      // The session starts without search, so only a configured search needs an update.
-      if (searchAvailable) {
-        mediaSessionCallback.updateMediaSession(
-          mediaSession,
-          options.capabilities,
-          options.remoteButtonLayout,
-          searchAvailable,
-          options.forwardJumpInterval,
-          options.backwardJumpInterval,
-        )
-      }
+      mediaSessionCallback.commandManager.updateSearchAvailable(mediaSession, hasSearch)
     }
   }
 
+  /** The browser [notifyBrowserConfigurationReady] registered, or null if none is yet. */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  val configuredBrowser: AudioBrowser?
+    get() = browserRegistered.let { if (it.isCompleted) it.getCompleted() else null }
+
+  /** [configuredBrowser], if it offers search. */
+  val searchBrowser: AudioBrowser?
+    get() = configuredBrowser?.takeIf { it.browserManager.config.hasSearch }
+
   /**
-   * The browser [notifyBrowserConfigurationReady] registered, waiting for it if none is.
+   * The browser [notifyBrowserConfigurationReady] registered, waiting for it if none is. A timeout
+   * counts toward [RegistrationTimeouts] under [kind]; pass null for a wait that follows a request
+   * already served (a tile read back, a re-announced search), so a count stays one per request.
    *
-   * @throws TimeoutCancellationException if it is not registered within 10 seconds
+   * @throws TimeoutException if it is not registered within [browserRegistrationTimeout]
    */
-  suspend fun awaitBrowser(): AudioBrowser =
+  suspend fun awaitBrowser(kind: FailedRequestKind?): AudioBrowser =
     try {
-      withTimeout(10.seconds) { browserRegistered.await() }
-    } catch (e: TimeoutCancellationException) {
-      Timber.e("Timed out waiting for browser registration (10s)")
+      withTimeoutAsFailure(browserRegistrationTimeout, "Browser registration") {
+        browserRegistered.await()
+      }
+    } catch (e: TimeoutException) {
+      kind?.let { RegistrationTimeouts.record(it) }
+      Timber.e(e)
       throw e
     }
 
@@ -339,9 +371,9 @@ internal constructor(
       val index = currentIndex ?: return@PlaybackTimer
       val event =
         PlaybackProgressUpdatedEvent(
-          position = position.toSeconds(),
-          duration = duration.toSeconds(),
-          buffered = bufferedPosition.toSeconds(),
+          position = position.msToSeconds(),
+          duration = duration.msToSeconds(),
+          buffered = bufferedPosition.msToSeconds(),
           track = index.toDouble(),
         )
       callbacks?.onPlaybackProgressUpdated(event)
@@ -402,17 +434,20 @@ internal constructor(
       // No-op unless the engine is idle, so this reconnects only after a stop, an error, a
       // cancelled retry or a rebuild, and never re-buffers a healthy stream. Reconnecting is also
       // how a live stream rejoins its live edge. Not while the retry loop paces the reconnect.
-      if (
-        value &&
-          currentTrack != null &&
-          retryView(sessionPlayer.playbackState) == MediaPlayer.STATE_IDLE
-      ) {
-        // An idle engine keeps its position, a seek's while parked included: within a live
-        // window, the reconnect would resume there.
-        if (currentTrack?.live == true && !liveItemPausable) sessionPlayer.seekToDefaultPosition()
+      val engineState = retryView(sessionPlayer.playbackState)
+      if (value && currentTrack != null && engineState == MediaPlayer.STATE_IDLE) {
+        rejoinLiveEdgeIfIdle(engineState)
         sessionPlayer.prepare()
       }
     }
+
+  private fun rejoinLiveEdgeIfIdle(engineState: Int) {
+    // An idle engine keeps its position, a seek's while parked included: within a live
+    // window, the reconnect would resume there.
+    if (engineState == MediaPlayer.STATE_IDLE && currentTrack?.live == true && !liveItemPausable) {
+      sessionPlayer.seekToDefaultPosition()
+    }
+  }
 
   /**
    * The intent a setup carries, raised without loading: a setup repeats, as on a JS reload, and
@@ -441,7 +476,12 @@ internal constructor(
   var volume: Float
     get() = sessionPlayer.volume
     set(value) {
-      sessionPlayer.volume = value
+      val clamped = clampedVolume(value.toDouble())
+      if (clamped == null) {
+        Timber.e("setVolume ignored a NaN level")
+        return
+      }
+      sessionPlayer.volume = clamped
     }
 
   var playbackSpeed: Float
@@ -463,9 +503,17 @@ internal constructor(
         sessionPlayer.playbackSuppressionReason == MediaPlayer.PLAYBACK_SUPPRESSION_REASON_NONE &&
         !retryFocus.suppressed
 
+  internal var repeatModeVersion = 0
+    private set
+
+  internal var shuffleVersion = 0
+    private set
+
   var repeatMode: RepeatMode
     get() = RepeatModeFactory.fromMedia3(sessionPlayer.repeatMode)
     internal set(value) {
+      repeatModeVersion++
+      playbackStateStore.repeatMode = value
       sessionPlayer.repeatMode = RepeatModeFactory.toMedia3(value)
     }
 
@@ -477,6 +525,8 @@ internal constructor(
   var shuffleMode: Boolean
     get() = sessionPlayer.shuffleModeEnabled
     set(value) {
+      shuffleVersion++
+      playbackStateStore.shuffleEnabled = value
       sessionPlayer.shuffleModeEnabled = value
     }
 
@@ -503,17 +553,30 @@ internal constructor(
   var queueVersion = 0
     private set
 
-  private var versionedMediaIds = emptyList<String>()
+  /**
+   * Moves whenever the app chooses what plays: a new queue, a load, a skip (in place too) or a
+   * clear. Not on an edit that leaves the playing item playing, such as adding up next or
+   * restamping a track.
+   */
+  @Volatile
+  internal var playGeneration = 0
+    private set
+
+  private var reportedTracks = emptyList<Track>()
 
   /**
-   * Compares media ids: an engine rebuild sets the same items again and reports a playlist change.
+   * The queue's tracks when they differ from those at the last call, moving [queueVersion]; null
+   * when they don't. Call it on every timeline change: the reason does not tell, since the engine
+   * reports an in-place replace of items as a playlist change but `RemoteSwitchingPlayer` as a
+   * source update, and an engine rebuild, a now-playing restamp or the playback thread's own source
+   * update leave every track as it was.
    */
-  internal fun onPlaylistChanged() {
-    val mediaIds =
-      (0 until sessionPlayer.mediaItemCount).map { sessionPlayer.getMediaItemAt(it).mediaId }
-    if (mediaIds == versionedMediaIds) return
-    versionedMediaIds = mediaIds
+  internal fun changedQueueTracks(): Array<Track>? {
+    val current = tracks
+    if (current.asList() == reportedTracks) return null
+    reportedTracks = current.toList()
     queueVersion = ++lastQueueVersion
+    return current
   }
 
   /** The path the queue was expanded from, so selecting from the same source skips re-expanding. */
@@ -536,9 +599,38 @@ internal constructor(
       exoPlayer.skipSilenceEnabled = value
     }
 
-  private var engineOptions: PlayerSetupOptions? = null
+  /**
+   * The options the engine was last built from, as [PlayerSetupOptions.engineOptions] gives them.
+   */
+  internal lateinit var engineOptions: PlayerSetupOptions
+    private set
 
   private var deferredSetup: PlayerSetupOptions? = null
+
+  /**
+   * Builds the first engine from the options the app last set up, else the defaults. Stored options
+   * the engine fails to build from fall back to the defaults, so the app's own setup reports it;
+   * the defaults replace them in the store unless the cache folder was locked.
+   */
+  fun setupFromStore() {
+    val stored = EngineOptionsStore.load(context) ?: return setup(PlayerSetupOptions())
+    try {
+      setup(stored)
+    } catch (e: Exception) {
+      Timber.w(e, "Could not build the engine from the stored options; building the defaults")
+      // A first build that failed past the engine's construction leaves that engine unreleased.
+      if (::exoPlayer.isInitialized) exoPlayer.release()
+      setup(PlayerSetupOptions())
+      // The previous engine's cache not yet released: the app's options stay for the next start.
+      if (e is CacheFolderLockedException) EngineOptionsStore.save(context, stored)
+    }
+  }
+
+  /**
+   * The module's setup at connect. Before its setupPlayer, [options] is null and the engine keeps
+   * the options it was built from, while a reloaded runtime's formatter and remote outputs go.
+   */
+  fun setupForModule(options: PlayerSetupOptions?) = setup(options ?: engineOptions)
 
   /**
    * Builds the ExoPlayer on the first call, and rebuilds it only when the engine options changed. A
@@ -554,7 +646,8 @@ internal constructor(
         { params -> f.invoke(params).awaitOrTimeout() }
       }
 
-    deferredSetup = setupOptions.takeIf { it.engineOptions() != engineOptions }
+    deferredSetup =
+      setupOptions.takeIf { !::engineOptions.isInitialized || it.engineOptions() != engineOptions }
     rebuildIfDue()
     if (remoteOutputs.apply(setupOptions.remoteOutputs, exoPlayer)) attachSessionPlayer()
   }
@@ -569,7 +662,7 @@ internal constructor(
     val options = deferredSetup ?: return
     // A stopped engine keeps the suppression but holds no focus, and is carried unprepared.
     if (
-      engineOptions != null &&
+      ::engineOptions.isInitialized &&
         exoPlayer.playbackState != MediaPlayer.STATE_IDLE &&
         exoPlayer.playWhenReady &&
         exoPlayer.playbackSuppressionReason ==
@@ -580,6 +673,7 @@ internal constructor(
     deferredSetup = null
     buildEngine(options)
     engineOptions = options.engineOptions()
+    EngineOptionsStore.save(context, engineOptions)
   }
 
   /**
@@ -593,7 +687,7 @@ internal constructor(
 
   private fun buildEngine(setupOptions: PlayerSetupOptions) {
     Timber.Forest.d("Setting up player with new options")
-    val isInitialSetup = engineOptions == null
+    val isInitialSetup = !::engineOptions.isInitialized
     val carried = if (isInitialSetup) null else EnginePlayback.of(exoPlayer)
 
     if (!isInitialSetup) {
@@ -602,18 +696,19 @@ internal constructor(
       Timber.Forest.d("Player cleanup completed")
     }
 
-    if (setupOptions.maxCacheSize > 0) {
+    if (setupOptions.maxCacheSizeMb > 0) {
       // SimpleCache locks its folder: the constructor throws until the previous one is released.
       cache?.release()
+      val folder = File(context.cacheDir, "RNAB")
+      // MB to bytes
+      val evictor = LeastRecentlyUsedCacheEvictor(setupOptions.maxCacheSizeMb.toLong() * 1_000_000)
+      val database = StandaloneDatabaseProvider(context)
       cache =
-        SimpleCache(
-          File(context.cacheDir, "RNAB"),
-          LeastRecentlyUsedCacheEvictor(
-            // MB to bytes
-            setupOptions.maxCacheSize.toLong() * 1_000_000
-          ),
-          StandaloneDatabaseProvider(context),
-        )
+        try {
+          SimpleCache(folder, evictor, database)
+        } catch (e: IllegalStateException) {
+          throw CacheFolderLockedException(e)
+        }
     } else {
       cache?.release()
       cache = null
@@ -631,6 +726,7 @@ internal constructor(
     loadControl = engine.loadControl
     mediaFactory = engine.mediaFactory
     exoPlayer = engine.exoPlayer
+    exoPlayer.addListener(engineTrackChanges)
     // A reconnect the old loop held between connections: the engine is carried idle and unprepared.
     val heldIdle = retryLoop?.reconnecting == true && localEngine.isActive
     retryLoop?.suspend()
@@ -653,6 +749,7 @@ internal constructor(
     } else if (localEngine.isActive) {
       // No listener heard the restore. Its prepare() leaves the engine buffering; an unprepared one
       // keeps its state. While remote, the receiver plays on unchanged.
+      resetPlayedSinceConnect()
       if (exoPlayer.playbackState != ExoPlayer.STATE_IDLE) setPlaybackState(PlaybackState.BUFFERING)
       // The new engine starts unsuppressed: an unchanged state would not re-derive it.
       refreshPlayingState()
@@ -674,8 +771,16 @@ internal constructor(
         playerState = { playbackState },
         engineView = ::retryView,
         masksPlaying = { retryMasksPlaying },
+        unprepared = { restoredUnprepared },
+        carConnected = { carConnected },
+        leadShuffleOrder = ::leadShuffleOrder,
+        skipTo = ::skipTo,
+        moveAndLoad = ::moveAndLoad,
+        replaceTracks = ::replaceTracks,
         playPlayer = ::play,
         stopPlayer = ::stop,
+        setRepeat = { repeatMode = it },
+        setShuffle = { shuffleMode = it },
       )
     forwardingPlayer.addEngineListener(playerListener)
     if (::mediaSession.isInitialized) mediaSession.player = forwardingPlayer
@@ -716,6 +821,7 @@ internal constructor(
 
   /** Replaces the current track, keeping the rest of the queue; on an empty queue, adds it. */
   fun load(track: Track) {
+    playGeneration++
     if (sessionPlayer.mediaItemCount == 0) {
       add(track)
     } else {
@@ -737,6 +843,7 @@ internal constructor(
   fun add(tracks: Array<Track>, atIndex: Int = -1) {
     validateInsertIndex(atIndex)
     val count = sessionPlayer.mediaItemCount
+    if (count == 0) playGeneration++
     sessionPlayer.addMediaItems(
       if (atIndex == -1) count else atIndex,
       TrackFactory.toMedia3(tracks),
@@ -756,18 +863,26 @@ internal constructor(
     if (removesCurrent && playWhenReady) prepare()
   }
 
-  fun next() = loadAfter { sessionPlayer.seekToNextMediaItem() }
+  fun next() = moveAndLoad { sessionPlayer.seekToNextMediaItem() }
 
-  fun previous() = loadAfter { sessionPlayer.seekToPreviousMediaItem() }
+  fun previous() = moveAndLoad { sessionPlayer.seekToPreviousMediaItem() }
 
   /**
-   * Runs [move] and prepares an idle engine, unless the queue ended and stays where it was: a
-   * rebuild carries an ended engine idle, and it stays ended as an ended engine does.
+   * Runs [move], a next or a previous, the app's or a controller's, then loads the item it lands
+   * on: another one, or the same one when an error, a pause that cancelled a retry or a stall left
+   * it idle. A stopped player, an ended queue, a paused restore and a paused live stream, which
+   * reconnects only to play, stay as they are when the move stays on their item.
    */
-  private inline fun loadAfter(move: () -> Unit) {
+  internal fun moveAndLoad(move: () -> Unit) {
     val index = sessionPlayer.currentMediaItemIndex
+    val reload =
+      sessionPlayer.playbackState == MediaPlayer.STATE_IDLE &&
+        !restoredUnprepared &&
+        !(liveConnectionDropped && liveStreamParked) &&
+        (playbackState == PlaybackState.ERROR || playbackState == PlaybackState.PAUSED)
     move()
-    if (playbackState == PlaybackState.ENDED && sessionPlayer.currentMediaItemIndex == index) return
+    if (sessionPlayer.currentMediaItemIndex == index && !reload) return
+    playGeneration++
     sessionPlayer.prepare()
   }
 
@@ -781,27 +896,73 @@ internal constructor(
     sessionPlayer.moveMediaItem(fromIndex, toIndex)
   }
 
-  /** @throws IllegalArgumentException if [index] is out of bounds. */
-  fun skipTo(index: Int) {
+  /**
+   * Skips to [index], at [positionMs] or its default position.
+   *
+   * @throws IllegalArgumentException if [index] is out of bounds.
+   */
+  fun skipTo(index: Int, positionMs: Long = C.TIME_UNSET) {
     validateIndex(index)
-    sessionPlayer.seekTo(index, C.TIME_UNSET)
+    playGeneration++
+    if (sessionPlayer.skipsInPlace(index, retryView(sessionPlayer.playbackState))) return
+    sessionPlayer.seekTo(index, positionMs)
     sessionPlayer.prepare()
   }
 
+  /** With [prepare] false the engine stays idle: nothing loads until a play. */
   fun setQueue(
     tracks: Array<Track>,
     startIndex: Int = 0,
     startPositionMs: Long = 0,
     sourcePath: String? = null,
+    prepare: Boolean = true,
   ) {
+    playGeneration++
     val mediaItems = TrackFactory.toMedia3(tracks).toMutableList()
     sessionPlayer.setMediaItems(mediaItems, startIndex, startPositionMs)
-    // While remote, the queue plays in list order.
-    if (mediaItems.isNotEmpty()) {
-      localEngine.setShuffleOrder(shuffleOrderLedBy(startIndex, mediaItems.size))
-    }
+    leadShuffleOrder(startIndex, mediaItems.size)
     queueSourcePath = sourcePath
-    sessionPlayer.prepare()
+    if (prepare) sessionPlayer.prepare()
+  }
+
+  /**
+   * Set by a paused restore's unprepared queue; the engine's first move out of idle clears it. See
+   * [SessionView].
+   */
+  internal var restoredUnprepared by sessionViewInput(false)
+
+  /** Whether Android Auto or Automotive is connected; see [SessionView]. Set on main. */
+  var carConnected by sessionViewInput(false)
+
+  private fun sessionViewInput(initial: Boolean) =
+    Delegates.observable(initial) { _, old, new ->
+      if (old != new && ::forwardingPlayer.isInitialized) forwardingPlayer.refreshViews()
+    }
+
+  /**
+   * Loads a persisted session: its settings, then its queue, [expanded] else the stored one else
+   * the track alone, keeping the play intent. Without the intent nothing loads until a play, and
+   * the session reads the player as idle.
+   */
+  internal fun restore(
+    state: PlaybackStateStore.PersistedState,
+    expanded: ExpandedQueue?,
+    restoreRepeatMode: Boolean,
+    restoreShuffle: Boolean,
+  ) {
+    playbackStateStore.restore(state, restoreRepeatMode, restoreShuffle)
+    val queue = PlaybackRestore.queue(state, expanded)
+    val load = playWhenReady
+    // An emptied engine sits in ENDED, where setting items loads them without a prepare().
+    if (!load && sessionPlayer.playbackState != MediaPlayer.STATE_IDLE) stopEngine(sessionPlayer)
+    setQueue(queue.tracks, queue.startIndex, state.positionMs, queue.sourcePath, prepare = load)
+    restoredUnprepared = !load
+  }
+
+  /** Call after setting a queue of [count] tracks that starts on [startIndex]. */
+  private fun leadShuffleOrder(startIndex: Int, count: Int) {
+    // While remote, the queue plays in list order.
+    if (count > 0) localEngine.setShuffleOrder(shuffleOrderLedBy(startIndex, count))
   }
 
   /** @throws IllegalArgumentException if [index] is out of bounds. */
@@ -814,28 +975,38 @@ internal constructor(
   }
 
   /**
-   * @return false only when there is no current track, so MediaSession callers can report an
-   *   invalid state instead of a success the controller then watches revert.
+   * Replaces the queue's tracks with [tracks], one for each of its items, in one replacement that
+   * keeps each stream playing.
+   */
+  private fun replaceTracks(tracks: List<Track>) {
+    val items =
+      tracks.mapIndexed { index, track ->
+        sessionPlayer.getMediaItemAt(index).takeIf { it.localConfiguration?.tag == track }
+          ?: TrackFactory.toMedia3(track)
+      }
+    val current = sessionPlayer.currentMediaItemIndex
+    val changesCurrent = items.getOrNull(current) !== sessionPlayer.getMediaItemAt(current)
+    if (changesCurrent) nowPlaying.forgetPublished()
+    sessionPlayer.replaceMediaItems(0, items.size, items)
+    if (changesCurrent) nowPlaying.render()
+  }
+
+  /**
+   * Sets the active track's favorite state in the browser's favorite set, then restamps every copy
+   * of the track, on the page on screen and in the queue.
+   *
+   * @return false when there is no current track or it has no identity, so MediaSession callers can
+   *   report an invalid state instead of a success the controller then watches revert.
    */
   fun setActiveTrackFavorited(favorited: Boolean): Boolean {
     val currentTrack = this.currentTrack ?: return false
+    val identity = currentTrack.identity ?: return false
 
-    currentTrack.identity?.let { identity ->
-      browser?.browserManager?.updateFavorite(identity, favorited)
-    }
+    browser?.browserManager?.updateFavorite(identity, favorited)
+    applyFavoriteChange(FavoriteChange.toggle(identity, favorited))
 
-    val index = sessionPlayer.currentMediaItemIndex
-    // Still applied: the favorite is persisted above, and there is no heart to revert.
-    if (index == C.INDEX_UNSET) return true
-
-    val updatedTrack = currentTrack.copy(favorited = favorited)
-    restampMediaItem(index, updatedTrack) { setFavorite(favorited) }
-
-    updateFavoriteButtonState(favorited)
-
-    // The only emit: a favorite toggle mutates the active track in place, so the track and queue
-    // change events stay transition-only.
-    callbacks?.onFavoriteChanged(FavoriteChangedEvent(updatedTrack, favorited))
+    // The active track is mutated in place, so the active-track event stays transition-only.
+    callbacks?.onFavoriteChanged(FavoriteChangedEvent(this.currentTrack!!, favorited))
     return true
   }
 
@@ -845,6 +1016,25 @@ internal constructor(
   }
 
   // MARK: - Now Playing Metadata
+
+  private val stallTracker = StallTracker()
+
+  /** Call where a connect starts: the engine leaving idle, a seek, a track change, a rebuild. */
+  internal fun resetPlayedSinceConnect() {
+    val wasStalled = isStalled
+    stallTracker.reset()
+    if (wasStalled) nowPlaying.render()
+  }
+
+  internal val isStalled: Boolean
+    get() =
+      stallTracker.isStalled(
+        state = playbackState,
+        playWhenReady = shouldPlayWhenReady,
+        positionMs = sessionPlayer.currentPosition,
+        durationMs = sessionPlayer.duration,
+        isLive = isCurrentItemLive,
+      )
 
   /** [NowPlayingUpdater] does the rendering; this is its platform surface. */
   val nowPlaying: NowPlayingUpdater =
@@ -865,8 +1055,8 @@ internal constructor(
         override val playWhenReady
           get() = shouldPlayWhenReady
 
-        override val isRebuffering
-          get() = loadControl.isRebuffering
+        override val isStalled
+          get() = this@Player.isStalled
 
         override val isOnline
           get() = networkMonitor.getOnline()
@@ -906,7 +1096,7 @@ internal constructor(
             }
           val uri = resolved?.uri?.takeIf { it.isNotEmpty() } ?: return null
           val published =
-            TrackFactory.sessionArtworkUri(uri, resolved.headers, SvgArtworkRenderer.isSvgUrl(uri))
+            TrackFactory.sessionArtworkUri(uri, resolved.headers, SvgArtworkDetector.isSvgUrl(uri))
           // Media3 hands this URI back to the bitmap loader, which re-resolves it with the
           // nowPlayingArtwork config rather than the global artwork config.
           browserManager.artworkResolutions.register(published, track, config)
@@ -921,18 +1111,31 @@ internal constructor(
     )
 
   /**
-   * One replacement for the whole queue: each separate one is a timeline change and a queue event
-   * to JS.
+   * Restamps every queued copy of a track whose favorite state [change] moved. The heart button
+   * then follows the current track.
    */
-  private fun restampFavorites() {
-    if (!::sessionPlayer.isInitialized || sessionPlayer.mediaItemCount == 0) return
+  internal fun applyFavoriteChange(change: FavoriteChange) {
+    restampQueue { change.restamp(it) }
+    updateFavoriteButtonState(currentTrack?.favorited)
+  }
+
+  /**
+   * Replaces each queued item whose track [transform] returns with that track and its heart rating,
+   * in one replacement: one queue event when a track changed, no transition, and the current track
+   * keeps playing.
+   */
+  private fun restampQueue(transform: (Track) -> Track?) {
+    if (!::sessionPlayer.isInitialized) return
+    var replaced = false
     val items =
       (0 until sessionPlayer.mediaItemCount).map { index ->
         val item = sessionPlayer.getMediaItemAt(index)
         val track = item.localConfiguration?.tag as? Track ?: return@map item
-        item.restamped(track) { setFavorite(track.favorited) }
+        val restamped = transform(track) ?: return@map item
+        replaced = true
+        item.restamped(restamped) { setFavorite(restamped.favorited) }
       }
-    sessionPlayer.replaceMediaItems(0, items.size, items)
+    if (replaced) sessionPlayer.replaceMediaItems(0, items.size, items)
   }
 
   private fun restampMediaItem(
@@ -970,8 +1173,8 @@ internal constructor(
             policy.firstConnectMaxRetryDurationMs,
           )
       }
-    val recovery = recoveryMs ?: 120_000
-    val firstConnect = firstConnectMs ?: 12_000
+    val recovery = recoveryMs ?: SilenceBudget.DEFAULT_RECOVERY_MS
+    val firstConnect = firstConnectMs ?: SilenceBudget.DEFAULT_FIRST_CONNECT_MS
     retryLocks =
       RetryLocks(context, options.wakeMode, maxHoldMs = recovery + firstConnect, mainHandler)
     return RetryLoop(
@@ -1061,7 +1264,8 @@ internal constructor(
     browserManager.displayArtworkSource(uri, imageContext)?.let {
       return it
     }
-    // On Android Automotive OS the queue publishes provider URIs; the resolutions are keyed by URL.
+    // The queue may publish provider URIs (see sessionArtworkUri); the resolutions are keyed by
+    // URL.
     TrackFactory.artworkRoutes
       ?.publicUrl(uri.toUri())
       ?.takeIf { it != uri }
@@ -1100,9 +1304,9 @@ internal constructor(
   }
 
   /**
-   * No-op unless the track declares `live`; ExoPlayer never marks progressive ICY radio live. A
-   * stream with a live window seeks to its edge; anything else reconnects, which for a non-seekable
-   * stream is the live edge.
+   * No-op unless the track declares `live`, the contract iOS keeps too, though Media3 also reads a
+   * progressive ICY stream without a length as live. A stream with a live window seeks to its edge;
+   * anything else reconnects, which for a non-seekable stream is the live edge.
    */
   fun seekToLiveEdge() {
     if (currentTrack?.live != true || liveStreamParked) return
@@ -1116,33 +1320,15 @@ internal constructor(
    */
   suspend fun playFromSearch(params: SearchParams): Boolean {
     return try {
-      val audioBrowser = awaitBrowser()
-      // Gated like browsing, or voice search would be a way around the gate.
-      val gateOutcome =
-        audioBrowser.gateDecision(
-          NativeGateRequest(reason = GateReason.SEARCH, path = null, search = params)
-        )
-      if (gateOutcome.gated) {
-        Timber.i("playFromSearch refused — request is gated")
-        audioBrowser.onGate(GateEvent(GateReason.SEARCH))
-        return false
-      }
-      val browserManager = audioBrowser.browserManager
-
-      Timber.d(
-        "Executing voice search: mode=${params.mode}, query='${params.query}', artist='${params.artist}', album='${params.album}'"
-      )
-      val tracks = browserManager.searchPlayable(params)
-
-      if (tracks != null && tracks.isNotEmpty()) {
-        Timber.d("Found ${tracks.size} track(s), playing first: ${tracks[0].title}")
-        setQueue(tracks)
-        play()
-        true
-      } else {
-        Timber.w("No tracks found for search: ${params}")
-        false
-      }
+      val tracks = voiceSearch(params)
+      Timber.d("Found ${tracks.size} track(s), playing first: ${tracks[0].title}")
+      setQueue(tracks)
+      play()
+      true
+    } catch (e: RequestGatedException) {
+      false
+    } catch (e: VoiceSearchFailedException) {
+      false
     } catch (e: Exception) {
       currentCoroutineContext().ensureActive()
       Timber.e(e, "Error handling voice search: ${params}")
@@ -1150,10 +1336,78 @@ internal constructor(
     }
   }
 
+  /**
+   * The playable results of a voice search, from the first. Gated like browsing, or voice search
+   * would be a way around the gate. A search that finds nothing playable, or fails, tells
+   * controllers why in the app's words for a search (ADR 0001), offline as offline, as a non-fatal
+   * error: what played keeps playing.
+   *
+   * @throws RequestGatedException when gated, after onGate
+   * @throws VoiceSearchFailedException when nothing playable is found or the search fails, after
+   *   the SessionError
+   * @throws Exception when the browser is not registered in time
+   */
+  suspend fun voiceSearch(params: SearchParams): Array<Track> {
+    val audioBrowser = awaitBrowser(FailedRequestKind.PLAYFROMSEARCH)
+    val gateOutcome =
+      audioBrowser.gateDecision(
+        NativeGateRequest(
+          reason = NativeGateReason.SEARCH,
+          path = null,
+          search = params,
+          tracks = null,
+        )
+      )
+    if (gateOutcome.gated) {
+      Timber.i("Voice search refused: request is gated")
+      audioBrowser.onGate(GateEvent(GateReason.SEARCH))
+      throw RequestGatedException()
+    }
+    Timber.d(
+      "Executing voice search: mode=${params.mode}, query='${params.query}', artist='${params.artist}', album='${params.album}'"
+    )
+    val tracks =
+      try {
+        audioBrowser.browserManager.searchPlayable(params)
+      } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Timber.e(e, "Voice search failed: $params")
+        sendSearchError(audioBrowser, params, offlineErrorOr { navigationErrorFor(e) })
+        throw VoiceSearchFailedException("Voice search failed: $params", e)
+      }
+    if (tracks == null) {
+      Timber.w("No tracks found for search: ${params}")
+      // Offline, no result most likely means the search could not reach its source.
+      sendSearchError(audioBrowser, params, offlineErrorOr { emptyContentError() })
+      throw VoiceSearchFailedException("No playable result for: $params")
+    }
+    return tracks
+  }
+
+  private inline fun offlineErrorOr(error: () -> NavigationError): NavigationError =
+    if (networkMonitor.isOnline.value) error() else offlineError()
+
+  @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+  private suspend fun sendSearchError(
+    audioBrowser: AudioBrowser,
+    params: SearchParams,
+    error: NavigationError,
+  ) {
+    val formatted =
+      audioBrowser.resolveFormattedError(error, BrowserPathHelper.createSearchPath(params.query))
+    val message = listOfNotNull(formatted.title, formatted.message).joinToString("\n")
+    val code =
+      if (error.code == NavigationErrorType.NETWORK_ERROR) SessionError.ERROR_IO
+      else SessionError.ERROR_UNKNOWN
+    mainHandler.post { mediaSession.sendError(SessionError(code, message)) }
+  }
+
   /** An ended queue stays ended, as on an ended engine. */
   fun prepare() {
-    if (liveStreamParked) return
-    if (currentTrack != null && playbackState != PlaybackState.ENDED) sessionPlayer.prepare()
+    if (liveStreamParked || currentTrack == null || playbackState == PlaybackState.ENDED) return
+    // Raw state rather than retryView: explicit retry() reconnects at once even mid-backoff.
+    rejoinLiveEdgeIfIdle(sessionPlayer.playbackState)
+    sessionPlayer.prepare()
   }
 
   fun pause() {
@@ -1179,13 +1433,15 @@ internal constructor(
     playWhenReady = false
     // The next play is a new Load.
     retryLoop?.suspend()
-    sessionPlayer.stop()
+    stopEngine(sessionPlayer)
     playerListener.fenceOutgoingMetadata()
     // Idle at its end, the next prepare would end it again at once.
     if (ended) sessionPlayer.seekToDefaultPosition()
   }
 
   fun clear() {
+    playGeneration++
+    restoredUnprepared = false
     sessionPlayer.clearMediaItems()
     queueSourcePath = null
   }
@@ -1253,6 +1509,16 @@ internal constructor(
     retryingErrorGeneration++
   }
 
+  /**
+   * The engine's own transition, heard as the track is set and before it connects. The session's
+   * can come after the connection started: a hand-back from a remote output prepares the engine
+   * before the switch reports it.
+   */
+  private val engineTrackChanges =
+    object : MediaPlayer.Listener {
+      override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = dropFailureReports()
+    }
+
   private fun showRetryingError(error: PlaybackError) {
     // Paused, the retry would run unseen and its failure be terminal. STOPPED, ERROR and ENDED
     // reach here only from a post that raced them.
@@ -1282,8 +1548,7 @@ internal constructor(
    * Cancels the retry a dropped play intent leaves scheduled. No-op unless a retrying error shows.
    */
   internal fun cancelRetry() {
-    // The ENDED path drops the intent before it clears the error.
-    if (playbackError?.retrying != true || playbackState == PlaybackState.ENDED) return
+    if (playbackError?.retrying != true) return
     stopRetrying()
   }
 
@@ -1297,7 +1562,14 @@ internal constructor(
     if (playbackState !in LIVE_CONNECTION_STATES) return
     if (exoPlayer.playbackState == ExoPlayer.STATE_IDLE) return
     stopRetrying()
+    liveConnectionDropped = true
   }
+
+  /**
+   * Set when a pause drops a live stream's connection, not when it cancels a retry; the engine's
+   * first move out of idle and a move to another item clear it.
+   */
+  internal var liveConnectionDropped = false
 
   /** A live window that seeks at least [PAUSABLE_LIVE_WINDOW_MS] behind its live edge. */
   private val liveItemPausable: Boolean
@@ -1327,17 +1599,28 @@ internal constructor(
     // Before the stop: the state machine holds PAUSED through the IDLE that follows.
     setPlaybackState(PlaybackState.PAUSED)
     clearRetryingError()
-    exoPlayer.stop()
+    stopEngine()
     // An engine the loop already holds idle leaves no IDLE for the listener to see.
     retryLoop?.engineStopped()
+  }
+
+  /** Stops [engine]; an error the local engine delivers before its next prepare is dropped. */
+  private fun stopEngine(engine: MediaPlayer = exoPlayer) {
+    playerListener.engineStopping()
+    engine.stop()
+  }
+
+  /** Drops the retrying error and the failure reports still on their way. */
+  internal fun clearRetryingError() {
+    dropFailureReports()
+    hideRetryingError()
   }
 
   /**
    * Drops the retrying error of a track that is gone. The new track may stay LOADING or BUFFERING
    * with no state change to emit the clear.
    */
-  internal fun clearRetryingError() {
-    dropFailureReports()
+  internal fun hideRetryingError() {
     if (playbackError?.retrying != true) return
     playbackError = null
     callbacks?.onPlaybackChanged(Playback(playbackState, null))
@@ -1353,19 +1636,6 @@ internal constructor(
       forwardingPlayer.onStateChanged(oldState)
       // Whatever restarts playback from it starts a new Load.
       if (state == PlaybackState.ERROR) retryLoop?.suspend()
-
-      // A natural end exhausts the play intent; held, it inverts the toggle, keeps audio focus and
-      // the periodic save. Emitted before the state and queue-ended callbacks, matching iOS. The
-      // state machine's ENDED guard keeps the drop from reporting PAUSED.
-      if (state == PlaybackState.ENDED && playWhenReady) {
-        playWhenReady = false
-        emitPlayWhenReadyChanged(false)
-      }
-
-      // The last track fires no AUTO transition, so the end-of-track sleep timer would stay armed.
-      if (state == PlaybackState.ENDED) {
-        sleepTimer.onTrackEnd()
-      }
 
       if (oldState == PlaybackState.ERROR) {
         playbackError = null
@@ -1383,6 +1653,21 @@ internal constructor(
         playbackError = null
       }
 
+      // A natural end or explicit stop exhausts the play intent before emitting the state or
+      // rendering now-playing; the state machine's ENDED and STOPPED guards keep the drop from
+      // reporting PAUSED.
+      if ((state == PlaybackState.ENDED || state == PlaybackState.STOPPED) && playWhenReady) {
+        playWhenReady = false
+        emitPlayWhenReadyChanged(false)
+      }
+
+      // The last track fires no AUTO transition, so the end-of-track sleep timer would stay armed.
+      if (state == PlaybackState.ENDED) {
+        sleepTimer.onTrackEnd()
+      }
+
+      if (state == PlaybackState.PLAYING) stallTracker.played()
+
       val playback = Playback(state, playbackError)
       callbacks?.onPlaybackChanged(playback)
 
@@ -1393,7 +1678,7 @@ internal constructor(
       if (state == PlaybackState.ENDED && isLastInPlaybackOrder && repeatMode == RepeatMode.OFF) {
         currentIndex?.let { index ->
           val event =
-            PlaybackQueueEndedEvent(track = index.toDouble(), position = position.toSeconds())
+            PlaybackQueueEndedEvent(track = index.toDouble(), position = position.msToSeconds())
           callbacks?.onPlaybackQueueEnded(event)
         }
         playbackStateStore.savePositionZero()
@@ -1405,13 +1690,13 @@ internal constructor(
     }
   }
 
-  /** [interval] in seconds; null stops the progress events. */
-  fun setProgressUpdateInterval(interval: Double?) {
-    progressTimer.setInterval(interval)
+  /** Null stops the progress events. */
+  fun setProgressUpdateInterval(intervalSeconds: Double?) {
+    progressTimer.setIntervalSeconds(intervalSeconds)
   }
 
   fun setPlaybackIntervalEnabled(enabled: Boolean) {
-    intervalTimer.setInterval(if (enabled) 1.0 else null)
+    intervalTimer.setIntervalSeconds(if (enabled) 1.0 else null)
   }
 
   fun applyOptions(options: PlayerUpdateOptions) {
@@ -1421,11 +1706,12 @@ internal constructor(
 
     val skipSilenceChanged = previousOptions.skipSilence != options.skipSilence
     val progressUpdateEventIntervalChanged =
-      previousOptions.progressUpdateEventInterval != options.progressUpdateEventInterval
+      previousOptions.progressUpdateEventIntervalSeconds !=
+        options.progressUpdateEventIntervalSeconds
     val forwardJumpIntervalChanged =
-      previousOptions.forwardJumpInterval != options.forwardJumpInterval
+      previousOptions.forwardJumpIntervalSeconds != options.forwardJumpIntervalSeconds
     val backwardJumpIntervalChanged =
-      previousOptions.backwardJumpInterval != options.backwardJumpInterval
+      previousOptions.backwardJumpIntervalSeconds != options.backwardJumpIntervalSeconds
     val capabilitiesChanged = previousOptions.capabilities != options.capabilities
     val remoteButtonLayoutChanged =
       !previousOptions.remoteButtonLayout.sameAs(options.remoteButtonLayout)
@@ -1451,12 +1737,12 @@ internal constructor(
       browser?.browserManager?.setFavoriteEnabled(options.capabilities.favoriteEnabled)
       TrackFactory.favoriteEnabled = options.capabilities.favoriteEnabled
       if (previousOptions.capabilities.favoriteEnabled != options.capabilities.favoriteEnabled) {
-        restampFavorites()
+        restampQueue { it }
       }
     }
 
     if (progressUpdateEventIntervalChanged) {
-      setProgressUpdateInterval(options.progressUpdateEventInterval)
+      setProgressUpdateInterval(options.progressUpdateEventIntervalSeconds)
     }
 
     // The jump intervals pick the button icons, so a changed interval rebuilds the layout.
@@ -1466,14 +1752,12 @@ internal constructor(
         forwardJumpIntervalChanged ||
         backwardJumpIntervalChanged
     ) {
-      val searchAvailable = browser?.browserManager?.config?.hasSearch ?: false
       mediaSessionCallback.updateMediaSession(
         mediaSession,
         options.capabilities,
         options.remoteButtonLayout,
-        searchAvailable,
-        options.forwardJumpInterval,
-        options.backwardJumpInterval,
+        options.forwardJumpIntervalSeconds,
+        options.backwardJumpIntervalSeconds,
       )
     }
 
@@ -1526,8 +1810,22 @@ internal constructor(
     mediaSessionCallback.notifyContentChanged(path)
   }
 
+  fun isSubscribed(path: String) = mediaSessionCallback.isSubscribed(path)
+
+  fun notifyPageRefreshed(path: String) {
+    mediaSessionCallback.notifyPageRefreshed(path)
+  }
+
   fun invalidateAllContent() {
     mediaSessionCallback.invalidateAllContent()
+  }
+
+  /**
+   * Tells controllers subscribed to the root, whose children are the tabs, to re-query it. Safe
+   * from any thread.
+   */
+  fun notifyTabsChanged() {
+    mediaSessionCallback.notifyContentChanged(BrowserPathHelper.ROOT_PATH)
   }
 
   /** From the connected media browser (e.g. Android Auto), when it gives one. */
@@ -1544,9 +1842,11 @@ internal constructor(
    */
   internal val restorablePositionMs: Long
     get() =
-      position.takeUnless {
-        isCurrentItemLive || it == 0L || sessionPlayer.playbackState == MediaPlayer.STATE_ENDED
-      } ?: C.TIME_UNSET
+      restorablePositionMs(
+        positionMs = position,
+        isLive = isCurrentItemLive,
+        playbackState = sessionPlayer.playbackState,
+      )
 
   // MARK: - Buffer Configuration
 
@@ -1567,3 +1867,14 @@ internal constructor(
     var lastQueueVersion = 0
   }
 }
+
+/** A request the consumer's gate refused: app state, which onGate reports, not a failure. */
+internal class RequestGatedException : IllegalStateException("Request is gated")
+
+/** A voice search that played nothing, whose SessionError has already told controllers why. */
+internal class VoiceSearchFailedException(message: String, cause: Throwable? = null) :
+  IllegalStateException(message, cause)
+
+/** SimpleCache's refusal of a folder another instance holds. */
+private class CacheFolderLockedException(cause: IllegalStateException) :
+  IllegalStateException(cause.message, cause)

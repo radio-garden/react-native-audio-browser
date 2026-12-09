@@ -3,7 +3,7 @@ import AVKit
 import Foundation
 import MediaPlayer
 import NitroModules
-import os.log
+import os
 
 public extension HybridAudioBrowser {
   /// Navigates the in-app browser, superseding a configuration's pending start path, and reports
@@ -18,17 +18,11 @@ public extension HybridAudioBrowser {
   }
 
   @MainActor
-  private func loadPath(_ path: String) async {
-    do {
-      try await browserManager.load(path)
-    } catch {
-      await reportNavigationError(error, path: path)
-    }
-  }
-
-  @MainActor
-  private func reportNavigationError(_ error: Error, path: String) async {
-    await navigationError.report(NavigationError.from(error)) { [browserManager] in
+  private func loadPath(_ path: String, bypassCache: Bool = false) async {
+    await navigationError.follow(
+      { try await browserManager.load(path, bypassCache: bypassCache) },
+      describe: { NavigationError.from($0) },
+    ) { [browserManager] in
       await browserManager.formatted($0, path: path)
     }
   }
@@ -46,7 +40,7 @@ public extension HybridAudioBrowser {
       switch result {
       case let .play(intent):
         player.execute(intent)
-      case .intercepted:
+      case .intercepted, .superseded:
         break
       case let .browse(path):
         navigate(path, clearError: true)
@@ -88,14 +82,13 @@ public extension HybridAudioBrowser {
       return browserManager.path == path
     }
     externalContentChangedEmitter.emit(path)
-    if isCurrentPath { Task { @MainActor in await loadPath(path) } }
+    if isCurrentPath { Task { @MainActor in await loadPath(path, bypassCache: true) } }
   }
 
   func invalidateAllContent() throws {
     onMainActor {
-      browserManager.invalidateAll { error, path in
-        await self.reportNavigationError(error, path: path)
-      }
+      browserManager.invalidateAll()
+      Task { @MainActor in await loadPath(browserManager.path, bypassCache: true) }
     }
     externalContentChangedEmitter.emit(Self.invalidateAllSentinel)
   }
@@ -106,8 +99,8 @@ public extension HybridAudioBrowser {
 
   // MARK: - Gate
 
-  func setGate(gate: Gate?, hasResolver: Bool) throws {
-    onMainActor { browseGate.set(chrome: gate, hasResolver: hasResolver) }
+  func setGate(gate: Gate?, resolves: [NativeGateReason]) throws {
+    onMainActor { browseGate.set(chrome: gate, resolves: resolves) }
   }
 
   func clearGate() throws {
@@ -118,15 +111,24 @@ public extension HybridAudioBrowser {
 
   /// Static because the CarPlay scene can connect before JS creates the shared instance
   /// (cold start in the car).
-  internal nonisolated(unsafe) static var carPlayConnected = false
+  private static let carPlayConnectedLock = OSAllocatedUnfairLock(initialState: false)
+  internal static var carPlayConnected: Bool { carPlayConnectedLock.withLock { $0 } }
 
   /// Called by the CarPlay scene delegate on scene connect/disconnect only, not on controller
   /// start/stop, which also cycle on a JS reload and would emit spurious changes.
+  @MainActor
   internal static func setCarPlayConnected(_ connected: Bool) {
-    guard carPlayConnected != connected else { return }
-    carPlayConnected = connected
+    let changed = carPlayConnectedLock.withLock { state -> Bool in
+      guard state != connected else { return false }
+      state = connected
+      return true
+    }
+    guard changed else { return }
+    carConnection.scene = connected
     shared?.onCarConnectedChanged(connected)
   }
+
+  @MainActor internal static let carConnection = CarConnectionTracker()
 
   func isCarConnected() throws -> Bool {
     HybridAudioBrowser.carPlayConnected

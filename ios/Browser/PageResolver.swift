@@ -1,5 +1,7 @@
 import Foundation
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 import os.log
 
 /// Turns a path into its page: matches the route, resolves its source, then stamps contextual
@@ -8,22 +10,25 @@ import os.log
 final class PageResolver {
   let logger = Logger(subsystem: "com.audiobrowser", category: "PageResolver")
   private let requests: RequestPipeline
+  private let callbackTimeout: Duration
 
   private var config: BrowserConfig {
     requests.config
   }
 
-  nonisolated init(requests: RequestPipeline) {
+  nonisolated init(requests: RequestPipeline, callbackTimeout: Duration = callbackFallbackTimeout) {
     self.requests = requests
+    self.callbackTimeout = callbackTimeout
   }
 
-  /// The page at `path`, uncached and without favorites hydrated. A path no route matches is
-  /// fetched through the request and browse layers. The result carries `sections`, never
-  /// `children` (ADR 0010).
-  func resolve(_ path: String) async throws -> ResolvedTrack {
+  /// The page at `path`, uncached and without favorites hydrated, with the lifetime its HTTP
+  /// response states (nil for a callback or static page). A path no route matches is fetched
+  /// through the request and browse layers, and throws `contentNotFound` when they set no base
+  /// URL. The page carries `sections`, never `children` (ADR 0010).
+  func resolve(_ path: String) async throws -> Fetched<ResolvedTrack> {
     let routeEntry = config.routes.flatMap { SimpleRouter.browseRoute(for: path, in: $0) }
 
-    let resolvedTrack: ResolvedTrack = if let (entry, routeMatch) = routeEntry {
+    let fetched = if let (entry, routeMatch) = routeEntry {
       try await resolveRouteEntry(entry, path: path, params: routeMatch.params)
     } else {
       try await requests.fetchPage(
@@ -31,33 +36,47 @@ final class PageResolver {
       )
     }
 
+    let resolvedTrack = fetched.value
     if let sections = resolvedTrack.normalizedSections {
       // Before the sections transform, while each level is still attributable (ADR 0011).
       InertStyleDiagnostic.warn(path: path, pageStyle: resolvedTrack.style, sections: sections)
       let transformed = try await transformSections(
         sections, parentPath: path, routeEntry: routeEntry?.0,
       )
-      return resolvedTrack.copying(sections: transformed, children: .some(nil))
+      return fetched.map { $0.copying(sections: transformed, children: .some(nil)) }
     }
 
-    return resolvedTrack
+    return fetched
   }
 
   /// The `__tabs__` route's page, flattened. Nil when there is no such route.
   func tabs() async throws -> [Track]? {
     guard let tabsEntry = config.routes?.first(where: { $0.path == SimpleRouter.tabsRoutePath }) else { return nil }
-    let resolved = try await resolveRouteEntry(tabsEntry, path: SimpleRouter.tabsRoutePath, params: [:])
+    let resolved = try await resolveRouteEntry(tabsEntry, path: SimpleRouter.tabsRoutePath, params: [:]).value
     return resolved.flattenedChildren ?? []
   }
 
   /// The `__search__` route's results for `params`, unhydrated. Throws `contentNotFound` when
   /// that route is missing or has neither a callback nor a config.
   func search(_ params: SearchParams) async throws -> [Track] {
+    try await performSearch(params) { try await JSSources.nested(timeout: callbackTimeout, $0) }
+  }
+
+  /// Siri's voice search has no callback timeout of its own (ADR 0002): the intent's deadline
+  /// bounds and cancels it instead.
+  func searchWithoutCallbackTimeout(_ params: SearchParams) async throws -> [Track] {
+    try await performSearch(params) { try await JSSources.nestedWithoutTimeout($0) }
+  }
+
+  private func performSearch(
+    _ params: SearchParams,
+    awaitCallback: nonisolated(nonsending)(() -> Promise<Promise<[Track]>>) async throws -> [Track],
+  ) async throws -> [Track] {
     guard let searchEntry = config.routes?.first(where: { $0.path == SimpleRouter.searchRoutePath }) else {
       throw BrowserError.contentNotFound(path: SimpleRouter.searchRoutePath)
     }
     if let callback = searchEntry.searchCallback {
-      return try await callback(params).awaitNested()
+      return try await awaitCallback { callback(params) }
     }
     if let searchConfig = searchEntry.searchConfig {
       return try await requests.fetchSearch(searchConfig, params: params)
@@ -71,24 +90,13 @@ final class PageResolver {
     _ entry: NativeRouteEntry,
     path: String,
     params: [String: String],
-  ) async throws -> ResolvedTrack {
+  ) async throws -> Fetched<ResolvedTrack> {
     if let callback = entry.browseCallback {
       let callbackParam = BrowserSourceCallbackParam(path: path, routeParams: params)
-      // Nitro flattens `(ResolvedTrack | BrowseError) | Promise<BrowseResult>` into three arms:
-      // a sync track, a sync error, or a promise of the same two.
-      switch try await callback(callbackParam).awaitCancellable() {
-      case let .first(resolvedTrack):
-        return resolvedTrack
-      case let .second(browseError):
-        throw BrowserError.callbackError(browseError.error)
-      case let .third(promise):
-        switch try await promise.awaitCancellable() {
-        case let .first(resolvedTrack):
-          return resolvedTrack
-        case let .second(browseError):
-          throw BrowserError.callbackError(browseError.error)
-        }
-      }
+      return try await Fetched(
+        value: JSSources.browse(timeout: callbackTimeout, callback, callbackParam),
+        lifetime: nil,
+      )
     }
 
     if let browseConfig = entry.browseConfig {
@@ -98,7 +106,7 @@ final class PageResolver {
     }
 
     if let staticContent = entry.browseStatic {
-      return staticContent
+      return Fetched(value: staticContent, lifetime: nil)
     }
 
     throw BrowserError.contentNotFound(path: path)

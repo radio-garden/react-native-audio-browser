@@ -17,6 +17,10 @@
 #include <functional>
 #include <NitroModules/JNICallable.hpp>
 #include <NitroModules/JPromise.hpp>
+#include <exception>
+#include <stdexcept>
+#include <jsi/jsi.h>
+#include "JavaError.hpp"
 #include "JTrack.hpp"
 #include <string>
 #include <optional>
@@ -86,15 +90,13 @@ namespace margelo::nitro::audiobrowser {
               }(__result));
             });
             __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-              jni::JniException __jniError(__throwable);
-              __promise->reject(std::make_exception_ptr(__jniError));
+              __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
             });
             return __promise;
           }());
         });
         __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-          jni::JniException __jniError(__throwable);
-          __promise->reject(std::make_exception_ptr(__jniError));
+          __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
         });
         return __promise;
       }();
@@ -136,14 +138,32 @@ namespace margelo::nitro::audiobrowser {
               }(__result));
             });
             __result->addOnRejectedListener([=](const std::exception_ptr& __error) {
-              auto __jniError = jni::getJavaExceptionForCppException(__error);
+              auto __jniError = jni::getJavaExceptionForCppException([](const std::exception_ptr& __error) -> std::exception_ptr {
+                if (__error == nullptr) return __error;
+                try {
+                  std::rethrow_exception(__error);
+                } catch (const facebook::jsi::JSError& __jsError) {
+                  return std::make_exception_ptr(std::runtime_error(__jsError.getMessage()));
+                } catch (...) {
+                  return __error;
+                }
+              }(__error));
               __promise->cthis()->reject(__jniError);
             });
             return __localPromise;
           }());
         });
         __result->addOnRejectedListener([=](const std::exception_ptr& __error) {
-          auto __jniError = jni::getJavaExceptionForCppException(__error);
+          auto __jniError = jni::getJavaExceptionForCppException([](const std::exception_ptr& __error) -> std::exception_ptr {
+            if (__error == nullptr) return __error;
+            try {
+              std::rethrow_exception(__error);
+            } catch (const facebook::jsi::JSError& __jsError) {
+              return std::make_exception_ptr(std::runtime_error(__jsError.getMessage()));
+            } catch (...) {
+              return __error;
+            }
+          }(__error));
           __promise->cthis()->reject(__jniError);
         });
         return __localPromise;

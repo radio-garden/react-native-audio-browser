@@ -124,6 +124,7 @@ private func makeRetrying() -> (
 /// never transition it and never reach playerDidError.
 @Suite("Player - retrying errors")
 struct RetryingErrorTests {
+  /// @canon spec-a-reconnect-shows-an-advisory-error-and-no-final-one
   @Test @MainActor
   func retryingError_attachesToCurrentState() async {
     let (c, _, cb, _) = makeRetrying()
@@ -587,6 +588,7 @@ struct ObserverGuardTests {
   @Test @MainActor
   func audioDidStart_transitionsToPlaying() {
     let (c, eh, _, _) = makeCoordinator()
+    c.setPlayWhenReady(true)
     c.transition(.bufferingSufficient)
 
     eh.emit(.audioDidStart)
@@ -599,6 +601,7 @@ struct ObserverGuardTests {
 
 @Suite("Player - playWhenReady")
 struct PlayWhenReadyTests {
+  /// @canon spec-a-recovery-asks-for-a-fresh-url
   @Test @MainActor
   func true_fromError_triggersReload() throws {
     let (c, eh, _, _) = makeCoordinator()
@@ -788,6 +791,23 @@ struct HandleCurrentTrackChangedTests {
   }
 
   @Test @MainActor
+  func nilSrc_errorHoldsAgainstThePauseOfTheReplacedTrack() throws {
+    let (c, eh, cb, _) = makeCoordinator()
+    try c.setQueue([
+      Track(id: "t1", src: "https://example.com/1.mp3", title: "Track 1"),
+      Track(id: "t2", path: "/no-source", src: nil, title: "No Source"),
+    ])
+    try c.skipTo(1)
+    cb.errorEvents.removeAll()
+
+    eh.emit(.timeControlStatus(.paused, waitingForNoItem: false))
+
+    #expect(c.state == .error)
+    #expect(c.errorStatus.error == .invalidSourceUrl("nil"))
+    #expect(cb.errorEvents.isEmpty)
+  }
+
+  @Test @MainActor
   func nilSrc_emitsActiveTrackChangedEvent() throws {
     let (c, _, cb, _) = makeCoordinator()
     try c.setQueue([
@@ -914,11 +934,11 @@ struct NaturalEndPlayIntentTests {
   func naturalEnd_requestsSessionRelease() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
 
     eh.emit(.playedToEnd)
 
-    #expect(eh.scheduleAudioSessionReleaseCount == 1)
+    #expect(eh.scheduleReleaseCount == 1)
   }
 
   /// startPlayback() alone is a silent no-op on a player parked at the end of its item.
@@ -1159,6 +1179,22 @@ struct InterruptionTests {
     #expect(c.playWhenReady == true)
   }
 
+  /// A refusal handled before the interruption that caused it pauses first, so the interruption
+  /// captures nothing to resume.
+  @Test @MainActor
+  func activationFailedBeforeItsInterruption_resumesAfterIt() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+
+    c.handleAudioSessionActivationFailed()
+    c.handleInterruptionBegan()
+    c.handleInterruptionEnded(shouldResume: true)
+
+    withKnownIssue("The refusal drops the play intent the interruption would have kept") {
+      #expect(c.playWhenReady == true)
+    }
+  }
+
   /// Unplugging headphones during a call is a deliberate output loss: the call's end must not
   /// resume on the built-in speaker.
   @Test @MainActor
@@ -1213,6 +1249,25 @@ struct InterruptionTests {
     c.handleInterruptionEnded(shouldResume: true)
 
     #expect(c.playWhenReady == false)
+  }
+
+  /// `.error` keeps the play intent, but the interruption stopped nothing: its end must not
+  /// restart the stream.
+  @Test @MainActor
+  func ended_doesNotRestart_whenInterruptedInError() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.transition(.errorOccurred(.playbackFailed))
+    #expect(c.playWhenReady == true)
+    let resolvesBefore = eh.resolveAndLoadCalls.count
+
+    c.handleInterruptionBegan()
+    #expect(c.willResumeAfterInterruption == false)
+    c.handleInterruptionEnded(shouldResume: true)
+
+    #expect(c.state == .error)
+    #expect(c.playWhenReady == false)
+    #expect(eh.resolveAndLoadCalls.count == resolvesBefore)
   }
 }
 
@@ -1298,6 +1353,60 @@ struct PublishingTests {
   }
 }
 
+// MARK: - Skip to the failed active track
+
+@Suite("Player - skip to the failed active track")
+struct SkipToFailedTrackTests {
+  /// A player whose only track failed at 42 s.
+  @MainActor
+  private func failedPlayer() throws -> (Player, MockPlayerEngine) {
+    let (c, eh, _, _) = makeCoordinator()
+    try loadTrack(c)
+    eh.emit(.itemPrepared(likelyToKeepUp: false))
+    c.transition(.errorOccurred(.playbackFailed))
+    eh.resumePosition = 42
+    return (c, eh)
+  }
+
+  @Test @MainActor
+  func reloadsWithoutAPlayIntent_fromTheStart() throws {
+    let (c, eh) = try failedPlayer()
+    c.seek(to: 30)
+    let resolvesBefore = eh.resolveAndLoadCalls.count
+
+    try c.skipTo(0)
+
+    #expect(eh.resolveAndLoadCalls.count == resolvesBefore + 1)
+    #expect(c.state == .loading)
+    #expect(!c.playWhenReady)
+    #expect((c.deferredSeek.target ?? 0) == 0)
+  }
+
+  @Test @MainActor
+  func withAPlayIntent_loadsOnce_fromTheStart() throws {
+    let (c, eh) = try failedPlayer()
+    let resolvesBefore = eh.resolveAndLoadCalls.count
+
+    try c.skipTo(0, playWhenReady: true)
+
+    #expect(eh.resolveAndLoadCalls.count == resolvesBefore + 1)
+    #expect(c.playWhenReady)
+    #expect((c.deferredSeek.target ?? 0) == 0)
+  }
+
+  @Test @MainActor
+  func startsFromTheRequestedPosition() throws {
+    let (c, _) = try failedPlayer()
+
+    // What the bridge's `skip(index, initialPosition)` does.
+    try c.skipTo(0)
+    c.seek(to: 7)
+
+    #expect(c.state == .loading)
+    #expect(c.deferredSeek.target == 7)
+  }
+}
+
 // MARK: - Load
 
 @Suite("Player - Load")
@@ -1355,6 +1464,31 @@ struct QueuePublicationTests {
     cb.queueChanges.removeAll()
     try c.move(fromIndex: 0, toIndex: 2)
     #expect(cb.queueChanges.map { $0.map(\.id) } == [["b", "c", "a"]])
+  }
+
+  @Test @MainActor
+  func replaceEach_publishesTheQueueOnceAndKeepsTheActiveTrack() throws {
+    let (c, eh, cb, _) = makeCoordinator()
+    try c.setQueue(threeTracks())
+    cb.queueChanges.removeAll()
+    cb.activeTrackChanges.removeAll()
+    let loads = eh.resolveAndLoadCalls.count
+
+    c.replaceEach { $0.id == "b" ? nil : $0.copying(favorited: true) }
+
+    #expect(cb.queueChanges.map { $0.map(\.favorited) } == [[true, nil, true]])
+    #expect(c.currentTrack?.favorited == true)
+    #expect(cb.activeTrackChanges.isEmpty)
+    #expect(eh.resolveAndLoadCalls.count == loads)
+  }
+
+  @Test @MainActor
+  func replaceEach_publishesNothingWhenNoTrackIsReplaced() throws {
+    let (c, _, cb, _) = makeCoordinator()
+    try c.setQueue(threeTracks())
+    cb.queueChanges.removeAll()
+    c.replaceEach { _ in nil }
+    #expect(cb.queueChanges.isEmpty)
   }
 
   @Test @MainActor
@@ -1425,19 +1559,40 @@ struct StopCancelsRetryTests {
 @Suite("Player - audio session release")
 struct SessionReleaseTests {
   @Test @MainActor
-  func deliberatePause_requestsRelease() throws {
+  func pause_keepsTheSession() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
     c.pause()
-    #expect(eh.scheduleAudioSessionReleaseCount == 1)
+    #expect(eh.scheduleReleaseCount == 0)
+    #expect(c.canReleaseAudioSession == false)
+  }
+
+  @Test @MainActor
+  func stop_requestsRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    eh.scheduleReleaseCount = 0
+    c.stop()
+    #expect(eh.scheduleReleaseCount == 1)
+    #expect(c.canReleaseAudioSession == true)
+  }
+
+  @Test @MainActor
+  func stopAfterPause_requestsRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.pause()
+    eh.scheduleReleaseCount = 0
+    c.stop()
+    #expect(eh.scheduleReleaseCount == 1)
   }
 
   @Test @MainActor
   func play_doesNotRequestRelease() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    #expect(eh.scheduleAudioSessionReleaseCount == 0)
+    #expect(eh.scheduleReleaseCount == 0)
   }
 
   @Test @MainActor
@@ -1445,9 +1600,9 @@ struct SessionReleaseTests {
     // A call pauses but is meant to resume, so the session is held.
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
     c.handleInterruptionBegan()
-    #expect(eh.scheduleAudioSessionReleaseCount == 0)
+    #expect(eh.scheduleReleaseCount == 0)
   }
 
   @Test @MainActor
@@ -1455,32 +1610,294 @@ struct SessionReleaseTests {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
     c.handleInterruptionBegan()
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
     c.handleInterruptionEnded(shouldResume: true)
-    #expect(eh.scheduleAudioSessionReleaseCount == 0)
+    #expect(eh.scheduleReleaseCount == 0)
   }
 
   @Test @MainActor
-  func interruptionEnded_withoutResume_requestsRelease() throws {
+  func interruptionEnded_withoutResume_doesNotRequestRelease() throws {
     let (c, eh, _, _) = makeCoordinator()
     try startPlaying(c, eh)
     c.handleInterruptionBegan()
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
     c.handleInterruptionEnded(shouldResume: false)
-    #expect(eh.scheduleAudioSessionReleaseCount == 1)
+    #expect(eh.scheduleReleaseCount == 0)
   }
 
   @Test @MainActor
-  func pauseDuringRetry_requestsRelease() async throws {
+  func pauseDuringRetry_keepsTheSession() async throws {
     let (c, eh, _) = try makePlayingWithRetries()
     c.retry.handleError(URLError(.cannotConnectToHost), context: .playback)
     let retrying = c.retry.pendingTask
-    eh.scheduleAudioSessionReleaseCount = 0
+    eh.scheduleReleaseCount = 0
 
     c.pause()
     await retrying?.value
 
-    #expect(eh.scheduleAudioSessionReleaseCount == 1)
+    #expect(eh.scheduleReleaseCount == 0)
+  }
+
+  @Test @MainActor
+  func terminalError_requestsRelease_withTheIntentHeld() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    eh.scheduleReleaseCount = 0
+
+    c.transition(.errorOccurred(.playbackFailed))
+
+    #expect(c.playWhenReady == true)
+    #expect(eh.scheduleReleaseCount == 1)
+    #expect(c.canReleaseAudioSession == true)
+  }
+
+  /// A play from `.error` activates the session, which cancels the pending release, and leaves
+  /// `canReleaseAudioSession` false for the controller's check when the release fires.
+  @Test @MainActor
+  func tearDown_detachesFromTheSession_beforeTheClearReleasesIt() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    var seams: [String] = []
+    eh.onSeamCall = { seams.append($0) }
+
+    c.tearDown()
+
+    #expect(eh.detached.map { $0.map(ObjectIdentifier.init) } == [ObjectIdentifier(c)])
+    #expect(seams.first == "detach")
+    #expect(seams.contains("scheduleRelease"))
+    #expect(c.currentTrack == nil)
+  }
+
+  @Test @MainActor
+  func anActiveSession_reactivatesTheNowPlayingSession() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    #expect(eh.reactivateNowPlayingSessionCount == 0)
+
+    let then = try #require(eh.activateThens.last)
+    then()
+
+    #expect(eh.reactivateNowPlayingSessionCount == 1)
+  }
+
+  @Test @MainActor
+  func playFromError_activatesTheSession_andBlocksTheRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.transition(.errorOccurred(.playbackFailed))
+    eh.activateCount = 0
+    eh.activateRequesters = []
+
+    c.play()
+
+    #expect(c.state == .loading)
+    #expect(c.canReleaseAudioSession == false)
+    #expect(eh.activateCount == 1)
+    #expect(eh.activateRequesters.map(ObjectIdentifier.init) == [ObjectIdentifier(c)])
+  }
+
+  @Test @MainActor
+  func canReleaseAudioSession_waitsForAnInterruptionThatMayResume() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    #expect(c.canReleaseAudioSession == false)
+
+    c.handleInterruptionBegan()
+    #expect(c.playWhenReady == false)
+    #expect(c.canReleaseAudioSession == false)
+
+    c.handleInterruptionEnded(shouldResume: false)
+    #expect(c.canReleaseAudioSession == false)
+
+    c.stop()
+    #expect(c.canReleaseAudioSession == true)
+  }
+
+  @Test @MainActor
+  func failureWhilePaused_requestsRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.pause()
+    eh.scheduleReleaseCount = 0
+
+    c.transition(.errorOccurred(.playbackFailed))
+
+    #expect(eh.scheduleReleaseCount == 1)
+  }
+
+  /// `reset()`, an empty `setQueue` and removing the last track all clear the queue.
+  @Test @MainActor
+  func clear_requestsRelease_withTheIntentHeld() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    eh.scheduleReleaseCount = 0
+
+    c.clear()
+
+    #expect(c.playWhenReady == true)
+    #expect(eh.scheduleReleaseCount == 1)
+    #expect(c.canReleaseAudioSession == true)
+  }
+
+  /// A play with nothing queued has nothing to play: the release a reset scheduled stands.
+  @Test @MainActor
+  func playAfterClear_keepsTheRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.pause()
+    c.clear()
+    eh.cancelReleaseCount = 0
+
+    c.play()
+
+    #expect(eh.cancelReleaseCount == 0)
+  }
+
+  /// Nobody asked for the session back: the other app's audio the release returns keeps playing.
+  @Test @MainActor
+  func loadAfterStop_withoutAPlay_keepsTheRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.stop()
+    eh.cancelReleaseCount = 0
+
+    try loadTrack(c, id: "t2")
+
+    #expect(eh.cancelReleaseCount == 0)
+    #expect(c.canReleaseAudioSession == true)
+
+    eh.cancelReleaseRequesters = []
+    c.play()
+
+    #expect(eh.cancelReleaseCount == 1)
+    #expect(eh.cancelReleaseRequesters.map(ObjectIdentifier.init) == [ObjectIdentifier(c)])
+  }
+
+  @Test @MainActor
+  func trackQueuedUnderAHeldIntent_takesTheSessionBack() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.pause()
+    c.clear()
+    c.play()
+    #expect(c.canReleaseAudioSession == true)
+    eh.cancelReleaseCount = 0
+
+    try loadTrack(c, id: "t2")
+
+    #expect(eh.cancelReleaseCount == 1)
+    #expect(c.canReleaseAudioSession == false)
+  }
+
+  /// `.none` with a track loaded: a pause observed before the asset arrived.
+  @Test @MainActor
+  func clear_fromNoneWithATrack_requestsRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try loadTrack(c)
+    c.setPlayWhenReady(true)
+    c.transition(.avPlayerPaused(hasAsset: false))
+    eh.scheduleReleaseCount = 0
+
+    c.clear()
+
+    #expect(eh.scheduleReleaseCount == 1)
+  }
+
+  @Test @MainActor
+  func interruptionEndingWithoutResume_releasesATerminalSession() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.handleInterruptionBegan()
+    c.transition(.errorOccurred(.playbackFailed))
+    eh.scheduleReleaseCount = 0
+
+    c.handleInterruptionEnded(shouldResume: false)
+
+    #expect(eh.scheduleReleaseCount == 1)
+  }
+
+  @Test @MainActor
+  func unplugDuringAnInterruption_releasesATerminalSession() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.handleInterruptionBegan()
+    c.transition(.errorOccurred(.playbackFailed))
+    eh.scheduleReleaseCount = 0
+
+    c.handleRouteDisconnected()
+
+    #expect(eh.scheduleReleaseCount == 1)
+  }
+
+  /// The AVPlayer's own pause, swallowed while the intent held, does not come again.
+  @Test @MainActor
+  func activationFailed_pausesThePlayer() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    eh.emit(.timeControlStatus(.paused, waitingForNoItem: false))
+
+    c.handleAudioSessionActivationFailed()
+
+    #expect(c.playWhenReady == false)
+    #expect(c.state == .paused)
+  }
+
+  @Test @MainActor
+  func activationFailedDuringAnInterruption_releasesATerminalSession() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.handleInterruptionBegan()
+    c.transition(.errorOccurred(.playbackFailed))
+    eh.scheduleReleaseCount = 0
+
+    c.handleAudioSessionActivationFailed()
+
+    #expect(eh.scheduleReleaseCount == 1)
+  }
+
+  @Test @MainActor
+  func activationFailed_dropsTheInterruptionResume() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.handleInterruptionBegan()
+
+    c.handleAudioSessionActivationFailed()
+
+    #expect(c.willResumeAfterInterruption == false)
+  }
+}
+
+// MARK: - Remote stop
+
+@Suite("Player - remote stop")
+struct RemoteStopTests {
+  @Test @MainActor
+  func remoteStop_onALiveTrack_pausesAndKeepsTheSession() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try c.setQueue([Track(id: "t1", src: "https://example.com/live.mp3", title: "Live", live: true)])
+    eh.hasLoadedAsset = true
+    eh.hasItem = true
+    c.setPlayWhenReady(true)
+    c.transition(.avPlayerPlaying)
+    eh.scheduleReleaseCount = 0
+
+    c.stopFromRemote()
+
+    #expect(c.playWhenReady == false)
+    #expect(c.state != .stopped)
+    #expect(eh.scheduleReleaseCount == 0)
+  }
+
+  @Test @MainActor
+  func remoteStop_onATrackThatIsNotLive_stopsAndRequestsRelease() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    eh.scheduleReleaseCount = 0
+
+    c.stopFromRemote()
+
+    #expect(c.state == .stopped)
+    #expect(eh.scheduleReleaseCount == 1)
   }
 }
 
@@ -1506,22 +1923,34 @@ struct MediaStackEffectTests {
     c.setPlayWhenReady(true)
 
     #expect(cb.publishOrder == [
-      "cancelAudioSessionRelease", "playWhenReady",
-      "playingState", "activateAudioSession", "renderNowPlaying",
+      "cancelRelease", "playWhenReady",
+      "playingState", "activate", "renderNowPlaying",
     ])
   }
 
+  /// A retry from `.error` keeps the play intent: leaving the terminal state is what cancels.
   @Test @MainActor
-  func pause_rendersWithoutActivating_thenSchedulesTheRelease() throws {
+  func retryFromError_cancelsTheReleaseBeforeJSHearsIt() throws {
+    let (c, eh, cb) = makeTraced()
+    try startPlaying(c, eh)
+    c.transition(.errorOccurred(.playbackFailed))
+    cb.publishOrder.removeAll()
+
+    c.retryNow()
+
+    #expect(cb.publishOrder.first == "cancelRelease")
+    #expect(cb.publishOrder.count(where: { $0 == "cancelRelease" }) == 1)
+  }
+
+  @Test @MainActor
+  func pause_rendersWithoutActivatingOrReleasing() throws {
     let (c, eh, cb) = makeTraced()
     try startPlaying(c, eh)
     cb.publishOrder.removeAll()
 
     c.pause()
 
-    #expect(cb.publishOrder == [
-      "playWhenReady", "playingState", "renderNowPlaying", "scheduleAudioSessionRelease",
-    ])
+    #expect(cb.publishOrder == ["playWhenReady", "playingState", "renderNowPlaying"])
   }
 
   @Test @MainActor
@@ -1533,6 +1962,44 @@ struct MediaStackEffectTests {
     c.transition(.errorOccurred(.playbackFailed))
 
     #expect(cb.publishOrder == ["playback", "renderNowPlaying"])
+  }
+
+  /// @canon spec-the-formatter-reruns-when-play-when-ready-changes
+  @Test @MainActor
+  func playDuringPausedLoad_rendersNowPlayingWithPlayWhenReadyTrue() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try loadTrack(c)
+    #expect(c.state == .loading)
+    #expect(!c.playWhenReady)
+    var renders: [(PlaybackState, Bool)] = []
+    eh.onSeamCall = { [unowned c] in
+      if $0 == "renderNowPlaying" { renders.append((c.state, c.playWhenReady)) }
+    }
+
+    c.setPlayWhenReady(true)
+
+    #expect(c.state == .loading)
+    #expect(renders.contains { $0.0 == .loading && $0.1 })
+  }
+
+  /// @canon spec-the-formatter-reruns-when-play-when-ready-changes
+  @Test @MainActor
+  func pauseInError_rendersNowPlayingWithPlayWhenReadyFalse() throws {
+    let (c, eh, _, _) = makeCoordinator()
+    try startPlaying(c, eh)
+    c.transition(.errorOccurred(.playbackFailed))
+    #expect(c.state == .error)
+    #expect(c.playWhenReady)
+    var renders: [(PlaybackState, Bool)] = []
+    eh.onSeamCall = { [unowned c] in
+      if $0 == "renderNowPlaying" { renders.append((c.state, c.playWhenReady)) }
+    }
+
+    c.pause()
+
+    #expect(c.state == .error)
+    #expect(!c.playWhenReady)
+    #expect(renders.contains { $0.0 == .error && !$0.1 })
   }
 
   @Test @MainActor
@@ -1673,5 +2140,23 @@ struct NowPlayingPreviewTests {
     #expect(eh.clearNowPlayingCallCount == 1)
     #expect(eh.loadNowPlayingMetadataCalls.map(\.id) == ["tapped"])
     #expect(eh.nowPlayingRenderCount == 0)
+  }
+}
+
+@Suite("Player - remote mode updates")
+struct RemoteModeUpdateTests {
+  /// @canon spec-shuffle-and-repeat-changes-do-not-rebuild-the-now-playing-row
+  @Test @MainActor
+  func shuffleAndRepeatChangesPushToRemoteCommandCenter() {
+    let (c, eh, _, _) = makeCoordinator()
+
+    c.shuffleEnabled = true
+    c.shuffleEnabled = false
+    c.repeatMode = .track
+    c.repeatMode = .queue
+    c.repeatMode = .off
+
+    #expect(eh.updateRemoteShuffleModeCalls == [true, false])
+    #expect(eh.updateRemoteRepeatModeCalls == [.track, .queue, .off])
   }
 }

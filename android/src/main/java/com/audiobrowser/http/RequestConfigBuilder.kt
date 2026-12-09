@@ -1,8 +1,10 @@
 package com.audiobrowser.http
 
+import com.audiobrowser.browser.CallbackException
+import com.audiobrowser.browser.fromCallback
 import com.audiobrowser.util.BrowserPathHelper
-import com.audiobrowser.util.awaitCancellable
-import com.audiobrowser.util.awaitNested
+import com.audiobrowser.util.awaitNestedOrTimeout
+import com.audiobrowser.util.awaitOrTimeout
 import com.margelo.nitro.audiobrowser.ArtworkRequestConfig
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.RequestConfig
@@ -47,8 +49,19 @@ object RequestConfigBuilder {
     )
   }
 
-  /** Merges the sync-resolved config over the async-resolved one; null when both are null. */
-  fun composeResolved(asyncResolved: RequestConfig?, syncResolved: RequestConfig?): RequestConfig? {
+  /**
+   * Awaits [resolve], then [resolveSync], for [track] and merges the sync config over the async
+   * one; null when neither is set.
+   *
+   * @throws Exception when either throws or outruns `FALLBACK_TIMEOUT`
+   */
+  suspend fun resolveConfig(
+    resolve: ((Track) -> Promise<Promise<RequestConfig>>)?,
+    resolveSync: ((Track) -> Promise<RequestConfig>)?,
+    track: Track,
+  ): RequestConfig? {
+    val asyncResolved = resolve?.invoke(track)?.awaitNestedOrTimeout()
+    val syncResolved = resolveSync?.invoke(track)?.awaitOrTimeout()
     return when {
       asyncResolved == null -> syncResolved
       syncResolved == null -> asyncResolved
@@ -57,14 +70,20 @@ object RequestConfigBuilder {
   }
 
   /**
-   * An async config callback lowers to `Promise<Promise<RequestConfig>>` (the bridge hop, then the
-   * JS promise); awaiting it once hands a Promise downstream as the config.
+   * Passes [config] through [transform], then [transformSync]; each replaces the config.
+   *
+   * @throws Exception when either throws or outruns `FALLBACK_TIMEOUT`
    */
-  suspend fun awaitAsyncConfig(promise: Promise<Promise<RequestConfig>>): RequestConfig =
-    promise.awaitNested()
-
-  suspend fun awaitSyncConfig(promise: Promise<RequestConfig>): RequestConfig =
-    promise.awaitCancellable()
+  suspend fun applyTransforms(
+    config: RequestConfig,
+    transform: ((RequestConfig) -> Promise<Promise<RequestConfig>>)?,
+    transformSync: ((RequestConfig) -> Promise<RequestConfig>)?,
+  ): RequestConfig {
+    var result = config
+    transform?.let { result = it(result).awaitNestedOrTimeout() }
+    transformSync?.let { result = it(result).awaitOrTimeout() }
+    return result
+  }
 
   private fun MediaRequestConfig.withRequestFields(c: RequestConfig) =
     MediaRequestConfig(
@@ -92,8 +111,9 @@ object RequestConfigBuilder {
   /**
    * Applies [override] as a Request-Config Layer (GLOSSARY.md): its transforms, async then sync,
    * replace the config and its static fields are then ignored; without one, its static fields merge
-   * over [base] except `path`, which stays the base's. Mirrors iOS `applyLayer`. A transform that
-   * throws yields [base].
+   * over [base] except `path`, which stays the base's. Mirrors iOS `applyLayer`.
+   *
+   * @throws CallbackException when a transform throws or outruns `FALLBACK_TIMEOUT`
    */
   suspend fun mergeConfig(
     base: RequestConfig,
@@ -103,29 +123,39 @@ object RequestConfigBuilder {
     if (override.transform == null && override.transformSync == null) {
       return mergeConfig(base, toRequestConfig(override)).copy(path = base.path)
     }
-    return try {
-      var result = base
-      override.transform?.let { result = awaitAsyncConfig(it.invoke(result, routeParams)) }
-      override.transformSync?.let { result = awaitSyncConfig(it.invoke(result, routeParams)) }
-      result
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Timber.e(e, "Failed to apply transform function, using base config")
-      base
+    return fromCallback {
+      applyTransforms(
+        base,
+        override.transform?.let { t -> { t(it, routeParams) } },
+        override.transformSync?.let { t -> { t(it, routeParams) } },
+      )
     }
   }
 
   /**
-   * The layer rule of the [TransformableRequestConfig] overload, keeping [override]'s resolve
-   * callbacks.
+   * [mergeConfig] for media and artwork, where a throwing transform costs its own layer and not the
+   * stack: the layers under it stand, so a relative path still gets the shared `baseUrl` and a
+   * media request keeps the shared credential.
    */
-  suspend fun mergeConfig(
+  suspend fun mergeConfigOrBase(
+    base: RequestConfig,
+    override: TransformableRequestConfig,
+    routeParams: Map<String, String>? = null,
+  ): RequestConfig =
+    try {
+      mergeConfig(base, override, routeParams)
+    } catch (e: CallbackException) {
+      Timber.e(e.cause, "Failed to apply transform function, using base config")
+      base
+    }
+
+  /** The layer rule of [mergeConfigOrBase], keeping [override]'s resolve callbacks. */
+  suspend fun mergeConfigOrBase(
     base: RequestConfig,
     override: MediaRequestConfig,
     routeParams: Map<String, String>? = null,
   ): MediaRequestConfig =
-    override.withRequestFields(mergeConfig(base, override.asTransformable(), routeParams))
+    override.withRequestFields(mergeConfigOrBase(base, override.asTransformable(), routeParams))
 
   private fun MediaRequestConfig.asTransformable() =
     TransformableRequestConfig(
@@ -147,12 +177,9 @@ object RequestConfigBuilder {
    * no resolve callback or it throws. Mirrors iOS `resolveMediaTrackConfig`.
    */
   suspend fun applyMediaResolve(layered: MediaRequestConfig, track: Track): MediaRequestConfig {
-    if (layered.resolve == null && layered.resolveSync == null) return layered
     val resolved: RequestConfig =
       try {
-        val asyncResolved = layered.resolve?.let { awaitAsyncConfig(it.invoke(track)) }
-        val syncResolved = layered.resolveSync?.let { awaitSyncConfig(it.invoke(track)) }
-        composeResolved(asyncResolved, syncResolved) ?: return layered
+        resolveConfig(layered.resolve, layered.resolveSync, track) ?: return layered
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -209,7 +236,14 @@ object RequestConfigBuilder {
     return when {
       base == null -> override
       override == null -> base
-      else -> base + override
+      else -> {
+        val result = base.toMutableMap()
+        for ((key, value) in override) {
+          result.keys.removeAll { it.equals(key, ignoreCase = true) }
+          result[key] = value
+        }
+        result
+      }
     }
   }
 
@@ -224,23 +258,22 @@ object RequestConfigBuilder {
     }
   }
 
+  /** Base URL, path, then query; a `data:` URL takes no query, which would land in its payload. */
   internal fun buildUrl(config: RequestConfig): String {
     val path = config.path ?: ""
     val baseUrl = config.baseUrl
 
     val url = BrowserPathHelper.buildUrl(baseUrl, path)
 
-    val queryString =
-      config.query?.let { query ->
-        if (query.isNotEmpty()) {
-          "?" +
-            query.entries.joinToString("&") { (key, value) ->
-              "${encodeUrlParam(key)}=${encodeUrlParam(value)}"
-            }
-        } else ""
-      } ?: ""
+    val query = config.query
+    if (query.isNullOrEmpty() || BrowserPathHelper.isDataUrl(url)) return url
 
-    return "$url$queryString"
+    val queryString =
+      query.entries.joinToString("&") { (key, value) ->
+        "${encodeUrlParam(key)}=${encodeUrlParam(value)}"
+      }
+    val separator = if (url.contains('?')) "&" else "?"
+    return "$url$separator$queryString"
   }
 
   private fun encodeUrlParam(param: String): String {

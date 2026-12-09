@@ -8,3 +8,10 @@ CHANGELOG.md
 # HLS segments. MPEG-TS uses the `.ts` extension, which the formatter reads as
 # TypeScript and then fails on as binary — enough to fail `yarn ci:format`.
 apps/example-nextjs/public/whip/
+
+# The canon: `canon generate` writes each document's index, in a layout the
+# formatter would change, and scripts/canon-platforms.ts writes the mirror.
+CANON.md
+canon/*.md
+canon/platforms/android.test.ts
+canon/platforms/ios.test.ts

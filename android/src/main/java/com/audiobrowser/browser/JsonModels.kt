@@ -10,6 +10,7 @@ import com.audiobrowser.util.toStyleDisplay
 import com.margelo.nitro.audiobrowser.CarPlaySiriListButtonPosition
 import com.margelo.nitro.audiobrowser.ResolvedTrack
 import com.margelo.nitro.audiobrowser.Section
+import com.margelo.nitro.audiobrowser.SectionQueue
 import com.margelo.nitro.audiobrowser.SectionStyle
 import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.audiobrowser.TrackRequest
@@ -34,14 +35,15 @@ data class JsonSection(
   val title: String? = null,
   val style: JsonElement? = null,
   val path: String? = null,
+  val queue: String? = null,
   val children: List<JsonTrack>,
 )
 
 @Serializable
 data class JsonResolvedTrack(
   val id: String? = null,
-  val path: String,
-  val title: String,
+  val path: String? = null,
+  val title: String? = null,
   val subtitle: String? = null,
   val icon: String? = null,
   val artwork: JsonArtwork? = null,
@@ -56,6 +58,7 @@ data class JsonResolvedTrack(
   val src: String? = null,
   val style: JsonElement? = null,
   val disabled: Boolean? = null,
+  val favorited: Boolean? = null,
   val live: Boolean? = null,
   val icyCharset: String? = null,
   val carPlaySiriListButton: String? = null,
@@ -79,6 +82,7 @@ data class JsonTrack(
   val request: JsonTrackRequest? = null,
   val style: JsonElement? = null,
   val disabled: Boolean? = null,
+  val favorited: Boolean? = null,
   val live: Boolean? = null,
   val icyCharset: String? = null,
 )
@@ -131,23 +135,34 @@ private fun String?.toCarPlaySiriListButtonPosition(): CarPlaySiriListButtonPosi
   }
 }
 
+private fun String?.toSectionQueue(): SectionQueue? =
+  when (this?.lowercase()) {
+    "section" -> SectionQueue.SECTION
+    "path" -> SectionQueue.PATH
+    else -> null
+  }
+
 fun JsonSection.toNitro(): Section {
   return Section(
     title = title,
     style = style.toSectionStyle(),
     path = path,
+    queue = queue.toSectionQueue(),
     children = children.map { it.toNitro() }.toTypedArray(),
   )
 }
 
-fun JsonResolvedTrack.toNitro(): ResolvedTrack {
+/**
+ * The page, with [requestedPath] as its path when it has none and an empty title when it has none.
+ */
+fun JsonResolvedTrack.toNitro(requestedPath: String): ResolvedTrack {
   return ResolvedTrack(
     id = id,
-    path = path,
+    path = path ?: requestedPath,
     sections = sections?.map { it.toNitro() }?.toTypedArray(),
     children = children?.map { it.toNitro() }?.toTypedArray(),
     carPlaySiriListButton = carPlaySiriListButton.toCarPlaySiriListButtonPosition(),
-    title = title,
+    title = title ?: "",
     subtitle = subtitle,
     artwork = artwork?.toNitro(),
     artworkSource = null,
@@ -162,7 +177,7 @@ fun JsonResolvedTrack.toNitro(): ResolvedTrack {
     src = src,
     style = style.toSectionStyle(),
     disabled = disabled,
-    favorited = null,
+    favorited = favorited,
     live = live,
     icyCharset = icyCharset,
   )
@@ -186,7 +201,7 @@ fun JsonTrack.toNitro(): Track {
     src = src,
     style = style.toTrackStyle(),
     disabled = disabled,
-    favorited = null,
+    favorited = favorited,
     live = live,
     icyCharset = icyCharset,
   )

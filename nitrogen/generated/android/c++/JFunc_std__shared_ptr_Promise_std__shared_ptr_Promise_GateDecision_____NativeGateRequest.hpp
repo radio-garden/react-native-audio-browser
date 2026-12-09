@@ -16,20 +16,48 @@
 #include <functional>
 #include <NitroModules/JNICallable.hpp>
 #include <NitroModules/JPromise.hpp>
+#include <exception>
+#include <stdexcept>
+#include <jsi/jsi.h>
+#include "JavaError.hpp"
 #include "JGateDecision.hpp"
 #include "Gate.hpp"
 #include <optional>
 #include "JGate.hpp"
 #include <string>
 #include "JNativeGateRequest.hpp"
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "NativeGateReason.hpp"
+#include "JNativeGateReason.hpp"
 #include "SearchParams.hpp"
 #include "JSearchParams.hpp"
 #include "SearchMode.hpp"
 #include "JSearchMode.hpp"
 #include "MediaReference.hpp"
 #include "JMediaReference.hpp"
+#include "Track.hpp"
+#include <vector>
+#include "JTrack.hpp"
+#include "ArtworkVariants.hpp"
+#include <variant>
+#include "JVariant_String_ArtworkVariants.hpp"
+#include "JArtworkVariants.hpp"
+#include "ImageSource.hpp"
+#include "JImageSource.hpp"
+#include "HttpMethod.hpp"
+#include "JHttpMethod.hpp"
+#include <unordered_map>
+#include "TrackRequest.hpp"
+#include "JTrackRequest.hpp"
+#include "TrackStyle.hpp"
+#include "JTrackStyle.hpp"
+#include "StyleDisplay.hpp"
+#include "JStyleDisplay.hpp"
+#include "ArtworkRendering.hpp"
+#include "JArtworkRendering.hpp"
+#include "ImageShape.hpp"
+#include "JImageShape.hpp"
+#include "CardImage.hpp"
+#include "JCardImage.hpp"
 
 namespace margelo::nitro::audiobrowser {
 
@@ -61,15 +89,13 @@ namespace margelo::nitro::audiobrowser {
               __promise->resolve(__result->toCpp());
             });
             __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-              jni::JniException __jniError(__throwable);
-              __promise->reject(std::make_exception_ptr(__jniError));
+              __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
             });
             return __promise;
           }());
         });
         __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-          jni::JniException __jniError(__throwable);
-          __promise->reject(std::make_exception_ptr(__jniError));
+          __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
         });
         return __promise;
       }();
@@ -102,14 +128,32 @@ namespace margelo::nitro::audiobrowser {
               __promise->cthis()->resolve(JGateDecision::fromCpp(__result));
             });
             __result->addOnRejectedListener([=](const std::exception_ptr& __error) {
-              auto __jniError = jni::getJavaExceptionForCppException(__error);
+              auto __jniError = jni::getJavaExceptionForCppException([](const std::exception_ptr& __error) -> std::exception_ptr {
+                if (__error == nullptr) return __error;
+                try {
+                  std::rethrow_exception(__error);
+                } catch (const facebook::jsi::JSError& __jsError) {
+                  return std::make_exception_ptr(std::runtime_error(__jsError.getMessage()));
+                } catch (...) {
+                  return __error;
+                }
+              }(__error));
               __promise->cthis()->reject(__jniError);
             });
             return __localPromise;
           }());
         });
         __result->addOnRejectedListener([=](const std::exception_ptr& __error) {
-          auto __jniError = jni::getJavaExceptionForCppException(__error);
+          auto __jniError = jni::getJavaExceptionForCppException([](const std::exception_ptr& __error) -> std::exception_ptr {
+            if (__error == nullptr) return __error;
+            try {
+              std::rethrow_exception(__error);
+            } catch (const facebook::jsi::JSError& __jsError) {
+              return std::make_exception_ptr(std::runtime_error(__jsError.getMessage()));
+            } catch (...) {
+              return __error;
+            }
+          }(__error));
           __promise->cthis()->reject(__jniError);
         });
         return __localPromise;

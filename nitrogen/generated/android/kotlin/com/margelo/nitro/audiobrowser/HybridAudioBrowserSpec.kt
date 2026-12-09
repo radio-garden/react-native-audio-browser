@@ -841,7 +841,11 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
-  abstract fun setGate(gate: Gate?, hasResolver: Boolean): Unit
+  abstract fun takeRequestsFailedBeforeRegistration(): Array<FailedRequestCount>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun setGate(gate: Gate?, resolves: Array<NativeGateReason>): Unit
   
   @DoNotStrip
   @Keep
@@ -854,6 +858,10 @@ abstract class HybridAudioBrowserSpec: HybridObject() {
   @DoNotStrip
   @Keep
   abstract fun setupPlayer(options: NativeSetupPlayerOptions): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun clearPersistedSession(): Unit
   
   @DoNotStrip
   @Keep

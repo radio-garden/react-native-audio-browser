@@ -6,20 +6,25 @@ import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.annotation.VisibleForTesting
 import com.audiobrowser.browser.ResolvedArtwork
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
  * Serves browse artwork to Android Auto and AAOS as PNG files. It is exported because both run in
  * another uid and Media3 issues no URI grant. So it never fetches a URL the caller supplies: the
  * URI carries an opaque token, and only a token in [com.audiobrowser.browser.BrowseArtworkRegistry]
- * whose URL is http(s) resolves; anything else returns null.
+ * whose URL is [ArtworkUris.isServable] resolves; anything else returns null.
  *
  * The response is an on-disk file in [ARTWORK_SUBDIR], not a pipe: the car's image loader seeks and
  * reads statSize, which a pipe reports as -1. The file doubles as the cache, keyed by token.
@@ -28,21 +33,29 @@ class ArtworkContentProvider : ContentProvider() {
 
   private val gate = Semaphore(MAX_CONCURRENT)
 
+  @VisibleForTesting internal var maxCacheFiles: Int = MAX_CACHE_FILES
+  @VisibleForTesting internal var resolveTimeoutMs: Long = RESOLVE_TIMEOUT_MS
+  @VisibleForTesting internal var nowMs: () -> Long = System::currentTimeMillis
+
   override fun onCreate(): Boolean = true
 
   override fun getType(uri: Uri): String = "image/png"
 
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
     val token = ArtworkUris.parseToken(uri) ?: return null
-    val deps = CoilArtworkLoaderHolder.get() ?: return null
+    val deps = ArtworkProviderDepsHolder.get() ?: return null
     val art: ResolvedArtwork = deps.registry.lookup(token) ?: return null
-    val scheme = Uri.parse(art.finalUrl).scheme?.lowercase()
-    if (scheme != "http" && scheme != "https") return null
+    val context = context ?: return null
+    if (!ArtworkUris.isServable(Uri.parse(art.finalUrl), context.packageName)) return null
 
-    val artworkDir = File(context!!.cacheDir, ARTWORK_SUBDIR)
-    val file = File(artworkDir, "$token.png")
+    val sizeHint = deps.artworkSizeHint()
+    val cacheKey = if (sizeHint != null) "${token}_$sizeHint" else token
+    val artworkDir = File(context.cacheDir, ARTWORK_SUBDIR)
+    val file = File(artworkDir, "$cacheKey.png")
+    val now = nowMs()
 
-    if (file.exists() && file.length() > 0) {
+    if (isFresh(file, now)) {
+      file.setLastModified(now)
       return try {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
       } catch (e: Throwable) {
@@ -58,7 +71,9 @@ class ArtworkContentProvider : ContentProvider() {
     }
     try {
       // Another request may have produced the file while this one waited; if pruned since, produce.
-      if (file.exists() && file.length() > 0) {
+      val postGateNow = nowMs()
+      if (isFresh(file, postGateNow)) {
+        file.setLastModified(postGateNow)
         val fd =
           try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -77,7 +92,8 @@ class ArtworkContentProvider : ContentProvider() {
         try {
           runBlocking {
             withTimeout(LOAD_TIMEOUT_MS) {
-              deps.loader.load(art.finalUrl, art.headers, deps.artworkSizeHint(), art.isSvg)
+              val sized = sizedArtwork(deps, art, sizeHint, token, context.packageName)
+              deps.loader.load(sized.finalUrl, sized.headers, sizeHint, sized.isSvg)
             }
           }
         } catch (e: Throwable) {
@@ -113,6 +129,35 @@ class ArtworkContentProvider : ContentProvider() {
     }
   }
 
+  /**
+   * [art] re-resolved for [sizeHint], so the request asks for the size the car draws; [art] itself
+   * when there is no hint, nothing resolves it within [RESOLVE_TIMEOUT_MS], the resolution fails,
+   * or it resolves to a URL this provider would not serve.
+   */
+  private suspend fun sizedArtwork(
+    deps: ArtworkProviderDeps,
+    art: ResolvedArtwork,
+    sizeHint: Int?,
+    token: String,
+    packageName: String,
+  ): ResolvedArtwork {
+    if (sizeHint == null) return art
+    val source =
+      try {
+        withTimeoutOrNull(resolveTimeoutMs) { deps.resolveBrowseArtwork(art.finalUrl, sizeHint) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.w(e, "Artwork resolution failed for token=$token; fetching it as registered")
+        null
+      } ?: return art
+    if (!ArtworkUris.isServable(Uri.parse(source.uri), packageName)) return art
+    // A URL resolved at size is its own source: a registered SVG may resolve to a raster.
+    val isSvg =
+      if (source.uri == art.finalUrl) art.isSvg else SvgArtworkDetector.isSvgUrl(source.uri)
+    return ResolvedArtwork(source.uri, source.headers, isSvg)
+  }
+
   override fun query(
     uri: Uri,
     p: Array<String>?,
@@ -131,14 +176,45 @@ class ArtworkContentProvider : ContentProvider() {
     private const val MAX_CONCURRENT = 6
     private const val GATE_TIMEOUT_SECONDS = 5L
     private const val LOAD_TIMEOUT_MS = 8_000L
-    internal const val ARTWORK_SUBDIR = "audiobrowser-artwork"
+    /** Within [LOAD_TIMEOUT_MS], leaving the fetch most of it. */
+    internal const val RESOLVE_TIMEOUT_MS = 2_000L
+    private const val ARTWORK_SUBDIR_PREFIX = "audiobrowser-artwork"
+    internal const val ARTWORK_SUBDIR = "$ARTWORK_SUBDIR_PREFIX-v1"
     const val MAX_CACHE_FILES = 512
-    /** Tests only. */
-    @JvmField internal var maxCacheFilesOverride: Int? = null
+    internal const val MAX_CACHE_AGE_MS = 7L * 24 * 60 * 60 * 1000
+    internal const val TMP_MAX_AGE_MS = 60_000L
+
+    private fun isFresh(file: File, now: Long): Boolean =
+      file.exists() && file.length() > 0 && now - file.lastModified() <= MAX_CACHE_AGE_MS
+
+    /**
+     * Sweeps superseded artwork cache directories, expired `.png` entries, and orphaned `.png.tmp`
+     * files older than [TMP_MAX_AGE_MS] so active encodes are left alone.
+     */
+    internal fun cleanUpArtworkCache(
+      cacheDir: File,
+      scope: CoroutineScope,
+      nowMs: () -> Long = System::currentTimeMillis,
+    ) {
+      val artworkDir = File(cacheDir, ARTWORK_SUBDIR)
+      scope.launch {
+        val now = nowMs()
+        cacheDir
+          .listFiles { f -> f.name.startsWith(ARTWORK_SUBDIR_PREFIX) && f.name != ARTWORK_SUBDIR }
+          ?.forEach { runCatching { it.deleteRecursively() } }
+        artworkDir
+          .listFiles { f ->
+            f.isFile &&
+              ((f.name.endsWith(".png") && now - f.lastModified() > MAX_CACHE_AGE_MS) ||
+                (f.name.endsWith(".png.tmp") && now - f.lastModified() > TMP_MAX_AGE_MS))
+          }
+          ?.forEach { runCatching { it.delete() } }
+      }
+    }
   }
 
   private fun pruneCache(dir: File) {
-    val limit = maxCacheFilesOverride ?: MAX_CACHE_FILES
+    val limit = maxCacheFiles
     val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".png") } ?: return
     if (files.size <= limit) return
     files

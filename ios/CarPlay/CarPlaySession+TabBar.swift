@@ -60,9 +60,15 @@ extension CarPlaySession {
        tabBar.templates.count == templates.count
     {
       // An equal-count swap keeps the selected tab.
+      tabBar.delegate = tabBarDelegate
       tabBar.updateTemplates(templates)
+      artworkWakeups.post(.sectionsChanged)
     } else {
-      interfaceController.safeSetRoot(CPTabBarTemplate(templates: templates), animated: true)
+      let tabBar = CPTabBarTemplate(templates: templates)
+      tabBar.delegate = tabBarDelegate
+      interfaceController.safeSetRoot(tabBar, animated: true) { [weak self] _, _ in
+        self?.artworkWakeups.post(.sectionsChanged)
+      }
     }
 
     // Tabs load on first appearance. The first is already on screen, and a template swapped in
@@ -87,6 +93,7 @@ extension CarPlaySession {
       for (template, tab) in zip(tabBar.templates, visible) {
         applyTabBarEntry(to: template, for: tab)
       }
+      redraw(tabBar)
       builtTabs = tabs
       needsTabRebuild = false
       return
@@ -118,7 +125,7 @@ extension CarPlaySession {
 
   /// The chrome to show if the Browse Gate gates this request, reported to JS; nil when allowed.
   func gate(_ reason: GateReason, path: String?, search: SearchParams? = nil) async -> Gate? {
-    await audioBrowser.browseGate.decide(NativeGateRequest(reason: reason, path: path, search: search)) {
+    await audioBrowser.browseGate.decide(NativeGateRequest(reason: NativeGateReason(reason), path: path, search: search, tracks: nil)) {
       audioBrowser.onGate($0)
     }
   }
@@ -128,7 +135,7 @@ extension CarPlaySession {
   private func browseGates(for paths: [String?]) async -> [Gate?] {
     let browseGate = audioBrowser.browseGate
     return await paths.concurrentMap { path in
-      await browseGate.decide(NativeGateRequest(reason: .browse, path: path, search: nil))
+      await browseGate.decide(NativeGateRequest(reason: .browse, path: path, search: nil, tracks: nil))
     }
   }
 
@@ -157,23 +164,46 @@ extension CarPlaySession {
 
   func applyTabBarEntry(to template: CPTemplate, for track: Track) {
     template.tabTitle = track.title
-    if let artwork = track.artwork?.url, SFSymbolRenderer.isSFSymbol(artwork) {
+    tabImageLoads.removeObject(forKey: template)
+    switch TabBarEntries.image(for: track) {
+    case let .sfSymbol(artwork):
       // CarPlay tints the tab image, so the artwork's colours are dropped.
-      let (symbolName, _, _) = SFSymbolRenderer.parseArtwork(artwork)
-      if let image = UIImage(systemName: symbolName) {
-        template.tabImage = image
-      }
-    } else if track.artwork != nil || track.artworkSource != nil {
-      spawn { [weak template] session in
-        // Tab icons are 24 pt (CarPlay Developer Guide).
-        let image = await session.imageLoader.artwork(for: track, size: CGSize(width: 24, height: 24))
-        guard !Task.isCancelled, let image else { return }
-        template?.tabImage = image
-      }
-    } else {
+      template.tabImage = UIImage(systemName: SFSymbolRenderer.parseArtwork(artwork).symbolName)
+    case let .asset(name):
+      let image = UIImage(named: name)
+      if image == nil { logger.debug("No image named \(name) in the asset catalog for tab \(track.title)") }
+      template.tabImage = image?.withRenderingMode(.alwaysTemplate)
+    case .fetch:
+      loadTabImage(into: template, for: track)
+    case .none:
       // A restamp must not leave an old icon on a now title-only tab.
       template.tabImage = nil
     }
+  }
+
+  /// One load per template: a restamp drops the one before, so a slow fetch cannot replace the
+  /// newer image.
+  private func loadTabImage(into template: CPTemplate, for track: Track) {
+    // A handler queued before `end()` can still call in; the next run owns the screen.
+    guard !ended else { return }
+    let load = SupersedingTask<Never, UIImage>()
+    tabImageLoads.setObject(load, forKey: template)
+    load.run(key: nil) { [imageLoader] in
+      // Tab icons are 24 pt (CarPlay Developer Guide).
+      await imageLoader.image(for: track, size: CGSize(width: 24, height: 24))
+    } deliver: { [weak self, weak template] result in
+      guard let self, let template, case let .success(image?) = result else { return }
+      template.tabImage = image
+      if let tabBar = interfaceController.rootTemplate as? CPTabBarTemplate, tabBar.templates.contains(template) {
+        redraw(tabBar)
+      }
+    }
+  }
+
+  /// A tab title or image changed after the tab bar is root may not be drawn until its templates
+  /// are set again.
+  private func redraw(_ tabBar: CPTabBarTemplate) {
+    tabBar.updateTemplates(tabBar.templates)
   }
 
   /// Shows the app's formatting of `error` at path "/" as the root (ADR 0001).
@@ -181,5 +211,21 @@ extension CarPlaySession {
     let formatted = await audioBrowser.browserManager.formatted(error, path: "/")
     guard isCurrent(build) else { return }
     interfaceController.safeSetRoot(CPListTemplate.message(formatted.title, subtitle: formatted.message), animated: true)
+  }
+}
+
+/// Loads or refetches a tab's list when it is selected, which need not report it appearing.
+final class TabBarDelegate: NSObject, CPTabBarTemplateDelegate {
+  private weak var session: CarPlaySession?
+
+  init(session: CarPlaySession) {
+    self.session = session
+  }
+
+  func tabBarTemplate(_: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
+    MainActor.assumeIsolated {
+      if let list = selectedTemplate as? CPListTemplate { session?.loadContentIfNeeded(for: list) }
+      session?.postArtworkShown(selectedTemplate)
+    }
   }
 }

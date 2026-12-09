@@ -9,6 +9,111 @@ private func tracks(_ ids: String...) -> [Track] {
   ids.map { Track(id: $0) }
 }
 
+// MARK: - upNextIndices
+
+@Suite("upNextIndices")
+@MainActor
+struct UpNextIndicesTests {
+  @Test func sequential_listsTheTracksAfterTheCurrentOne_withoutIt() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d"), initialIndex: 1)
+    q.repeatMode = .off
+    #expect(q.upNextIndices == [2, 3])
+  }
+
+  @Test func sequential_lastTrack_repeatOff_isEmpty() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"), initialIndex: 2)
+    q.repeatMode = .off
+    #expect(q.upNextIndices.isEmpty)
+  }
+
+  @Test func sequential_repeatQueue_wrapsToTheTracksBeforeTheCurrentOne() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d"), initialIndex: 2)
+    q.repeatMode = .queue
+    #expect(q.upNextIndices == [3, 0, 1])
+  }
+
+  @Test func repeatTrack_listsWhatNextGoesTo() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"), initialIndex: 1)
+    q.repeatMode = .track
+    #expect(q.upNextIndices == [2])
+  }
+
+  @Test func singleTrack_isEmpty_whateverTheRepeatMode() {
+    let q = QueueManager()
+    q.setQueue(tracks("a"))
+    for mode in [RepeatMode.off, .track, .queue] {
+      q.repeatMode = mode
+      #expect(q.upNextIndices.isEmpty)
+    }
+  }
+
+  @Test func emptyQueue_isEmpty() {
+    #expect(QueueManager().upNextIndices.isEmpty)
+  }
+
+  @Test func shuffle_followsTheOrderNextWalks() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d", "e"), initialIndex: 2)
+    q.shuffleEnabled = true
+    let upNext = q.upNextIndices
+    var walked: [Int] = []
+    for _ in 0 ..< 4 {
+      _ = q.next()
+      walked.append(q.currentIndex)
+    }
+    #expect(upNext == walked)
+    #expect(!upNext.contains(2))
+  }
+
+  @Test func shuffle_fromTheMiddleOfTheOrder_stopsAtItsEndAsNextDoes() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d", "e"))
+    q.shuffleEnabled = true
+    for _ in 0 ..< 2 {
+      _ = q.next()
+    }
+    let upNext = q.upNextIndices
+    var walked: [Int] = []
+    for _ in 0 ..< q.tracks.count where q.next() == .trackChanged {
+      walked.append(q.currentIndex)
+    }
+    #expect(upNext == walked)
+    #expect(upNext.count == 2)
+  }
+
+  @Test func shuffle_fromTheMiddleOfTheOrder_wrapsAsNextDoes() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d", "e"))
+    q.repeatMode = .queue
+    q.shuffleEnabled = true
+    for _ in 0 ..< 2 {
+      _ = q.next()
+    }
+    let current = q.currentIndex
+    let upNext = q.upNextIndices
+    var walked: [Int] = []
+    for _ in 0 ..< 4 {
+      _ = q.next()
+      walked.append(q.currentIndex)
+    }
+    #expect(upNext == walked)
+    #expect(!upNext.contains(current))
+  }
+
+  @Test func followsTheCurrentTrack() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"))
+    q.repeatMode = .queue
+    #expect(q.upNextIndices == [1, 2])
+    _ = q.next()
+    #expect(q.upNextIndices == [2, 0])
+  }
+}
+
 // MARK: - Navigation: next()
 
 @Suite("next()")
@@ -48,6 +153,7 @@ struct NextTests {
     #expect(q.currentTrack?.id == "b")
   }
 
+  /// @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
   @Test func sequential_atEnd_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"), initialIndex: 1)
@@ -56,6 +162,7 @@ struct NextTests {
     #expect(q.currentIndex == 1)
   }
 
+  /// @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
   @Test func sequential_atEnd_repeatQueue_wrapsToZero() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"), initialIndex: 1)
@@ -74,8 +181,7 @@ struct NextTests {
 
       #expect(q.shuffleOrder.isFirst(start))
       #expect(!q.isLastInPlaybackOrder)
-      #expect(q.nextTracks.count == 5)
-      #expect(q.previousTracks.isEmpty)
+      #expect(q.upNextIndices.count == 5)
     }
   }
 
@@ -91,7 +197,7 @@ struct NextTests {
 
       #expect(q.shuffleOrder.isFirst(start))
       #expect(!q.isLastInPlaybackOrder)
-      #expect(q.nextTracks.count == 5)
+      #expect(q.upNextIndices.count == 5)
     }
   }
 
@@ -137,7 +243,7 @@ struct NextTests {
 
       #expect(q.currentTrack?.id == "a")
       #expect(!q.isLastInPlaybackOrder)
-      #expect(q.nextTracks.count == 5)
+      #expect(q.upNextIndices.count == 5)
     }
   }
 
@@ -155,7 +261,7 @@ struct NextTests {
     #expect(visited.count == 4)
   }
 
-  @Test func shuffle_atEnd_wrapsEvenWithRepeatOff() {
+  @Test func shuffle_atEnd_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))
     q.shuffleEnabled = true
@@ -163,8 +269,21 @@ struct NextTests {
     for _ in 0 ..< 2 {
       _ = q.next()
     }
-    let result = q.next()
-    #expect(result == .trackChanged)
+    let last = q.currentIndex
+    #expect(q.next() == .noChange)
+    #expect(q.currentIndex == last)
+  }
+
+  @Test func shuffle_atEnd_repeatQueue_wrapsToFirstInOrder() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"))
+    q.shuffleEnabled = true
+    q.repeatMode = .queue
+    for _ in 0 ..< 2 {
+      _ = q.next()
+    }
+    #expect(q.next() == .trackChanged)
+    #expect(q.currentIndex == q.shuffleOrder.firstIndex)
   }
 
   @Test func multipleTrack_repeatTrack_behavesLikeOff() {
@@ -180,6 +299,7 @@ struct NextTests {
 @Suite("previous()")
 @MainActor
 struct PreviousTests {
+  /// @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off
   @Test func atBeginning_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b"))
@@ -187,6 +307,7 @@ struct PreviousTests {
     #expect(q.previous() == .noChange)
   }
 
+  /// @canon spec-next-and-previous-wrap-with-repeat-on-the-queue
   @Test func atBeginning_repeatQueue_wrapsToLast() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))
@@ -202,17 +323,25 @@ struct PreviousTests {
     #expect(q.currentIndex == 1)
   }
 
-  @Test func shuffle_atBeginning_wrapsEvenWithRepeatOff() {
+  @Test func shuffle_atBeginning_repeatOff_returnsNoChange() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))
     q.shuffleEnabled = true
     q.repeatMode = .off
+    let first = q.currentIndex
+    #expect(q.shuffleOrder.isFirst(first))
+    #expect(q.previous() == .noChange)
+    #expect(q.currentIndex == first)
+  }
 
-    while q.previousTracks.count > 0 {
-      _ = q.previous()
-    }
-    let result = q.previous()
-    #expect(result == .trackChanged)
+  @Test func shuffle_atBeginning_repeatQueue_wrapsToLastInOrder() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"))
+    q.shuffleEnabled = true
+    q.repeatMode = .queue
+    #expect(q.shuffleOrder.isFirst(q.currentIndex))
+    #expect(q.previous() == .trackChanged)
+    #expect(q.currentIndex == q.shuffleOrder.lastIndex)
   }
 
   @Test func singleTrack_repeatQueue_returnsSameTrackReplay() {
@@ -399,8 +528,7 @@ struct AddTests {
 
       #expect(q.shuffleOrder.isFirst(start))
       #expect(!q.isLastInPlaybackOrder)
-      #expect(q.nextTracks.count == 5)
-      #expect(q.previousTracks.isEmpty)
+      #expect(q.upNextIndices.count == 5)
     }
   }
 }
@@ -443,8 +571,7 @@ struct AddAtTests {
 
     #expect(q.shuffleOrder.isFirst(0))
     #expect(!q.isLastInPlaybackOrder)
-    #expect(q.nextTracks.count == 5)
-    #expect(q.previousTracks.isEmpty)
+    #expect(q.upNextIndices.count == 5)
   }
 
   @Test func invalidIndex_throws() {
@@ -713,6 +840,27 @@ struct OtherMutationTests {
     #expect(q.tracks[1].id == "B")
   }
 
+  @Test func replaceEach_replacesTheTracksTheTransformReturns() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c"), initialIndex: 1)
+
+    let change = q.replaceEach { $0.id == "b" || $0.id == "c" ? Track(id: $0.id, title: "new") : nil }
+
+    #expect(change == .tracksOnly)
+    #expect(q.tracks.map(\.id) == ["a", "b", "c"])
+    #expect(q.tracks.map(\.title) == ["", "new", "new"])
+    #expect(q.currentIndex == 1)
+  }
+
+  @Test func replaceEach_changesNothingWhenNoTrackIsReplaced() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b"))
+    let version = q.version
+
+    #expect(q.replaceEach { _ in nil } == .none)
+    #expect(q.version == version)
+  }
+
   @Test func removeUpcomingTracks_alsoTrimsShuffleOrder() {
     let q = QueueManager()
     q.shuffleEnabled = true
@@ -786,36 +934,6 @@ struct ComputedPropertyTests {
     #expect(q.currentTrack == nil)
   }
 
-  @Test func nextTracks_sequential() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b", "c", "d"), initialIndex: 1)
-    let next = q.nextTracks
-    #expect(next.count == 2)
-    #expect(next[0].id == "c")
-    #expect(next[1].id == "d")
-  }
-
-  @Test func nextTracks_atEnd_isEmpty() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b"), initialIndex: 1)
-    #expect(q.nextTracks.isEmpty)
-  }
-
-  @Test func previousTracks_sequential() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b", "c", "d"), initialIndex: 2)
-    let prev = q.previousTracks
-    #expect(prev.count == 2)
-    #expect(prev[0].id == "a")
-    #expect(prev[1].id == "b")
-  }
-
-  @Test func previousTracks_atStart_isEmpty() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b"))
-    #expect(q.previousTracks.isEmpty)
-  }
-
   @Test func isLastInPlaybackOrder_sequential() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))
@@ -824,53 +942,15 @@ struct ComputedPropertyTests {
     #expect(q.isLastInPlaybackOrder == true)
   }
 
-  @Test func nextTracks_shuffle_matchesNavigation() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b", "c", "d"))
-    q.shuffleEnabled = true
-    let nextFromProp = q.nextTracks.map { $0.id! }
-    var nextFromNav: [String] = []
-    for _ in 0 ..< nextFromProp.count {
-      _ = q.next()
-      nextFromNav.append(q.currentTrack!.id!)
-    }
-    #expect(nextFromProp == nextFromNav)
-  }
-
-  @Test func previousTracks_shuffle_matchesNavigation() {
-    let q = QueueManager()
-    q.setQueue(tracks("a", "b", "c", "d"))
-    q.shuffleEnabled = true
-    for _ in 0 ..< 3 {
-      _ = q.next()
-    }
-    let prevFromProp = q.previousTracks.map { $0.id! }
-    var prevFromNav: [String] = []
-    for _ in 0 ..< prevFromProp.count {
-      _ = q.previous()
-      prevFromNav.insert(q.currentTrack!.id!, at: 0)
-    }
-    #expect(prevFromProp == prevFromNav)
-  }
-
-  @Test func nextTracks_emptyQueue_isEmpty() {
-    let q = QueueManager()
-    #expect(q.nextTracks.isEmpty)
-  }
-
-  @Test func previousTracks_emptyQueue_isEmpty() {
-    let q = QueueManager()
-    #expect(q.previousTracks.isEmpty)
-  }
-
   @Test func isLastInPlaybackOrder_shuffle() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c"))
     q.shuffleEnabled = true
-    while !q.nextTracks.isEmpty {
+    while !q.upNextIndices.isEmpty {
       _ = q.next()
     }
     #expect(q.isLastInPlaybackOrder == true)
+    q.repeatMode = .queue
     _ = q.next()
     #expect(q.isLastInPlaybackOrder == false)
   }
@@ -1057,8 +1137,7 @@ struct SkipAvailabilityTests {
     #expect(q.canPrevious == true)
   }
 
-  // Shuffle wraps even with repeat off, so canNext and canPrevious stay true at the order's ends.
-  @Test func shuffleEnd_repeatOff_canNextTrue() {
+  @Test func shuffleEnd_repeatOff_previousOnly() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c", "d"))
     q.shuffleEnabled = true
@@ -1066,17 +1145,39 @@ struct SkipAvailabilityTests {
     while !q.isLastInPlaybackOrder {
       _ = q.next()
     }
-    #expect(q.canNext == true)
+    #expect(q.canNext == false)
+    #expect(q.canPrevious == true)
   }
 
-  @Test func shuffleStart_repeatOff_canPreviousTrue() {
+  @Test func shuffleStart_repeatOff_nextOnly() {
     let q = QueueManager()
     q.setQueue(tracks("a", "b", "c", "d"))
     q.shuffleEnabled = true
     q.repeatMode = .off
-    while !q.previousTracks.isEmpty {
-      _ = q.previous()
+    #expect(q.shuffleOrder.isFirst(q.currentIndex))
+    #expect(q.canNext == true)
+    #expect(q.canPrevious == false)
+  }
+
+  @Test func shuffleEnd_repeatQueue_bothTrue() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d"))
+    q.shuffleEnabled = true
+    q.repeatMode = .queue
+    while !q.isLastInPlaybackOrder {
+      _ = q.next()
     }
+    #expect(q.canNext == true)
+    #expect(q.canPrevious == true)
+  }
+
+  @Test func shuffleStart_repeatQueue_bothTrue() {
+    let q = QueueManager()
+    q.setQueue(tracks("a", "b", "c", "d"))
+    q.shuffleEnabled = true
+    q.repeatMode = .queue
+    #expect(q.shuffleOrder.isFirst(q.currentIndex))
+    #expect(q.canNext == true)
     #expect(q.canPrevious == true)
   }
 }

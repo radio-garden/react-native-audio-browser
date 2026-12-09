@@ -142,7 +142,7 @@ class PlayerTrackChangeTest {
         oldPlaybackLooper.unPause()
       }
     skip()
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     releaser.join()
     idle()
     player.playerListener.onMetadata(icy("B song 1"))

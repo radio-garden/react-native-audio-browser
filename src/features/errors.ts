@@ -93,8 +93,12 @@ export interface PlaybackErrorEvent {
  * - `'network-error'` - Network request failed (connection error, timeout, no internet).
  * - `'http-error'` - Server returned a non-2xx HTTP status code, or returned 2xx but response
  *   parsing failed. Check `statusCode` and `statusCodeSuccess` for details.
- * - `'callback-error'` - The browse callback returned an error (e.g., `{ error: 'message' }`).
- *   Use this for business logic errors like authentication failures or subscription requirements.
+ * - `'callback-error'` - One of your callbacks failed: a browse callback returned an error (e.g.,
+ *   `{ error: 'message' }`), or a browse or search callback, a request or browse resolver, or a
+ *   browse or search request's `transform` threw, rejected or outran 10 seconds. `message` is the
+ *   returned or thrown error's message.
+ *   Return `{ error }` for business logic errors like authentication failures or subscription
+ *   requirements.
  * - `'unknown-error'` - An unexpected error occurred (e.g., invalid configuration).
  * - `'empty-content'` - The path resolved successfully but the container has no children (e.g. an
  *   empty Favorites tab, a search with no results). Reaches only the `formatNavigationError`
@@ -133,11 +137,15 @@ export interface NavigationErrorEvent {
 // MARK: - Getters
 
 /**
- * Gets the current playback error, if any.
- * @returns The current error or undefined if there is no error
+ * Gets the current terminal playback error, if any. An error the player is
+ * still retrying (`retrying: true`) is on `getPlayback().error` instead.
+ * @returns The error of the `error` state, or undefined outside it
  */
 export function getPlaybackError(): PlaybackError | undefined {
-  return nativeBrowser.getPlaybackError()
+  // Native also holds the retrying error here, which no `onPlaybackError`
+  // announces or clears.
+  const error = nativeBrowser.getPlaybackError()
+  return error?.retrying ? undefined : error
 }
 
 // MARK: - Event Callbacks
@@ -155,8 +163,9 @@ export const onPlaybackError =
 // MARK: - Hooks
 
 /**
- * Hook that returns the current playback error and updates when it changes.
- * @returns The current playback error or undefined
+ * Hook that returns the current terminal playback error and updates when it
+ * changes. An error the player is still retrying is on `usePlayback().error`.
+ * @returns The current terminal playback error or undefined
  */
 export function usePlaybackError(): PlaybackError | undefined {
   return useNativeUpdatedValue(getPlaybackError, onPlaybackError, 'error')
@@ -221,8 +230,8 @@ export const onFormattedNavigationError = NativeUpdatedValue.emitterize<
  * in `BrowserConfiguration`, or falls back to built-in English titles with the
  * error's own message. An HTTP error's title is its status text,
  * system-localized on iOS; on Android an English name for common codes. It is
- * `Server Error` when there is no status code, for codes Android does not
- * name, and always on web.
+ * `Server Error` when there is no status code, for a 2xx (a response that
+ * did not parse), for codes Android does not name, and always on web.
  *
  * CarPlay and Android Auto format their own browse errors with the same
  * `formatNavigationError` callback, so the copy matches across your app and

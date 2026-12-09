@@ -23,45 +23,38 @@ private func makePlaying(
 ) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks) {
   let (player, engine, callbacks) = try makeLoading(live: live, scheduler: scheduler)
   player.setPlayWhenReady(true)
-  engine.hasItem = true
-  engine.hasLoadedAsset = true
+  engine.isPlaybackLikelyToKeepUp = true
   engine.emit(.itemPrepared(likelyToKeepUp: true))
   player.transition(.avPlayerPlaying)
   return (player, engine, callbacks)
 }
 
-/// Playing with retries that follow the play intent, then stalled: the buffer ran dry and
-/// AVPlayer waits (.buffering), with a stall timeout short enough to await.
+/// Playing with retries that follow the play intent, then stalled at 0 ms on a virtual clock: the
+/// buffer ran dry and AVPlayer waits (.buffering).
 @MainActor
-private func makeStalling(givesUp: Bool = false) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks) {
+private func makeStalling(givesUp: Bool = false) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks, VirtualClock) {
+  let (retry, clock) = makeVirtualRetryLoop(givesUp: givesUp)
   let engine = MockPlayerEngine()
-  let player = makePlayer(engine: engine, retry: makeRetryLoop(givesUp: givesUp))
-  player.retry.stallTimeout = .milliseconds(10)
+  let player = makePlayer(engine: engine, retry: retry)
   let callbacks = MockPlayerCallbacks()
   player.callbacks = callbacks
   try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], playWhenReady: true)
-  engine.hasItem = true
-  engine.hasLoadedAsset = true
   engine.emit(.itemPrepared(likelyToKeepUp: true))
   player.transition(.avPlayerPlaying)
   engine.emit(.stalled)
   player.transition(.avPlayerWaiting)
-  return (player, engine, callbacks)
+  return (player, engine, callbacks, clock)
 }
 
 /// A live stream that loaded and waits to play, its retry loop on a virtual clock.
 @MainActor
 private func makeVirtual(online: Bool = true) throws -> (Player, MockPlayerEngine, MockPlayerCallbacks, VirtualClock) {
-  let clock = VirtualClock()
-  let retry = RetryLoop(online: online, clock: clock)
-  retry.updatePolicy(from: .first(true))
+  let (retry, clock) = makeVirtualRetryLoop(online: online)
   let engine = MockPlayerEngine()
   let player = makePlayer(engine: engine, retry: retry)
   let callbacks = MockPlayerCallbacks()
   player.callbacks = callbacks
   try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T", live: true)], playWhenReady: true)
-  engine.hasItem = true
-  engine.hasLoadedAsset = true
   engine.emit(.itemPrepared(likelyToKeepUp: true))
   return (player, engine, callbacks, clock)
 }
@@ -74,9 +67,7 @@ private func makeConnecting(
   previousBuffered: Double = 0,
   live: Bool = true,
 ) throws -> (Player, MockPlayerEngine, VirtualClock) {
-  let clock = VirtualClock()
-  let retry = RetryLoop(clock: clock)
-  retry.updatePolicy(from: .first(true))
+  let (retry, clock) = makeVirtualRetryLoop()
   let engine = MockPlayerEngine()
   engine.bufferedPosition = previousBuffered
   let player = makePlayer(engine: engine, retry: retry)
@@ -93,8 +84,6 @@ struct PlayerSeekingTests {
     player.seek(to: 30)
     #expect(engine.seekCalls.isEmpty)
 
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     #expect(engine.seekCalls == [30])
     #expect(player.state == .loading)
@@ -103,8 +92,6 @@ struct PlayerSeekingTests {
   @Test func theLoadBecomesReadyWhenTheDeferredSeekLands() throws {
     let (player, engine, _) = try makeLoading()
     player.seek(to: 30)
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: false))
     #expect(engine.seekCalls == [30])
     #expect(player.state == .ready)
@@ -137,7 +124,6 @@ struct PlayerSeekingTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
 
     player.reloadResolving(startFromCurrentTime: true)
@@ -156,7 +142,6 @@ struct PlayerSeekingTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
 
     engine.completeSeeks(false)
@@ -172,7 +157,6 @@ struct PlayerSeekingTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
 
     player.reloadResolving(startFromCurrentTime: false)
@@ -189,7 +173,6 @@ struct PlayerSeekingTests {
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
 
     player.mediaServicesWereReset()
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
 
     #expect(engine.seekCalls == [25])
@@ -200,7 +183,6 @@ struct PlayerSeekingTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
 
     player.stop()
@@ -253,6 +235,171 @@ struct PlayerSeekingTests {
     #expect(engine.seekCalls.isEmpty)
     #expect(engine.resolveAndLoadCalls.count == 2)
   }
+
+  @Test func aSkipToThePlayingLiveItemAtItsEdgeLeavesItWhereItIs() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveEdge = 120
+    engine.currentTime = 118
+    let loadsBefore = engine.resolveAndLoadCalls.count
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+    #expect(engine.resolveAndLoadCalls.count == loadsBefore)
+  }
+
+  @Test func aSkipToThePlayingLiveItemWithoutAWindowLeavesItWhereItIs() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveEdge = nil
+    let loadsBefore = engine.resolveAndLoadCalls.count
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+    #expect(engine.resolveAndLoadCalls.count == loadsBefore)
+  }
+
+  @Test func aSkipToTheLiveItemBehindItsEdgeRejoinsIt() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveEdge = 120
+    engine.currentTime = 60
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls == [120])
+  }
+
+  @Test func aSkipToTheLoadingLiveItemReadsNoPositionFromTheItemBefore() throws {
+    let (player, engine, _) = try makeLoading(live: true)
+    player.setPlayWhenReady(true)
+    // The outgoing on-demand item, still in the engine until the live one is prepared.
+    engine.hasItem = true
+    engine.liveEdge = 300
+    engine.currentTime = 30
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+    #expect(player.deferredSeek.target == nil)
+  }
+
+  @Test func aSkipToAPlayingLiveItemTheTrackDoesNotDeclareLeavesItWhereItIs() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.liveWindowSeconds = 600
+    engine.liveEdge = 120
+    engine.currentTime = 118
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+  }
+
+  @Test func aSkipToTheLiveItemPlayingHeldBackFromTheWindowsEndLeavesItWhereItIs() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveEdge = 120
+    engine.offsetFromLive = 25
+    engine.currentTime = 95
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+  }
+
+  @Test func aSkipToTheLiveItemTheToleranceBehindItsLivePositionRejoinsTheEdge() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveEdge = 120
+    engine.offsetFromLive = 25
+    engine.currentTime = 85
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls == [120])
+  }
+
+  @Test func aSkipToThePausedLiveItemAtItsEdgeRejoinsIt() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.liveWindowSeconds = 600
+    engine.liveEdge = 120
+    engine.currentTime = 118
+    player.pause()
+
+    try player.skipTo(0)
+
+    #expect(engine.seekCalls == [120])
+  }
+
+  @Test func aSkipToTheLoadingLiveItemDropsASeekMadeDuringTheLoad() throws {
+    let (player, engine, _) = try makeLoading(live: true)
+    player.setPlayWhenReady(true)
+    player.seek(to: 30)
+    #expect(player.deferredSeek.target == 30)
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(player.deferredSeek.target == nil)
+    #expect(engine.seekCalls.isEmpty)
+  }
+
+  @Test func aSkipToTheLoadingLiveItemLetsASeekInFlightLandAndBecomeReady() throws {
+    let (player, engine, _) = try makeLoading(live: true)
+    player.setPlayWhenReady(true)
+    player.seek(to: 30)
+    engine.hasItem = true
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    #expect(engine.seekCalls == [30])
+
+    try player.skipTo(0, playWhenReady: true)
+    engine.completeSeeks(true)
+
+    #expect(player.state != .loading)
+  }
+
+  @Test func aSkipToTheReadyLiveItemAtItsEdgeLeavesItWhereItIs() throws {
+    let (player, engine, _) = try makeLoading(live: true)
+    player.setPlayWhenReady(true)
+    engine.hasItem = true
+    engine.emit(.itemPrepared(likelyToKeepUp: true))
+    #expect(player.state == .ready)
+    engine.liveEdge = 120
+    engine.currentTime = 118
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+  }
+
+  @Test func aSkipToTheBufferingLiveItemAtItsEdgeRejoinsIt() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    player.transition(.avPlayerWaiting)
+    #expect(player.state == .buffering)
+    engine.liveEdge = 120
+    engine.currentTime = 118
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls == [120])
+  }
+
+  @Test func aSkipAfterTheLiveItemsEndJoinsItsReconnect() async throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.emit(.playedToEnd)
+    await player.retry.pendingTask?.value
+    #expect(player.state == .loading)
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls.isEmpty)
+    #expect(engine.resolveAndLoadCalls.count == 2)
+  }
+
+  @Test func aSkipToThePlayingOnDemandItemStartsItOver() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 60
+
+    try player.skipTo(0, playWhenReady: true)
+
+    #expect(engine.seekCalls == [0])
+  }
 }
 
 @Suite("Player - engine events")
@@ -280,11 +427,20 @@ struct PlayerEngineEventTests {
     #expect(engine.resolveAndLoadCalls.count == 2)
   }
 
+  /// An on-demand pause keeps its item, whose first audio can be reported after the pause.
+  @Test func audioReportedAfterAPauseKeepsItPaused() throws {
+    let (player, engine, _) = try makePlaying()
+    player.pause()
+    engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
+    #expect(player.state == .paused)
+
+    engine.emit(.audioDidStart)
+    #expect(player.state == .paused)
+  }
+
   @Test func aPauseWhileLoadingReachesTheEngine_aPlayDoesNot() throws {
     let (player, engine, _) = try makeLoading()
     player.setPlayWhenReady(true)
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: false))
     #expect(player.state == .loading)
     let plays = engine.startPlaybackCallCount
@@ -342,6 +498,25 @@ struct PlayerEngineEventTests {
     #expect(engine.shortStartBufferRequests == [false, true, false])
   }
 
+  /// #299: with the ended item still in the AVPlayer, the next item reads a progressive stream's
+  /// new connection over two GETs at once. The carrier keeps the now-playing surface meanwhile.
+  @Test func aLiveEndsReconnectLoadsWithTheCarrierInTheEndedItemsPlace() async throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.emit(.playedToEnd)
+    await player.retry.pendingTask?.value
+    #expect(engine.resolveAndLoadCalls.count == 2)
+    #expect(engine.carrierAtLoad.last == true)
+  }
+
+  /// An on-demand item stays until the next is prepared: its duration and buffer still read from it.
+  @Test func anOnDemandReloadKeepsItsItem() throws {
+    let (player, engine, _) = try makePlaying()
+    player.retryNow()
+    #expect(engine.resolveAndLoadCalls.count == 2)
+    #expect(engine.carrierAtLoad.last == false)
+    #expect(engine.hasItem)
+  }
+
   /// AVPlayer pauses an item at its end, so a seek within its window would leave it silent.
   @Test func aLiveEndReconnectsEvenWithASeekableWindow() async throws {
     let (player, engine, _) = try makePlaying(live: true)
@@ -360,7 +535,6 @@ struct PlayerEngineEventTests {
     for _ in 0 ..< 20 where player.state != .error {
       engine.emit(.playedToEnd)
       await player.retry.pendingTask?.value
-      engine.hasLoadedAsset = true
       engine.emit(.itemPrepared(likelyToKeepUp: true))
     }
     // The first connection played, so its end starts the count: four that deliver nothing follow.
@@ -448,34 +622,37 @@ struct PlayerEngineEventTests {
 @MainActor
 struct PlayerRecoveringTests {
   @Test func aStallThatOutlastsTheTimeoutIsRetried() async throws {
-    let (player, engine, callbacks) = try makeStalling()
-    await player.retry.stallTask?.value
-    #expect(callbacks.playbackChanges.last?.error?.code == TrackPlayerError.PlaybackError.playbackStalled.code)
-    #expect(callbacks.playbackChanges.last?.error?.retrying == true)
-    await player.retry.pendingTask?.value
+    let (player, engine, callbacks, clock) = try makeStalling()
+    await clock.run(until: 29_999)
+    #expect(engine.resolveAndLoadCalls.count == 1)
+    #expect(!callbacks.playbackChanges.contains { $0.error != nil })
+    await clock.run(until: 30_000)
+    #expect(callbacks.playbackChanges.contains {
+      $0.error?.code == TrackPlayerError.PlaybackError.playbackStalled.code && $0.error?.retrying == true
+    })
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(engine.shortStartBufferRequests == [false, true])
     #expect(player.state == .loading)
   }
 
   @Test func aStallWithNoFailureEndsInPlaybackStalledOnceTheBudgetIsSpent() async throws {
-    let (player, engine, callbacks) = try makeStalling(givesUp: true)
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    let (player, engine, callbacks, clock) = try makeStalling(givesUp: true)
+    await clock.run(until: 30_000)
     // The stalled connection had played, so even `maxRetries: 0` reconnects it once.
     #expect(engine.resolveAndLoadCalls.count == 2)
     player.transition(.avPlayerWaiting)
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    await clock.run(until: 59_999)
+    #expect(player.state != .error)
+    await clock.run(until: 60_000)
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackStalled)
     #expect(callbacks.errorEvents.count == 1)
   }
 
   @Test func aStallThatRecoversIsNotRetried() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.transition(.avPlayerPlaying)
-    await player.retry.stallTask?.value
+    await clock.run(until: 100_000)
     #expect(player.retry.pendingTask == nil)
     #expect(engine.resolveAndLoadCalls.count == 1)
   }
@@ -490,7 +667,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aResumeIntoBufferingStartsANewWatch() throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, _) = try makeStalling()
     player.pause()
     engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
     player.play()
@@ -501,7 +678,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aPauseEndsTheStallWatch() throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, _) = try makeStalling()
     player.pause()
     engine.emit(.timeControlStatus(.paused, waitingForNoItem: false))
     #expect(player.retry.stallTask == nil)
@@ -510,7 +687,7 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aTrackChangeEndsTheStallWatch() throws {
-    let (player, _, _) = try makeStalling()
+    let (player, _, _, _) = try makeStalling()
     let stallWatch = player.retry.stallTask
     try player.setQueue([Track(id: "t2", src: "https://example.com/b.mp3", title: "B")])
     #expect(stallWatch?.isCancelled == true)
@@ -591,8 +768,6 @@ struct PlayerRecoveringTests {
   /// Ready and waiting for AVPlayer to start: its waiting is a stall, watched in .buffering.
   @Test func aConnectThatIsReadyIsNoLongerWatched() async throws {
     let (player, engine, clock) = try makeConnecting()
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     #expect(player.state == .ready)
     await clock.run(until: 100_000)
@@ -602,23 +777,27 @@ struct PlayerRecoveringTests {
   /// A link slower than the bitrate rebuffers for longer than the timeout, and a reload would
   /// throw away the buffer it is filling.
   @Test func aStallThatStillReceivesDataKeepsWaiting_untilAWindowBringsNone() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     engine.bufferedPosition = 12
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.retry.pendingTask == nil)
     #expect(player.retry.stallTask != nil)
     #expect(engine.resolveAndLoadCalls.count == 1)
 
-    await player.retry.stallTask?.value
-    await player.retry.pendingTask?.value
+    await clock.run(until: 59_999)
+    #expect(engine.resolveAndLoadCalls.count == 1)
+    await clock.run(until: 60_000)
+    #expect(engine.resolveAndLoadCalls.count == 2)
+    #expect(player.retry.stallTask != nil)
+    await clock.run(until: 89_999)
     #expect(engine.resolveAndLoadCalls.count == 2)
   }
 
   /// Near a track's end, a pause leaves the state in .buffering, so the resume is no transition.
   @Test func aResumeWhileTheStateHeldBufferingStartsANewWatch() async throws {
-    let (player, _, _) = try makeStalling()
+    let (player, _, _, clock) = try makeStalling()
     player.pause()
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.state == .buffering)
     #expect(player.retry.stallTask == nil)
 
@@ -629,10 +808,10 @@ struct PlayerRecoveringTests {
 
   /// The stalled item is still alive: data arriving later must not play it under the error.
   @Test func aTerminalStallLeavesNothingThatCanPlay() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.retry.updatePolicy(from: nil)
     let pauses = engine.pausePlaybackCallCount
-    await player.retry.stallTask?.value
+    await clock.run(until: 30_000)
     #expect(player.state == .error)
     #expect(engine.pausePlaybackCallCount == pauses + 1)
 
@@ -652,9 +831,11 @@ struct PlayerRecoveringTests {
   }
 
   @Test func aStallWithRetryOffIsTerminalAtTheTimeout() async throws {
-    let (player, engine, _) = try makeStalling()
+    let (player, engine, _, clock) = try makeStalling()
     player.retry.updatePolicy(from: nil)
-    await player.retry.stallTask?.value
+    await clock.run(until: 29_999)
+    #expect(player.state == .buffering)
+    await clock.run(until: 30_000)
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackStalled)
     #expect(engine.resolveAndLoadCalls.count == 1)
@@ -689,7 +870,7 @@ struct PlayerRecoveringTests {
   /// The error pauses AVPlayer, and an item still connecting can report late: neither the pause,
   /// nor its playing, nor its failure takes the state out of .error.
   @Test func aTerminalErrorHoldsAgainstTheAVPlayersLateEvents() async throws {
-    let (player, engine, callbacks) = try makeStalling(givesUp: true)
+    let (player, engine, callbacks, clock) = try makeStalling(givesUp: true)
     engine.emit(.failed(URLError(.badURL), httpStatusCode: nil))
     #expect(player.state == .error)
     let loads = engine.resolveAndLoadCalls.count
@@ -698,7 +879,7 @@ struct PlayerRecoveringTests {
     engine.emit(.timeControlStatus(.playing, waitingForNoItem: false))
     engine.emit(.audioDidStart)
     engine.emit(.failed(NSError(domain: "AVFoundationErrorDomain", code: -11800), httpStatusCode: nil))
-    await player.retry.pendingTask?.value
+    await clock.run(until: ReconnectPacer.maxBackoffMs)
 
     #expect(player.state == .error)
     #expect(player.errorStatus.error == .playbackFailed)
@@ -943,8 +1124,6 @@ struct PlayerRecoveringTests {
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, retry: makeRetryLoop(delay: 0.05))
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], playWhenReady: true)
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     player.transition(.avPlayerPlaying)
     #expect(player.retry.hasPlayed)
@@ -1020,12 +1199,11 @@ struct PlayerRecoveringTests {
     player.play()
     player.transition(.avPlayerWaiting)
     engine.emit(.failed(URLError(.timedOut), httpStatusCode: nil))
-    let retrying = player.retry.pendingTask
     let loadsBefore = engine.resolveAndLoadCalls.count
 
     player.networkStatusDidChange(isOnline: false)
     player.networkStatusDidChange(isOnline: true)
-    await retrying?.value
+    await player.retry.pendingTask?.value
 
     #expect(player.state == .loading)
     #expect(engine.resolveAndLoadCalls.count == loadsBefore + 1)
@@ -1057,6 +1235,7 @@ struct PlayerRecoveringTests {
     #expect(engine.resolveAndLoadCalls.count == loadsBefore + 1)
   }
 
+  /// @canon spec-a-reload-keeps-the-now-playing-session
   @Test func aRestartFromAnErrorBeginsANewLoad() async throws {
     let (player, engine, _) = try makePlaying()
     engine.emit(.audioDidStart)
@@ -1071,6 +1250,7 @@ struct PlayerRecoveringTests {
     #expect(!player.retry.hasPlayed)
     #expect(player.load?.primedNowPlaying == false)
     #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 0)
   }
 
   @Test func aRetryKeepsItsLoad() async throws {
@@ -1092,6 +1272,7 @@ struct PlayerRecoveringTests {
     await player.retry.pendingTask?.value
 
     #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 0)
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.load?.id == first?.id)
     #expect(player.retry.hasPlayed)
@@ -1115,7 +1296,8 @@ struct PlayerRecoveringTests {
   @Test func aMediaServicesResetReloadsOnANewPlayer() throws {
     let (player, engine, _) = try makePlaying()
     player.mediaServicesWereReset()
-    #expect(engine.recreateCount == 1)
+    #expect(engine.mediaServicesRecreateCount == 1)
+    #expect(engine.recreateCount == 0)
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.playWhenReady)
   }
@@ -1201,6 +1383,182 @@ struct PlayerRecoveringTests {
     engine.currentTime = 0.2
     #expect(!player.isStalled)
   }
+
+  @Test func aSeeksBufferingIsNoStall_bufferingAfterPlayingAgainIs() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 10
+    engine.isPlaybackLikelyToKeepUp = false
+    player.seek(to: 60)
+    engine.currentTime = 60
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+
+    engine.isPlaybackLikelyToKeepUp = true
+    player.transition(.avPlayerPlaying)
+    engine.currentTime = 61
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(player.isStalled)
+  }
+
+  @Test func aFlipToWaitingRightAfterPlayingIsNoStall() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 10
+    engine.isPlaybackLikelyToKeepUp = false
+    player.seek(to: 60)
+    engine.currentTime = 60
+    player.transition(.avPlayerWaiting)
+    engine.isPlaybackLikelyToKeepUp = true
+    player.transition(.avPlayerPlaying)
+    // Within Player.stallGraceSeconds of where playing began.
+    engine.currentTime = 60.2
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func playingOnAThinBufferIsNoPlaying() throws {
+    // As with ios.buffer: AVPlayer starts at once, whatever the buffer.
+    let (player, engine, _) = try makePlaying()
+    player.pause()
+    player.transition(.avPlayerPaused(hasAsset: true))
+    engine.isPlaybackLikelyToKeepUp = false
+    player.seek(to: 60)
+    player.play()
+    player.transition(.avPlayerPlaying)
+    engine.currentTime = 70
+    #expect(!player.isStalled)
+  }
+
+  @Test func aSeekLandingWhileAVPlayerWaitsIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.isPlaying = false
+    player.seek(to: 60)
+    engine.currentTime = 60
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aRefillReportedFromBeforeASeekIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.isPlaybackLikelyToKeepUp = false
+    engine.seekResult = nil
+    player.seek(to: 60)
+    engine.emit(.likelyToKeepUp(true))
+    engine.currentTime = 60
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aPlayingReportedFromBeforeASeekIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 10
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    engine.seekResult = nil
+    player.seek(to: 60)
+    engine.isPlaying = false
+    player.transition(.avPlayerPlaying)
+    engine.currentTime = 60
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aSeekThatPlaysOnWithoutBufferingKeepsTheNextStall() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.isPlaybackLikelyToKeepUp = true
+    player.seek(to: 60)
+    engine.currentTime = 70
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(player.isStalled)
+  }
+
+  @Test func aBufferThatRefillsWhilePlayingAfterASeekKeepsTheNextStall() throws {
+    // As with ios.buffer: the state stays .playing while the buffer refills.
+    let (player, engine, _) = try makePlaying()
+    player.seek(to: 60)
+    engine.isPlaybackLikelyToKeepUp = true
+    engine.emit(.likelyToKeepUp(true))
+    engine.currentTime = 70
+    engine.isPlaybackLikelyToKeepUp = false
+    #expect(player.isStalled)
+  }
+
+  @Test func aSupersededSeeksCompletionIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.isPlaybackLikelyToKeepUp = true
+    engine.seekResult = nil
+    player.seek(to: 30)
+    player.seek(to: 60)
+    engine.completeOldestSeek(true)
+    engine.currentTime = 60
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func anUnfinishedSeekIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.isPlaybackLikelyToKeepUp = true
+    engine.seekResult = nil
+    player.seek(to: 60)
+    engine.completeSeeks(false)
+    engine.currentTime = 60
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aSeekWhilePausedIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    player.pause()
+    player.transition(.avPlayerPaused(hasAsset: true))
+    engine.isPlaybackLikelyToKeepUp = true
+    player.seek(to: 60)
+    player.play()
+    engine.currentTime = 60
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aRefillWhileNotPlayingIsNoPlaying() throws {
+    let (player, engine, _) = try makePlaying()
+    player.pause()
+    player.transition(.avPlayerPaused(hasAsset: true))
+    player.seek(to: 60)
+    engine.isPlaybackLikelyToKeepUp = true
+    engine.emit(.likelyToKeepUp(true))
+    player.play()
+    engine.currentTime = 60
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    #expect(!player.isStalled)
+  }
+
+  @Test func aSeekDuringAStallClearsTheStallLine() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 10
+    engine.isPlaybackLikelyToKeepUp = false
+    player.transition(.avPlayerWaiting)
+    let renders = engine.nowPlayingRenderCount
+    engine.seekResult = nil
+    player.seek(to: 60)
+    #expect(!player.isStalled)
+    #expect(engine.nowPlayingRenderCount > renders)
+  }
+
+  @Test func aReconnectsBufferingIsNoStall() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 10
+    player.reloadResolving(startFromCurrentTime: true)
+    engine.emit(.itemPrepared(likelyToKeepUp: false))
+    player.transition(.avPlayerWaiting)
+    #expect(engine.hasItem)
+    #expect(!player.isStalled)
+  }
 }
 
 // Serialized: every test shares makePlayer's "PlayerTests" defaults suite.
@@ -1213,7 +1571,6 @@ struct PlayerReviewRegressionTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     // The failed item's own time.
     engine.resumePosition = 0
@@ -1233,7 +1590,6 @@ struct PlayerReviewRegressionTests {
     let player = makePlayer(engine: engine)
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], startPositionMs: 25000)
     engine.seekResult = nil
-    engine.hasItem = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     engine.emit(.failed(nil, httpStatusCode: 404))
     #expect(player.state == .error)
@@ -1299,6 +1655,33 @@ struct PlayerReviewRegressionTests {
     #expect(player.deferredSeek.target == 120)
   }
 
+  @Test func aSeekWhilePausedSavesWhereItLands() throws {
+    UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 120
+    player.pause()
+    engine.seekResult = nil
+    player.seek(to: 30)
+    // A seek inside the buffer lands without any engine event.
+    engine.currentTime = 30
+    engine.completeSeeks(true)
+    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    #expect(saved?.positionMs == 30000)
+  }
+
+  @Test func aSeekInAnErrorSavesItsTarget() throws {
+    UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 120
+    engine.resumePosition = 120
+    engine.emit(.failed(nil, httpStatusCode: 404))
+    #expect(player.state == .error)
+
+    player.seek(to: 30)
+    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    #expect(saved?.positionMs == 30000)
+  }
+
   @Test func aFailedSkipKeepsTheNewTrackAtItsStart() throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
@@ -1358,8 +1741,6 @@ struct PlayerReviewRegressionTests {
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine, saveInterval: .milliseconds(10))
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "T")], playWhenReady: true)
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     player.transition(.avPlayerPlaying)
     engine.currentTime = 7
@@ -1377,12 +1758,13 @@ struct PlayerReviewRegressionTests {
     let saved = PersistedPlaybackState(
       track: JsonTrack(from: Track(id: "t1", src: "https://example.com/a.mp3", title: "A")),
       positionMs: 30000, repeatMode: "queue", shuffleEnabled: false, playbackSpeed: 1.5,
+      queue: nil, queueIndex: nil,
     )
     PlaybackPersistence(defaults: defaults) { saved }.save()
 
     let player = makePlayer()
-    let session = try #require(player.persistedSession())
-    player.resume(session, queue: nil)
+    let session = try #require(player.persistence.loadSession())
+    player.restore(session, queue: nil, playWhenReady: true)
     #expect(player.currentTrack?.id == "t1")
     #expect(player.deferredSeek.target == 30)
     #expect(player.repeatMode == .queue)
@@ -1396,9 +1778,10 @@ struct PlayerReviewRegressionTests {
     let saved = PersistedPlaybackState(
       track: JsonTrack(from: Track(id: "t1", src: "https://example.com/a.mp3", title: "A", disabled: true)),
       positionMs: nil, repeatMode: "off", shuffleEnabled: false, playbackSpeed: 1,
+      queue: nil, queueIndex: nil,
     )
     PlaybackPersistence(defaults: defaults) { saved }.save()
-    #expect(makePlayer().persistedSession() == nil)
+    #expect(makePlayer().persistence.loadSession() == nil)
   }
 
   @Test func aTrackChangeClearsTheRetryingErrorOfTheTrackItLeaves() async throws {
@@ -1447,8 +1830,6 @@ struct PlayerLivePauseTests {
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.state == .loading)
 
-    engine.hasItem = true
-    engine.hasLoadedAsset = true
     engine.emit(.itemPrepared(likelyToKeepUp: true))
     #expect(engine.seekCalls.isEmpty)
   }
@@ -1572,22 +1953,6 @@ struct PlayerLivePauseTests {
     try player.setQueue([Track(id: "t2", src: "https://example.com/b.mp3", title: "B", live: true)])
     player.play()
     scheduler.advance(to: Player.idleLiveParkDelaySeconds)
-    #expect(engine.resolveAndLoadCalls.count == 2)
-    #expect(engine.carrierCount == carriers)
-    #expect(!callbacks.playbackChanges.contains { $0.state == .paused })
-    #expect(player.state == .loading)
-  }
-
-  @Test func aPlayArriving100msAfterTheQueueNeverReportsPaused() async throws {
-    let (player, engine, callbacks) = try makePlaying(live: true, scheduler: MainQueueSleepTimerScheduler())
-    player.pause()
-    let carriers = engine.carrierCount
-    callbacks.playbackChanges.removeAll()
-
-    try player.setQueue([Track(id: "t2", src: "https://example.com/b.mp3", title: "B", live: true)])
-    try await Task.sleep(for: .milliseconds(100))
-    player.play()
-    try await Task.sleep(for: .seconds(Player.idleLiveParkDelaySeconds + 0.5))
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(engine.carrierCount == carriers)
     #expect(!callbacks.playbackChanges.contains { $0.state == .paused })
@@ -1739,5 +2104,102 @@ struct PlayerLivePauseTests {
     #expect(engine.resolveAndLoadCalls.count == 2)
     #expect(player.state == .loading)
     #expect(callbacks.errorEvents.isEmpty)
+  }
+}
+
+/// A stopped or ended track plays again only through a reload: an AVPlayer event that lands after
+/// the stop or the end must not move it out of that state, or the next play resumes the item left
+/// behind.
+@Suite("A late AVPlayer event does not cost the next play its reload")
+@MainActor
+struct LateEngineEventTests {
+  enum LateAfterStop: String, CaseIterable, Sendable {
+    case liveLatePlayingThenPaused = "live, a late playing then paused status"
+    case liveLateFirstAudio = "live, a late first audio"
+    case onDemandLateWaitingAfterTheRewind = "on-demand, a late waiting status after the rewind"
+    case onDemandLatePlaying = "on-demand, a late playing status"
+
+    var live: Bool {
+      switch self {
+      case .liveLatePlayingThenPaused, .liveLateFirstAudio: true
+      case .onDemandLateWaitingAfterTheRewind, .onDemandLatePlaying: false
+      }
+    }
+
+    var events: [EngineEvent] {
+      switch self {
+      case .liveLatePlayingThenPaused:
+        [.timeControlStatus(.playing, waitingForNoItem: false), .timeControlStatus(.paused, waitingForNoItem: false)]
+      case .liveLateFirstAudio: [.audioDidStart]
+      case .onDemandLateWaitingAfterTheRewind: [.timeControlStatus(.waitingToPlayAtSpecifiedRate, waitingForNoItem: false)]
+      case .onDemandLatePlaying: [.timeControlStatus(.playing, waitingForNoItem: false)]
+      }
+    }
+  }
+
+  @Test(arguments: LateAfterStop.allCases)
+  func aStoppedTrackReloadsOnPlay(_ late: LateAfterStop) throws {
+    let (player, engine, _) = try makePlaying(live: late.live)
+    player.stop()
+    for event in late.events {
+      engine.emit(event)
+    }
+    #expect(player.state == .stopped)
+    engine.resolveAndLoadCalls.removeAll()
+    player.play()
+    #expect(engine.resolveAndLoadCalls.count == 1)
+  }
+
+  @Test func anEndedTrackReloadsOnPlayAfterALateWaitingStatus() throws {
+    let (player, engine, _) = try makePlaying()
+    engine.currentTime = 300
+    engine.duration = 300
+    engine.emit(.playedToEnd)
+    engine.emit(.timeControlStatus(.waitingToPlayAtSpecifiedRate, waitingForNoItem: false))
+    #expect(player.state == .ended)
+    engine.resolveAndLoadCalls.removeAll()
+    player.play()
+    #expect(engine.resolveAndLoadCalls.count == 1)
+  }
+
+  @Test func aSecondStopThenPlayReloads() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    player.stop()
+    player.stop()
+    engine.resolveAndLoadCalls.removeAll()
+    player.play()
+    #expect(engine.resolveAndLoadCalls.count == 1)
+  }
+
+  /// The stop keeps the on-demand item under observation, rewound to 0: its end, delivered after
+  /// the stop, is not the track ending.
+  @Test(arguments: [false, true])
+  func aLatePlayedToEndAfterAStopLeavesTheQueueAlone(withANextTrack: Bool) throws {
+    let (player, engine, callbacks) = try makePlaying()
+    if withANextTrack {
+      try player.add([Track(id: "t2", src: "https://example.com/b.mp3", title: "B")])
+    }
+    player.stop()
+    let loads = engine.resolveAndLoadCalls.count
+    let playbackChanges = callbacks.playbackChanges.count
+    let activeTrackChanges = callbacks.activeTrackChanges.count
+
+    engine.emit(.playedToEnd)
+
+    #expect(player.queue.currentIndex == 0)
+    #expect(player.state == .stopped)
+    #expect(engine.resolveAndLoadCalls.count == loads)
+    #expect(callbacks.playbackChanges.count == playbackChanges)
+    #expect(callbacks.activeTrackChanges.count == activeTrackChanges)
+    #expect(callbacks.queueEndedEvents.isEmpty)
+  }
+
+  @Test func aLiveStopPausesBeforeTheCarrierGoesIn() throws {
+    let (player, engine, _) = try makePlaying(live: true)
+    engine.pauseAndCarrierOrder.removeAll()
+    player.stop()
+    let pause = try #require(engine.pauseAndCarrierOrder.firstIndex(of: .pause))
+    let carrier = try #require(engine.pauseAndCarrierOrder.firstIndex(of: .carrier))
+    #expect(pause < carrier)
   }
 }

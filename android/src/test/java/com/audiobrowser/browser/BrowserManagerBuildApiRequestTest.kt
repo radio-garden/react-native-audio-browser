@@ -1,17 +1,23 @@
 package com.audiobrowser.browser
 
+import com.audiobrowser.TestFixtures.silentTransformSync
+import com.audiobrowser.TestFixtures.throwingTransform
 import com.audiobrowser.TestFixtures.transformableConfig
+import com.audiobrowser.navigationErrorFor
+import com.audiobrowser.util.FALLBACK_TIMEOUT
+import com.margelo.nitro.audiobrowser.NavigationErrorType
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 
-/**
- * Static layers only: Nitro Promises (transforms, resolvers) cannot be constructed on the JVM, so
- * transforms are covered by RequestConfigBuilderTest and the Swift suite.
- */
 class BrowserManagerBuildApiRequestTest {
 
   private lateinit var bm: BrowserManager
@@ -56,6 +62,7 @@ class BrowserManagerBuildApiRequestTest {
     assertTrue(request.url, request.url.startsWith("https://api.example.com/search?"))
   }
 
+  /** @canon spec-a-layers-static-path-keeps-the-base-path */
   @Test
   fun `a layer's static path does not override the base path`() = runTest {
     bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))
@@ -69,6 +76,7 @@ class BrowserManagerBuildApiRequestTest {
     assertTrue(request.url, request.url.startsWith("https://api.example.com/stations"))
   }
 
+  /** @canon spec-headers-and-query-merge-key-by-key */
   @Test
   fun `headers merge across layers with later layers winning`() = runTest {
     bm.config =
@@ -105,4 +113,50 @@ class BrowserManagerBuildApiRequestTest {
       assertEquals("/nowhere", e.path)
     }
   }
+
+  /** @canon spec-a-throwing-browse-transform-fails-the-browse-with-callback-error */
+  @Test
+  fun `a route transform that throws fails with callback-error`() = runTest {
+    bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))
+    try {
+      bm.buildApiRequest(
+        kindConfig = null,
+        routeConfig = transformableConfig().copy(transform = throwingTransform("token expired")),
+        path = "/library",
+        params = emptyMap(),
+      )
+      fail("expected CallbackException")
+    } catch (e: CallbackException) {
+      val error = navigationErrorFor(e)
+      assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+      assertEquals("token expired", error.message)
+    }
+  }
+
+  @Test
+  fun `a route transform that never answers fails with callback-error at FALLBACK_TIMEOUT`() =
+    runTest(timeout = 5.seconds) {
+      bm.config = BrowserConfig(request = transformableConfig(baseUrl = "https://api.example.com"))
+      val request =
+        backgroundScope.async {
+          runCatching {
+            bm.buildApiRequest(
+              kindConfig = null,
+              routeConfig = transformableConfig().copy(transformSync = silentTransformSync()),
+              path = "/library",
+              params = emptyMap(),
+            )
+          }
+        }
+
+      advanceTimeBy(FALLBACK_TIMEOUT - 1.seconds)
+      runCurrent()
+      assertFalse(request.isCompleted)
+      advanceTimeBy(2.seconds)
+      runCurrent()
+
+      val error = navigationErrorFor(request.await().exceptionOrNull() as CallbackException)
+      assertEquals(NavigationErrorType.CALLBACK_ERROR, error.code)
+      assertEquals("JS callback outran 10s", error.message)
+    }
 }

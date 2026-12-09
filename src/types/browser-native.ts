@@ -9,6 +9,7 @@
 import type {
   ArtworkRequestConfig,
   BrowserSourceCallback,
+  FindTrackCallback,
   ResolveAlbumPathCallback,
   FormatNavigationErrorCallback,
   HandleTrackLoadCallback,
@@ -22,7 +23,7 @@ import type { ResolvedTrack } from './browser-nodes'
 // Native resolvers are Promise-only. The public `request`/`browse` resolver may
 // return its config sync OR async; `toNativeConfig` wraps it in Promise.resolve so
 // the bridge never sees a `T | Promise<T>` variant (which would misread the async
-// case). Resolvers run once per content generation, so the wrap is free.
+// case). Resolvers run rarely, so the wrap is free.
 type NativeRequestConfigResolver = () => Promise<TransformableRequestConfig>
 
 /**
@@ -74,12 +75,16 @@ export interface NativeBrowserConfiguration {
   singleTrack?: boolean
   handleTrackLoad?: HandleTrackLoadCallback
   androidControllerOfflineError?: boolean
-  // Title of the "view more" row appended to a pathed section where the header
-  // can't be tapped (Android Auto). Absent = native's "View more" default.
+  // Subtitle of the "view more" row appended to a pathed section where the
+  // header can't be tapped (Android Auto). Absent = native's "View more" default.
   viewMoreTitle?: ViewMoreTitleCallback
+  // Artwork URL of a grid section's "view more" tile. Absent = the library's arrow icon.
+  viewMoreArtwork?: string
 
   // CarPlay options
   carPlayLoadingTitle?: string
   resolveAlbumPath?: ResolveAlbumPathCallback
   formatNavigationError?: FormatNavigationErrorCallback
+
+  findTrack?: FindTrackCallback
 }

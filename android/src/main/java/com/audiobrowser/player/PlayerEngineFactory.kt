@@ -33,11 +33,11 @@ internal class PlayerEngine(
  */
 internal fun bufferConfig(options: PlayerSetupOptions): BufferConfig =
   BufferConfig(
-    minBufferMs = options.minBuffer.toInt(),
-    maxBufferMs = options.maxBuffer.toInt(),
-    bufferForPlaybackMs = options.playBuffer.toInt(),
-    bufferForPlaybackAfterRebufferMs = (options.rebufferBuffer ?: options.playBuffer).toInt(),
-    backBufferMs = options.backBuffer.toInt(),
+    minBufferMs = options.minBufferMs.toInt(),
+    maxBufferMs = options.maxBufferMs.toInt(),
+    bufferForPlaybackMs = options.playBufferMs.toInt(),
+    bufferForPlaybackAfterRebufferMs = (options.rebufferBufferMs ?: options.playBufferMs).toInt(),
+    backBufferMs = options.backBufferMs.toInt(),
   )
 
 /**
@@ -90,6 +90,17 @@ internal fun buildPlayerEngine(
       .setName("AudioBrowser")
       .build()
 
+  try {
+    configure(exoPlayer, options)
+  } catch (e: Throwable) {
+    exoPlayer.release()
+    throw e
+  }
+
+  return PlayerEngine(loadControl, mediaFactory, exoPlayer)
+}
+
+private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
   exoPlayer.setAudioAttributes(
     AudioAttributes.Builder()
       .setUsage(C.USAGE_MEDIA)
@@ -115,6 +126,4 @@ internal fun buildPlayerEngine(
         .setAudioOffloadPreferences(audioOffloadPreferences)
         .build()
   }
-
-  return PlayerEngine(loadControl, mediaFactory, exoPlayer)
 }

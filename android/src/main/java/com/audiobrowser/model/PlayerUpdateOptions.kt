@@ -10,10 +10,9 @@ import com.margelo.nitro.audiobrowser.Variant_NullType_Double
 import com.margelo.nitro.audiobrowser.Variant_NullType_RemoteButtonLayout
 
 data class PlayerUpdateOptions(
-  // The intervals are in seconds.
-  var forwardJumpInterval: Double = 15.0,
-  var backwardJumpInterval: Double = 15.0,
-  var progressUpdateEventInterval: Double? = null,
+  var forwardJumpIntervalSeconds: Double = DEFAULT_JUMP_INTERVAL_SECONDS,
+  var backwardJumpIntervalSeconds: Double = DEFAULT_JUMP_INTERVAL_SECONDS,
+  var progressUpdateEventIntervalSeconds: Double? = null,
 
   // A null capability is enabled; only false disables. Jumps are off until enabled.
   var capabilities: PlayerCapabilities =
@@ -24,6 +23,7 @@ data class PlayerUpdateOptions(
       seekTo = null,
       skipToNext = null,
       skipToPrevious = null,
+      skipToQueueItem = null,
       jumpForward = false,
       jumpBackward = false,
       favorite = null,
@@ -38,13 +38,17 @@ data class PlayerUpdateOptions(
     AppKilledPlaybackBehavior.STOP_PLAYBACK_AND_REMOVE_NOTIFICATION,
   var skipSilence: Boolean = false,
 ) {
+  companion object {
+    const val DEFAULT_JUMP_INTERVAL_SECONDS = 15.0
+  }
+
   fun updateFromBridge(options: NativeUpdateOptions) {
-    options.forwardJumpInterval?.let { forwardJumpInterval = it }
-    options.backwardJumpInterval?.let { backwardJumpInterval = it }
+    options.forwardJumpInterval?.let { forwardJumpIntervalSeconds = it }
+    options.backwardJumpInterval?.let { backwardJumpIntervalSeconds = it }
 
     // The variants tell an explicit null (First), which clears, from an absent value, which keeps.
     options.progressUpdateEventInterval?.let { variant ->
-      progressUpdateEventInterval =
+      progressUpdateEventIntervalSeconds =
         when (variant) {
           is Variant_NullType_Double.First -> null
           is Variant_NullType_Double.Second -> variant.value
@@ -78,10 +82,10 @@ data class PlayerUpdateOptions(
           remoteButtonLayout =
             remoteButtonLayout?.let { Variant_NullType_RemoteButtonLayout.create(it) },
         ),
-      forwardJumpInterval = forwardJumpInterval,
-      backwardJumpInterval = backwardJumpInterval,
+      forwardJumpInterval = forwardJumpIntervalSeconds,
+      backwardJumpInterval = backwardJumpIntervalSeconds,
       progressUpdateEventInterval =
-        progressUpdateEventInterval?.let { Variant_NullType_Double.create(it) },
+        progressUpdateEventIntervalSeconds?.let { Variant_NullType_Double.create(it) },
       capabilities = capabilities,
       ios = null,
     )
@@ -98,6 +102,7 @@ data class PlayerUpdateOptions(
       seekTo = incoming.seekTo ?: existing.seekTo,
       skipToNext = incoming.skipToNext ?: existing.skipToNext,
       skipToPrevious = incoming.skipToPrevious ?: existing.skipToPrevious,
+      skipToQueueItem = incoming.skipToQueueItem ?: existing.skipToQueueItem,
       jumpForward = incoming.jumpForward ?: existing.jumpForward,
       jumpBackward = incoming.jumpBackward ?: existing.jumpBackward,
       favorite = incoming.favorite ?: existing.favorite,

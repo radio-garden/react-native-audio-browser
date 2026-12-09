@@ -53,6 +53,7 @@ function makeHost(
     getPlayback: vi.fn(() => ({ state: 'playing' })) as any,
     getPlayingState: vi.fn(() => ({ playing: true, buffering: false })),
     getProgress: vi.fn(() => ({ position: 0, duration: 0, buffered: 0 })),
+    getRate: vi.fn(() => 1),
     ...overrides
   }
 }
@@ -82,11 +83,15 @@ describe('RemoteCommandController', () => {
     }
   ] as const
 
+  /**
+   * @canon spec-without-a-handler-the-default-action-runs
+   * @canon spec-the-commands-event-reaches-the-app-either-way
+   */
   it.each(VOID_COMMANDS)(
     '$action runs $transport and emits $emit by default',
     ({ action, transport, emit }) => {
       const host = makeHost()
-      new RemoteCommandController(host)
+      new RemoteCommandController(host).registerHandlers()
 
       handlers.get(action)?.(undefined)
 
@@ -95,10 +100,14 @@ describe('RemoteCommandController', () => {
     }
   )
 
+  /**
+   * @canon spec-an-apps-handler-replaces-the-default-action
+   * @canon spec-the-commands-event-reaches-the-app-either-way
+   */
   it('prefers a consumer handler over the default action, still emitting', () => {
     const handleRemotePlay = vi.fn()
     const host = makeHost({ handleRemotePlay })
-    new RemoteCommandController(host)
+    new RemoteCommandController(host).registerHandlers()
 
     handlers.get('play')?.(undefined)
 
@@ -109,7 +118,7 @@ describe('RemoteCommandController', () => {
 
   it('reads handlers live, honouring ones assigned after construction', () => {
     const host = makeHost()
-    new RemoteCommandController(host)
+    new RemoteCommandController(host).registerHandlers()
 
     const lateHandler = vi.fn()
     host.handleRemotePause = lateHandler
@@ -121,7 +130,7 @@ describe('RemoteCommandController', () => {
 
   it('passes seek/jump payloads to default actions and events', () => {
     const host = makeHost()
-    new RemoteCommandController(host)
+    new RemoteCommandController(host).registerHandlers()
 
     handlers.get('seekto')?.({ seekTime: 12 })
     handlers.get('seekforward')?.({ seekOffset: 25 })
@@ -138,9 +147,11 @@ describe('RemoteCommandController', () => {
   it('mirrors playback state from the host', () => {
     const playback = { state: 'ready' as const }
     const playingState = { playing: false, buffering: false }
+    const progress = { position: 30, duration: 180, buffered: 0 }
     const host = makeHost({
       getPlayback: vi.fn(() => playback) as any,
-      getPlayingState: vi.fn(() => playingState)
+      getPlayingState: vi.fn(() => playingState),
+      getProgress: vi.fn(() => progress)
     })
     const controller = new RemoteCommandController(host)
 
@@ -151,21 +162,30 @@ describe('RemoteCommandController', () => {
     controller.syncPlaybackState()
     expect(session.playbackState).toBe('playing')
 
+    playingState.buffering = true
+    controller.syncPlaybackState()
+    expect(session.playbackState).toBe('paused')
+
+    progress.duration = Infinity
+    controller.syncPlaybackState()
+    expect(session.playbackState).toBe('playing')
+
     ;(playback as { state: string }).state = 'none'
     controller.syncPlaybackState()
     expect(session.playbackState).toBe('none')
   })
 
-  it('pushes scrubber position from host progress', () => {
+  it('reports the position state from host progress and rate', () => {
     const host = makeHost({
-      getProgress: vi.fn(() => ({ position: 30, duration: 180, buffered: 0 }))
+      getProgress: vi.fn(() => ({ position: 30, duration: 180, buffered: 0 })),
+      getRate: vi.fn(() => 1.5)
     })
-    new RemoteCommandController(host).updateProgress()
+    new RemoteCommandController(host).syncPositionState()
 
     expect(session.setPositionState).toHaveBeenCalledWith({
       duration: 180,
       position: 30,
-      playbackRate: 1
+      playbackRate: 1.5
     })
   })
 })

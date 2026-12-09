@@ -67,12 +67,14 @@ describe('QueueManager', () => {
       q.currentIndex = 0
     })
 
+    /** @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off */
     it('advances and stops at the end (no wrap by default)', () => {
       expect(q.nextIndex()).toBe(1)
       q.currentIndex = 2
       expect(q.nextIndex()).toBeUndefined()
     })
 
+    /** @canon spec-next-and-previous-stop-at-the-ends-with-repeat-off */
     it('goes back and stops at the start', () => {
       q.currentIndex = 1
       expect(q.previousIndex()).toBe(0)
@@ -94,6 +96,7 @@ describe('QueueManager', () => {
       q.currentIndex = 2
     })
 
+    /** @canon spec-next-and-previous-wrap-with-repeat-on-the-queue */
     it('only wraps when repeat mode is playlist', () => {
       expect(q.wrapAroundFirstIndex()).toBeUndefined()
       expect(q.wrapAroundLastIndex()).toBeUndefined()
@@ -124,6 +127,16 @@ describe('QueueManager', () => {
       // order was [0,1,2,3]; current (2) swapped to front → [2,1,0,3]
       expect(q.previousIndex()).toBeUndefined()
       expect(q.nextIndex()).toBe(1)
+    })
+
+    it('keeps the shuffle order and history when shuffle is enabled again', () => {
+      q.currentIndex = 2
+
+      q.setShuffleEnabled(true)
+
+      // order stays [0,1,2,3]; a regeneration would lead with 2 → [2,1,0,3]
+      expect(q.previousIndex()).toBe(1)
+      expect(q.nextIndex()).toBe(3)
     })
 
     // Mutations maintain the shuffle order in place (matching iOS/ExoPlayer)
@@ -225,6 +238,20 @@ describe('QueueManager', () => {
       q.setTracks(tracks(3))
       expect(() => q.insert(tracks(1), 4)).toThrow('out of bounds')
     })
+
+    it.each([NaN, Infinity, -Infinity, 0.5, 1.5])(
+      'throws on %s and leaves the queue as it was',
+      (index) => {
+        q.setTracks(tracks(3))
+        q.currentIndex = 1
+        q.setShuffleEnabled(true)
+
+        expect(() => q.insert(tracks(1), index)).toThrow('out of bounds')
+        expect(q.tracks.map((t) => t.src)).toEqual(['s0', 's1', 's2'])
+        expect(q.currentIndex).toBe(1)
+        expect(q.nextIndex()).toBe(0)
+      }
+    )
   })
 
   describe('remove', () => {
@@ -295,6 +322,19 @@ describe('QueueManager', () => {
       expect(() => q.move(0, 9)).toThrow('index out of bounds')
       expect(() => q.move(0, -1)).toThrow('index out of bounds')
     })
+
+    it.each([NaN, Infinity, -Infinity, 0.5, 1.5])(
+      'throws on a destination of %s and leaves the queue as it was',
+      (index) => {
+        q.currentIndex = 1
+        q.setShuffleEnabled(true)
+
+        expect(() => q.move(1, index)).toThrow('index out of bounds')
+        expect(q.tracks.map((t) => t.src)).toEqual(['s0', 's1', 's2', 's3'])
+        expect(q.currentIndex).toBe(1)
+        expect(q.nextIndex()).toBe(0)
+      }
+    )
   })
 
   describe('removeUpcoming', () => {
@@ -313,6 +353,26 @@ describe('QueueManager', () => {
       q.clear()
       expect(q.length).toBe(0)
       expect(q.currentIndex).toBeUndefined()
+    })
+  })
+
+  describe('replaceEach', () => {
+    it('replaces the tracks the transform returns, in place', () => {
+      q.setTracks(tracks(3))
+      q.currentIndex = 1
+
+      const replaced = q.replaceEach((t) =>
+        t.src === 's0' ? undefined : { ...t, title: 'new' }
+      )
+
+      expect(replaced).toBe(true)
+      expect(q.tracks.map((t) => t.title)).toEqual([undefined, 'new', 'new'])
+      expect(q.currentIndex).toBe(1)
+    })
+
+    it('reports when it replaces nothing', () => {
+      q.setTracks(tracks(2))
+      expect(q.replaceEach(() => undefined)).toBe(false)
     })
   })
 })

@@ -5,7 +5,7 @@ import Testing
 
 /// One step of a case in spec/retry-cases.json: an event at a time, and what `SilenceBudget` and
 /// `ReconnectPacer` answer after it.
-private struct RetryStep: Decodable {
+struct RetryStep: Decodable {
   enum Event: String, Decodable {
     case load, intentUp, intentDown, audioStarts, audioStops, offline, online, ended
   }
@@ -68,7 +68,7 @@ private func strictContainer(_ decoder: Decoder, keys: Set<String>) throws -> Ke
   return c
 }
 
-private struct RetryCase: Decodable, CustomTestStringConvertible {
+struct RetryCase: Decodable, CustomTestStringConvertible {
   let name: String
   let maxRetries: Int?
   let recoveryMs: Int?
@@ -78,7 +78,7 @@ private struct RetryCase: Decodable, CustomTestStringConvertible {
   var testDescription: String { name }
 
   init(from decoder: Decoder) throws {
-    let c = try strictContainer(decoder, keys: ["name", "maxRetries", "recoveryMs", "firstConnectMs", "steps"])
+    let c = try strictContainer(decoder, keys: ["name", "canon", "maxRetries", "recoveryMs", "firstConnectMs", "steps"])
     name = try c.decode(String.self, forKey: Key(stringValue: "name"))
     maxRetries = try c.decodeIfPresent(Int.self, forKey: Key(stringValue: "maxRetries"))
     recoveryMs = try c.decodeIfPresent(Int.self, forKey: Key(stringValue: "recoveryMs"))
@@ -93,7 +93,7 @@ private struct RetryCase: Decodable, CustomTestStringConvertible {
   }
 }
 
-private let loadedCases = Result<[RetryCase], Error> {
+let loadedCases = Result<[RetryCase], Error> {
   let url = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("spec/retry-cases.json")
@@ -112,6 +112,7 @@ struct RetryCaseTests {
     #expect(try !loadedCases.get().isEmpty)
   }
 
+  /// @canon-cases spec/retry-cases.json
   @Test(arguments: (try? loadedCases.get()) ?? [])
   fileprivate func runs(_ retryCase: RetryCase) throws {
     var budget = SilenceBudget(online: true)

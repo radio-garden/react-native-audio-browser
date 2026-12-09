@@ -40,12 +40,14 @@ class ResolveFormattedErrorTest {
         handleTrackLoad = null,
         androidControllerOfflineError = null,
         viewMoreTitle = null,
+        viewMoreArtwork = null,
         carPlayLoadingTitle = null,
         resolveAlbumPath = null,
         formatNavigationError =
           Func_std__shared_ptr_Promise_std__optional_FormattedNavigationError____FormatNavigationErrorParams {
             js.promise
           },
+        findTrack = null,
       )
     AudioBrowser::class
       .java

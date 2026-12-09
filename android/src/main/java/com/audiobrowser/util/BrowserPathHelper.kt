@@ -1,7 +1,6 @@
 package com.audiobrowser.util
 
 import android.net.Uri
-import androidx.core.net.toUri
 import com.margelo.nitro.audiobrowser.NavigationErrorKind
 import java.net.URLEncoder
 
@@ -11,6 +10,8 @@ import java.net.URLEncoder
  * playable-only track while keeping its parent for queue restoration (docs/adr/0009).
  */
 object BrowserPathHelper {
+  private val ABSOLUTE_URL = Regex("^([a-z][a-z0-9+.-]*:|//)", RegexOption.IGNORE_CASE)
+
   const val ROOT_PATH = "/__root"
 
   /** Full search paths are `/__search?q=<query>`; see [createSearchPath]. */
@@ -33,6 +34,18 @@ object BrowserPathHelper {
   // Only a tie-breaker between surfaces carrying the same identity: a stale index never selects a
   // different track.
   private const val CONTEXTUAL_INDEX_PARAM = "__index"
+
+  // A `'path'`-queued section's child names the page it was tapped on, and its position there.
+  private const val CONTEXTUAL_FROM_PARAM = "__from"
+  private const val CONTEXTUAL_FROM_INDEX_PARAM = "__fromIndex"
+
+  private val CONTEXTUAL_PARAMS =
+    listOf(
+      CONTEXTUAL_TRACK_PARAM,
+      CONTEXTUAL_INDEX_PARAM,
+      CONTEXTUAL_FROM_PARAM,
+      CONTEXTUAL_FROM_INDEX_PARAM,
+    )
 
   fun navigationErrorKind(path: String): NavigationErrorKind =
     if (path.startsWith("$SEARCH_PATH_PREFIX?")) NavigationErrorKind.SEARCH
@@ -60,28 +73,16 @@ object BrowserPathHelper {
   }
 
   /**
-   * The parent path: [url] without `__trackId` and `__index`, its other query parameters kept.
-   * Returns a non-contextual [url] unchanged.
+   * The parent path: [url] without its contextual parameters, every other character as written, so
+   * it equals the parent [build] was given. Returns a non-contextual [url] unchanged.
    */
   fun stripTrackId(url: String): String {
     if (!isContextual(url)) {
       return url
     }
-
-    val uri = url.toUri()
-
-    val builder = uri.buildUpon()
-    builder.clearQuery()
-
-    uri.queryParameterNames.forEach { paramName ->
-      if (paramName != CONTEXTUAL_TRACK_PARAM && paramName != CONTEXTUAL_INDEX_PARAM) {
-        uri.getQueryParameters(paramName).forEach { value ->
-          builder.appendQueryParameter(paramName, value)
-        }
-      }
-    }
-
-    return builder.build().toString()
+    val (head, pairs) = splitQuery(url) ?: return url
+    val kept = pairs.filterNot { pair -> CONTEXTUAL_PARAMS.any { pair.startsWith("$it=") } }
+    return if (kept.isEmpty()) head else "$head?${kept.joinToString("&")}"
   }
 
   /**
@@ -96,36 +97,66 @@ object BrowserPathHelper {
     return "$parentPath$separator$CONTEXTUAL_TRACK_PARAM=${Uri.encode(trackId)}$indexParam"
   }
 
-  /** The decoded `__trackId`, or null when [path] is not contextual. */
-  fun extractTrackId(path: String): String? {
-    if (!isContextual(path)) {
-      return null
-    }
+  /**
+   * The contextual path of a `'path'`-queued section's child: against the [linkedPath] page, by
+   * identity alone, carrying the [originPath] page it sits on and its [originIndex] there.
+   */
+  fun buildLinked(linkedPath: String, trackId: String, originPath: String, originIndex: Int) =
+    "${build(linkedPath, trackId)}&$CONTEXTUAL_FROM_PARAM=${Uri.encode(originPath)}" +
+      "&$CONTEXTUAL_FROM_INDEX_PARAM=$originIndex"
 
-    val uri = Uri.parse(path)
-    return uri.getQueryParameter(CONTEXTUAL_TRACK_PARAM)
+  /**
+   * The contextual path [path]'s track has on the page it was tapped on, or null when [path] was
+   * not built by [buildLinked].
+   */
+  fun extractOrigin(path: String): String? {
+    val trackId = extractTrackId(path) ?: return null
+    val origin = contextualValue(CONTEXTUAL_FROM_PARAM, path) ?: return null
+    val index =
+      contextualValue(CONTEXTUAL_FROM_INDEX_PARAM, path)?.toIntOrNull()?.takeIf { it >= 0 }
+    return build(origin, trackId, index)
   }
 
+  /** The decoded `__trackId`, or null when [path] is not contextual. */
+  fun extractTrackId(path: String): String? = contextualValue(CONTEXTUAL_TRACK_PARAM, path)
+
+  /**
+   * The track identity carried by [mediaId]: its decoded `__trackId` when contextual, else
+   * [mediaId].
+   */
+  fun trackIdOf(mediaId: String): String = extractTrackId(mediaId) ?: mediaId
+
   /** The `__index`, or null when [path] is not contextual or its index is missing or negative. */
-  fun extractIndex(path: String): Int? {
+  fun extractIndex(path: String): Int? =
+    contextualValue(CONTEXTUAL_INDEX_PARAM, path)?.toIntOrNull()?.takeIf { it >= 0 }
+
+  /**
+   * [path] cut at its first `?`: what precedes it, and the `name=value` pairs after it as written.
+   */
+  private fun splitQuery(path: String): Pair<String, List<String>>? {
+    val mark = path.indexOf('?')
+    if (mark < 0) {
+      return null
+    }
+    return path.substring(0, mark) to path.substring(mark + 1).split('&')
+  }
+
+  /** The percent-decoded value of [name] in a contextual [path]; null when there is none. */
+  private fun contextualValue(name: String, path: String): String? {
     if (!isContextual(path)) {
       return null
     }
-
-    val raw = Uri.parse(path).getQueryParameter(CONTEXTUAL_INDEX_PARAM) ?: return null
-    return raw.toIntOrNull()?.takeIf { it >= 0 }
+    val prefix = "$name="
+    val pair = splitQuery(path)?.second?.firstOrNull { it.startsWith(prefix) } ?: return null
+    return Uri.decode(pair.substring(prefix.length))
   }
 
   /**
-   * Joins [baseUrl] and [path] with exactly one slash. Returns [path] unchanged when it is already
-   * an http(s) URL or [baseUrl] is null.
+   * Joins [baseUrl] and [path] with exactly one slash. Returns [path] unchanged when it has a URI
+   * scheme (`content:`, `file:`, `HTTPS:`, …), starts with `//` or [baseUrl] is null.
    */
   fun buildUrl(baseUrl: String?, path: String): String {
-    if (path.startsWith("http://") || path.startsWith("https://")) {
-      return path
-    }
-
-    if (baseUrl == null) {
+    if (baseUrl == null || isAbsoluteUrl(path)) {
       return path
     }
 
@@ -133,4 +164,17 @@ object BrowserPathHelper {
     val normalizedPath = path.trimStart('/')
     return "$normalizedBase$normalizedPath"
   }
+
+  private fun isAbsoluteUrl(url: String): Boolean = ABSOLUTE_URL.containsMatchIn(url)
+
+  /** An http(s) URL, which plays as it is. */
+  fun isHttpUrl(mediaId: String): Boolean =
+    mediaId.startsWith("http://") || mediaId.startsWith("https://")
+
+  /** A mediaId that is neither blank, a browse path, nor an http(s) URL: a track's `id` alone. */
+  fun isBareId(mediaId: String): Boolean =
+    mediaId.isNotBlank() && !mediaId.startsWith("/") && !isHttpUrl(mediaId)
+
+  /** Whether [url] is a `data:` URL, whose bytes are the URL itself. */
+  fun isDataUrl(url: String): Boolean = url.startsWith("data:", ignoreCase = true)
 }

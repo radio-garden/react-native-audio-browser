@@ -127,9 +127,9 @@ _Avoid_: Leaf, Song, Media.
 
 ### Identity
 
-What makes two Tracks the same item: the Track's `id` when set (non-empty), falling back to its `src`. Android also treats a whitespace-only `id` as unset, while JS and iOS don't, so never send one.
+What makes two Tracks the same item: the Track's `id` when set (non-blank), falling back to its `src`.
 
-The single comparison rule everywhere Tracks are compared — favorites matching, the CarPlay / Android Auto now-playing row indicator, section scoping and skip-in-place, and contextual queue re-expansion. Compared whole: never a substring, never parsed out of a URL. A Browsable-only Track has no Identity — it is addressed by its **Path**.
+The single comparison rule everywhere Tracks are compared — favorites matching, the CarPlay now-playing row indicator, section scoping and skip-in-place, and contextual queue re-expansion. Compared whole: never a substring, never parsed out of a URL. A Browsable-only Track has no Identity — it is addressed by its **Path**.
 
 _Avoid_: key, uid (a consumer-side concept).
 
@@ -144,6 +144,8 @@ _Avoid_: contextual URL in new prose (legacy alias in code comments), deep link.
 ### Section
 
 A titled, styled group of Tracks within a resolved page — the unit of queue scope, declared, not derived and never rendering-dependent (ADR 0010).
+
+A tap on one of its tracks queues its own `children`, or, with `queue: 'path'`, the page its `path` links to: a preview section then queues the full list it previews (ADR 0015).
 
 A page's canonical shape is `sections`; a plain `children` list is authoring sugar for one untitled Section. Its **Style** block declares the requested presentation; each surface renders its nearest supported form.
 
@@ -246,6 +248,12 @@ The display metadata surfaced on lockscreen / notification / CarPlay / Android A
 On iOS and Android, three layers sit above it, highest first: a transient flash (`flashNowPlaying()`), the `nowPlaying` formatter set in `setupPlayer()`, and an override (`updateNowPlaying()`). Each sets only the lines it returns. On web there is only the override; a flash replaces it for its duration and clears it on revert.
 
 _Avoid_: Lockscreen info, Notification info, Media metadata.
+
+### Restore
+
+Loading the persisted session as the **Queue** when the Player is set up with `restore`, paused and unprepared: the Active Track it was persisted with, current in the queue its **Contextual Path** expands to now, else in the queue it was persisted with. Nothing loads until a play. A Resume plays a persisted session instead, on a system request (Siri, a Bluetooth play, a head unit).
+
+_Avoid_: Resume (which plays), rehydrate.
 
 ### Remote Output
 
@@ -409,7 +417,7 @@ An app-imposed block on browsing and **Search** from External Surfaces, set with
 
 While a Gate is up, **Tab**s stay visible, but a gated browse level shows a single message in place of its content: a full-page view on CarPlay, a list tile on Android Auto. A gated search on Android Auto shows the same tile as its only result; a gated voice play-from-search (Siri, Google Assistant, including from the phone) is refused.
 
-An optional resolver decides per request, by browse path or search query, whether that request is gated. If the resolver throws, the request is gated. The **Player**, the **Queue**, and **Now Playing** are unaffected: a Gate blocks _finding_ content, never _hearing_ it.
+An optional resolver decides per request, by browse path or search query, whether that request is gated. If the resolver throws, the request is gated. A resolver can be given per request kind (`{ search: … }`); a request of a kind it is not given is decided natively, as by a Gate without a resolver, and never crosses to JS. The **Player**, the **Queue**, and **Now Playing** are unaffected: a Gate blocks _finding_ content, never _hearing_ it. The one exception is the resolver's own: on iOS it is also asked about the tracks a Siri request is about to play (a resume, or a voice search's results), and can refuse them. A Gate without a resolver, or with one that does not resolve `play`, never does.
 
 _Avoid_: Browse Gate (its former name, still on the internal iOS type `BrowseGate`), Paywall (one app's reason for a gate, not the concept), error page (a gate is deliberate app state, not a `NavigationError`), lock screen (that's an External Surface).
 
@@ -443,7 +451,7 @@ _Avoid_: Browse Gate (its former name, still on the internal iOS type `BrowseGat
 
   A Track may carry both, but surfaces currently treat that as playable — `src` wins; see **Playable**. When in doubt: ask "do I navigate into this or stream this?"
 
-- _`id` is the Playable Track's Identity when present._ A Track's **Identity** is its `id` when set (non-empty), falling back to its `src` — one rule, applied at every comparison site (favorites, the now-playing row indicator, section scoping, skip-in-place, contextual queue re-expansion).
+- _`id` is the Playable Track's Identity when present._ A Track's **Identity** is its `id` when set (non-empty), falling back to its `src` — one rule, applied at every comparison site (favorites, the CarPlay now-playing row indicator, section scoping, skip-in-place, contextual queue re-expansion).
 
   The fallback is per-Track, not per-comparison: a Track carrying an `id` compares by that id alone, so a row with an `id` never matches a track that only has a `src` — mixed id-presence never matches. Assign ids consistently, everywhere or nowhere.
 

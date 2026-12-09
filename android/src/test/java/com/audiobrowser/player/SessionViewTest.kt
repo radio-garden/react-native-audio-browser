@@ -11,15 +11,18 @@ import androidx.media3.session.legacy.PlaybackStateCompat
 import androidx.media3.session.legacyState
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
+import com.audiobrowser.loopbackServerSocket
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
+import com.audiobrowser.refusedUrl
 import com.audiobrowser.silentWavBytes
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.PlaybackState
 import java.io.IOException
-import java.net.ServerSocket
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,7 +30,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -37,7 +39,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * What the session tells legacy controllers (Android Auto, Bluetooth, the system UI) for each state
@@ -66,7 +67,7 @@ class SessionViewTest {
 
   @Test
   fun `a cancelled retry reads paused`() {
-    play(RetryPolicy.Infinite())
+    play(endlessRetry)
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
 
     player.pause()
@@ -87,7 +88,7 @@ class SessionViewTest {
   fun `an error a rebuild dropped reads paused`() {
     failTerminally()
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(PlaybackState.ERROR, player.playbackState)
@@ -106,7 +107,7 @@ class SessionViewTest {
 
   @Test
   fun `a stop after a cancelled retry reads idle`() {
-    play(RetryPolicy.Infinite())
+    play(endlessRetry)
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
     idleUntil("an idle engine") { player.exoPlayer.playbackState == MediaPlayer.STATE_IDLE }
@@ -122,7 +123,7 @@ class SessionViewTest {
     play(RetryPolicy.Default, folder.silentWavUri(Duration.ofMillis(500)))
     idleUntil("ENDED") { player.playbackState == PlaybackState.ENDED }
 
-    player.setup(PlayerSetupOptions(maxBuffer = 120_000.0))
+    player.setup(PlayerSetupOptions(maxBufferMs = 120_000.0))
     shadowOf(Looper.getMainLooper()).idle()
 
     assertEquals(MediaPlayer.STATE_IDLE, player.exoPlayer.playbackState)
@@ -138,8 +139,8 @@ class SessionViewTest {
   }
 
   @Test
-  fun `a reconnect attempt tells the session nothing it was already told`() {
-    val server = ServerSocket(0)
+  fun `a reconnect attempt's events tell the session nothing it was already told`() {
+    val server = loopbackServerSocket()
     val connections = AtomicInteger()
     val drop = CountDownLatch(1)
     // Serves five seconds of a stream until the drop, then ends each connection unanswered.
@@ -164,7 +165,7 @@ class SessionViewTest {
       }
     }
     try {
-      play(RetryPolicy.Infinite(), "http://127.0.0.1:${server.localPort}/live", live = true)
+      play(endlessRetry, "http://127.0.0.1:${server.localPort}/live", live = true)
       idleUntil("PLAYING") { player.playbackState == PlaybackState.PLAYING }
       drop.countDown()
       // Stands in for the drop, which the engine never reads: its disabled audio track stops it
@@ -182,7 +183,9 @@ class SessionViewTest {
         }
       )
 
-      idleUntil("three more reconnects") { connections.get() >= 4 }
+      idleUntil("three more reconnects", clockStep = Duration.ofMillis(100)) {
+        connections.get() >= 4
+      }
 
       assertEquals(PlaybackState.BUFFERING, player.playbackState)
       assertEquals(0, states())
@@ -197,15 +200,15 @@ class SessionViewTest {
     idleUntil("a terminal error") { player.playbackState == PlaybackState.ERROR }
   }
 
-  private fun play(
-    retryPolicy: RetryPolicy,
-    src: String = "https://127.0.0.1:9/stream",
-    live: Boolean? = null,
-  ) {
+  private fun play(retryPolicy: RetryPolicy, src: String = refusedUrl(), live: Boolean? = null) {
     goOnline(context)
     player.setup(PlayerSetupOptions(retryPolicy = retryPolicy))
     player.setCallbacks(callbacks)
-    session = MediaSession.Builder(context, player.forwardingPlayer).build()
+    // Media3's 3 s re-sends run while the engine loads: a slow connection adds them to the counts.
+    session =
+      MediaSession.Builder(context, player.forwardingPlayer)
+        .setPeriodicPositionUpdateEnabled(false)
+        .build()
     player.setMediaSession(session)
     player.exoPlayer.trackSelectionParameters =
       player.exoPlayer.trackSelectionParameters
@@ -219,16 +222,15 @@ class SessionViewTest {
     player.play()
   }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, exo ${player.exoPlayer.playbackState}"
-        )
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(
+    what: String,
+    clockStep: Duration = Duration.ofMillis(10),
+    condition: () -> Boolean,
+  ) =
+    sharedIdleUntil(
+      what,
+      clockStep = clockStep,
+      describe = { "${player.playbackState}, exo ${player.exoPlayer.playbackState}" },
+      condition = condition,
+    )
 }
