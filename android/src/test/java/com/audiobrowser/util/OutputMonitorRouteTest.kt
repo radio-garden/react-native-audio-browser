@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import com.margelo.nitro.audiobrowser.Output
 import com.margelo.nitro.audiobrowser.OutputType
+import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -51,10 +52,12 @@ class OutputMonitorRouteTest {
     val callback = ArgumentCaptor.forClass(AudioDeviceCallback::class.java)
     verify(audioManager).registerAudioDeviceCallback(callback.capture(), any(Handler::class.java))
     callback.value.onAudioDevicesAdded(arrayOf())
+    idle()
     assertEquals(OutputType.HEADPHONES, emitted.last().type)
 
     route(audioManager, device(AudioDeviceInfo.TYPE_REMOTE_SUBMIX, "remote-submix"))
     callback.value.onAudioDevicesRemoved(arrayOf())
+    idle()
 
     assertEquals(phoneSpeaker, emitted.last())
     assertEquals(phoneSpeaker, monitor.current)
@@ -154,7 +157,7 @@ class OutputMonitorRouteTest {
   private fun monitorOf(audioManager: AudioManager): OutputMonitor {
     val context = mock(Context::class.java)
     `when`(context.getSystemService(Context.AUDIO_SERVICE)).thenReturn(audioManager)
-    return OutputMonitor(context)
+    return OutputMonitor(context, Executor(Runnable::run))
   }
 
   private fun idle() = shadowOf(Looper.getMainLooper()).idle()
