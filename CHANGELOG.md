@@ -1,3 +1,14 @@
+## [1.0.0-next.39](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.38...v1.0.0-next.39) (2026-12-09)
+
+### Bug Fixes
+
+* **web:** clear the navigation error when a refresh reloads the page ([48f9bd6](https://github.com/radio-garden/react-native-audio-browser/commit/48f9bd6378269afe16d334625c46ca5cd89a4392))
+* **web:** keep the content while a refresh reloads the page ([2743048](https://github.com/radio-garden/react-native-audio-browser/commit/274304828c53daf43974b6df6ff986ba1583a3d6)), closes [#351](https://github.com/radio-garden/react-native-audio-browser/issues/351)
+
+### Code Refactors
+
+* **web:** leave clearing the navigation error to navigate ([5dafe36](https://github.com/radio-garden/react-native-audio-browser/commit/5dafe36aac1220e2680e774b88f06205fda70aac))
+
 ## [1.0.0-next.38](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.37...v1.0.0-next.38) (2026-12-09)
 
 ### Bug Fixes
