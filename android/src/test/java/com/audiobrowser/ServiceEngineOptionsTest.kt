@@ -1,6 +1,8 @@
 package com.audiobrowser
 
+import android.content.ComponentName
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -9,13 +11,24 @@ import com.audiobrowser.model.EngineOptionsStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
 import com.audiobrowser.player.Player
+import com.audiobrowser.sonos.SonosOutputs
+import com.audiobrowser.sonos.SonosRouteProviderService
+import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams as NowPlayingFormatter
+import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.Mockito.never
+import org.mockito.Mockito.spy
+import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
@@ -23,6 +36,12 @@ import org.robolectric.RuntimeEnvironment
 class ServiceEngineOptionsTest {
   private val appOptions =
     PlayerSetupOptions(maxBufferMs = 120_000.0, retryPolicy = RetryPolicy.Infinite())
+
+  @After
+  fun tearDown() {
+    RemoteOutputs.setEnabled(RuntimeEnvironment.getApplication(), false, emptyMap())
+    SonosOutputs.selected?.let(SonosOutputs::unselect)
+  }
 
   @Test
   fun `a recreated service builds its engine from the options the app last set up`() {
@@ -130,6 +149,119 @@ class ServiceEngineOptionsTest {
       assertFalse(player.exoPlayer.isReleased)
     } finally {
       player.destroy()
+    }
+  }
+
+  @Test
+  fun `a recreated service and connect before setup keep Sonos enabled until setup disables it`() {
+    val context = RuntimeEnvironment.getApplication()
+    val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val sonosOptions =
+      appOptions.copy(
+        remoteOutputs =
+          RemoteOutputsOptions(cast = null, castReceiverApplicationId = null, sonos = true)
+      )
+    buildService().apply { get().player.setup(sonosOptions) }.destroy()
+    assertEquals(
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+
+    val controller = buildService()
+    try {
+      val player = controller.get().player
+      assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        context.packageManager.getComponentEnabledSetting(component),
+      )
+
+      player.setupForModule(null)
+      assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        context.packageManager.getComponentEnabledSetting(component),
+      )
+
+      player.setup(appOptions)
+      assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        context.packageManager.getComponentEnabledSetting(component),
+      )
+    } finally {
+      controller.destroy()
+    }
+  }
+
+  @Test
+  fun `setupFromStore and connect before setup make no PackageManager calls for Sonos`() {
+    val context = RuntimeEnvironment.getApplication()
+    EngineOptionsStore.save(context, appOptions)
+    SonosOutputs.setEnabled(context, true)
+    val spiedPm = spy(context.packageManager)
+    val player = Player(contextWithPackageManager(context, spiedPm))
+    try {
+      player.setupFromStore()
+      player.setupForModule(null)
+    } finally {
+      player.destroy()
+    }
+
+    verify(spiedPm, never()).setComponentEnabledSetting(any(), anyInt(), anyInt())
+    verify(spiedPm, never()).getComponentEnabledSetting(any())
+  }
+
+  @Test
+  fun `setupFromStore with an empty store makes no PackageManager calls for Sonos`() {
+    val context = RuntimeEnvironment.getApplication()
+    assertNull(EngineOptionsStore.load(context))
+    val spiedPm = spy(context.packageManager)
+    val player = Player(contextWithPackageManager(context, spiedPm))
+    try {
+      player.setupFromStore()
+    } finally {
+      player.destroy()
+    }
+
+    verify(spiedPm, never()).setComponentEnabledSetting(any(), anyInt(), anyInt())
+    verify(spiedPm, never()).getComponentEnabledSetting(any())
+  }
+
+  private fun contextWithPackageManager(context: ContextWrapper, packageManager: PackageManager) =
+    object : ContextWrapper(context) {
+      override fun getApplicationContext() = this
+
+      override fun getPackageManager() = packageManager
+    }
+
+  @Test
+  fun `setupForModule without options resets now-playing while keeping engine and remote outputs`() {
+    val context = RuntimeEnvironment.getApplication()
+    val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val controller = buildService()
+    try {
+      val player = controller.get().player
+      player.setup(
+        appOptions.copy(
+          autoUpdateNowPlayingMetadata = false,
+          nowPlayingMetadataFormatter = NowPlayingFormatter { error("unused") },
+          remoteOutputs =
+            RemoteOutputsOptions(cast = null, castReceiverApplicationId = null, sonos = true),
+        )
+      )
+      val engine = player.exoPlayer
+      val sessionPlayer = player.sessionPlayer
+
+      player.setupForModule(null)
+
+      assertTrue(player.nowPlaying.enabled)
+      assertNull(player.nowPlaying.formatter)
+      assertSame(engine, player.exoPlayer)
+      assertSame(sessionPlayer, player.sessionPlayer)
+      assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        context.packageManager.getComponentEnabledSetting(component),
+      )
+    } finally {
+      controller.destroy()
     }
   }
 }

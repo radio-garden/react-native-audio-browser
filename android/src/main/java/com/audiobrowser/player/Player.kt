@@ -610,27 +610,32 @@ internal constructor(
   /**
    * Builds the first engine from the options the app last set up, else the defaults. Stored options
    * the engine fails to build from fall back to the defaults, so the app's own setup reports it;
-   * the defaults replace them in the store unless the cache folder was locked.
+   * the defaults replace them in the store unless the cache folder was locked. Leaves remote
+   * outputs untouched until [setup] runs.
    */
   fun setupFromStore() {
-    val stored = EngineOptionsStore.load(context) ?: return setup(PlayerSetupOptions())
+    val stored = EngineOptionsStore.load(context) ?: return setupEngine(PlayerSetupOptions())
     try {
-      setup(stored)
+      setupEngine(stored)
     } catch (e: Exception) {
       Timber.w(e, "Could not build the engine from the stored options; building the defaults")
       // A first build that failed past the engine's construction leaves that engine unreleased.
       if (::exoPlayer.isInitialized) exoPlayer.release()
-      setup(PlayerSetupOptions())
+      setupEngine(PlayerSetupOptions())
       // The previous engine's cache not yet released: the app's options stay for the next start.
       if (e is CacheFolderLockedException) EngineOptionsStore.save(context, stored)
     }
   }
 
   /**
-   * The module's setup at connect. Before its setupPlayer, [options] is null and the engine keeps
-   * the options it was built from, while a reloaded runtime's formatter and remote outputs go.
+   * The module's setup at connect. Before its setupPlayer, [options] is null: the engine and remote
+   * outputs stay as they are, while a reloaded runtime's now-playing options reset.
    */
-  fun setupForModule(options: PlayerSetupOptions?) = setup(options ?: engineOptions)
+  fun setupForModule(options: PlayerSetupOptions?) {
+    if (options != null) return setup(options)
+    nowPlaying.enabled = true
+    nowPlaying.formatter = null
+  }
 
   /**
    * Builds the ExoPlayer on the first call, and rebuilds it only when the engine options changed. A
@@ -646,10 +651,14 @@ internal constructor(
         { params -> f.invoke(params).awaitOrTimeout() }
       }
 
+    setupEngine(setupOptions)
+    if (remoteOutputs.apply(setupOptions.remoteOutputs, exoPlayer)) attachSessionPlayer()
+  }
+
+  private fun setupEngine(setupOptions: PlayerSetupOptions) {
     deferredSetup =
       setupOptions.takeIf { !::engineOptions.isInitialized || it.engineOptions() != engineOptions }
     rebuildIfDue()
-    if (remoteOutputs.apply(setupOptions.remoteOutputs, exoPlayer)) attachSessionPlayer()
   }
 
   /**

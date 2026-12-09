@@ -48,10 +48,13 @@ internal object SonosOutputs {
       )
     }
     val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val isEnabled =
+      context.packageManager.getComponentEnabledSetting(component) ==
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    if (isEnabled == enabled) return
     val state =
       if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
       else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-    if (context.packageManager.getComponentEnabledSetting(component) == state) return
     context.packageManager.setComponentEnabledSetting(
       component,
       state,
