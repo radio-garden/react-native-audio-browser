@@ -1,3 +1,10 @@
+## [1.0.0-next.41](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.40...v1.0.0-next.41) (2026-12-10)
+
+### Bug Fixes
+
+* **android:** move SystemVolumeMonitor AudioManager reads off main thread ([ffe3d0e](https://github.com/radio-garden/react-native-audio-browser/commit/ffe3d0ea5ce4f5c6b24283ff96564b2f4adb061f))
+* **android:** skip remote outputs teardown during Player.setupFromStore ([4ac0a8c](https://github.com/radio-garden/react-native-audio-browser/commit/4ac0a8c9c47b87e9a9a97bfd7e46ad5011ab4fc5))
+
 ## [1.0.0-next.40](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.39...v1.0.0-next.40) (2026-12-10)
 
 ### Bug Fixes
