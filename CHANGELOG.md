@@ -1,3 +1,11 @@
+## [1.0.0-next.40](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.39...v1.0.0-next.40) (2026-12-10)
+
+### Bug Fixes
+
+* **web:** keep the latest track selection when an earlier one resolves last ([6efe45a](https://github.com/radio-garden/react-native-audio-browser/commit/6efe45a350d56393682bcd3fff41643ca17c6713))
+* **web:** record the queue's source path only when its expansion applies ([004cfea](https://github.com/radio-garden/react-native-audio-browser/commit/004cfead3b3a449778b74d0d39f98605ec107d22))
+* **web:** skip the initial navigation when there is nothing to browse ([37d2cef](https://github.com/radio-garden/react-native-audio-browser/commit/37d2cef2e81455dc744293fdce614d72fbae0e62))
+
 ## [1.0.0-next.39](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.38...v1.0.0-next.39) (2026-12-09)
 
 ### Bug Fixes
