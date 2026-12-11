@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Binder
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CacheBitmapLoader
@@ -56,6 +58,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   lateinit var player: Player
   private val binder = LocalBinder()
   private val scope = MainScope()
+  private val foregroundHold = ForegroundHold(this)
   private lateinit var mediaSession: MediaLibrarySession
   private lateinit var imageLoader: ImageLoader
 
@@ -68,6 +71,12 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
    * service, so a task removal keeps the player.
    */
   private var moduleBound = false
+
+  /**
+   * Media3's queued `MSG_USER_ENGAGED_TIMEOUT` survives `setForegroundServiceTimeoutMs(0)`, so
+   * notification updates stay suppressed after `onTaskRemoved` until playback resumes.
+   */
+  private var suppressNotificationUntilPlay = false
 
   private var stopFollowingCar: (() -> Unit)? = null
 
@@ -106,7 +115,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       )
 
     player.coilBitmapLoader = coilBitmapLoader
-    player.onPlaybackResumptionFailed = { releasePlaceholder() }
+    player.onPlaybackResumptionFailed = { foregroundHold.releasePlaceholder() }
 
     // ArtworkContentProvider reads the holder to serve browse artwork to Android Auto and AAOS over
     // content:// URIs.
@@ -169,28 +178,84 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       .metaData
       ?.getBoolean(PERIODIC_POSITION_UPDATES, true) ?: true
 
+  @OptIn(UnstableApi::class)
+  private fun hasMedia3ForegroundBelowApi29(): Boolean =
+    Build.VERSION.SDK_INT < 29 &&
+      isPlaybackOngoing &&
+      player.currentTrack != null &&
+      !player.restoredUnprepared &&
+      !suppressNotificationUntilPlay
+
+  @OptIn(UnstableApi::class)
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     Timber.d("onStartCommand: action=${intent?.action}")
 
-    intent
-      ?.takeIf { it.action == "android.media.action.MEDIA_PLAY_FROM_SEARCH" }
-      ?.let { searchIntent ->
+    if (!scope.isActive) {
+      if (intent?.isForegroundStartIntent() == true) {
+        foregroundHold.dismissForegroundStart()
+      }
+      stopSelf(startId)
+      return START_NOT_STICKY
+    }
+
+    return when {
+      intent?.isMedia3StartSelf() == true -> {
+        if (isForeground() || foregroundHold.isPlaceholderActive) {
+          // Pass null to super so Media3's uid check never runs stopSelfSafely() when a stale
+          // startSelfIntent from a previous instance arrives ahead of this instance's own.
+          super.onStartCommand(null, flags, startId)
+        } else if (player.playWhenReady || hasMedia3ForegroundBelowApi29()) {
+          foregroundHold.holdForeground(recordFailure = false)
+          super.onStartCommand(null, flags, startId)
+        } else {
+          foregroundHold.dismissForegroundStart()
+          if (player.currentTrack == null || player.restoredUnprepared || !isPlaybackOngoing) {
+            stopSelf(startId)
+          }
+          START_NOT_STICKY
+        }
+      }
+
+      intent?.action == "android.media.action.MEDIA_PLAY_FROM_SEARCH" -> {
         val searchParams =
           SearchParamsFactory.fromPlayFromSearch(
-            searchIntent.getStringExtra(SearchManager.QUERY) ?: "",
-            searchIntent.extras,
+            intent.getStringExtra(SearchManager.QUERY) ?: "",
+            intent.extras,
           )
         Timber.d("MEDIA_PLAY_FROM_SEARCH intent received: $searchParams")
         // A search that plays has waited for AudioBrowser, whose MediaBrowser connecting hands
         // the notification to Media3.
-        playInForeground(scope, startId, hasMedia = { player.currentTrack != null }) {
+        foregroundHold.playInForeground(
+          scope,
+          startId,
+          hasMedia = { player.currentTrack != null },
+        ) {
           player.playFromSearch(searchParams)
         }
+        super.onStartCommand(intent, flags, startId)
       }
-    // Released by Media3's update after the play request, or by a failed resumption.
-    if (intent?.isForegroundStartKey() == true) holdForeground()
 
-    return super.onStartCommand(intent, flags, startId)
+      else -> {
+        // Released by Media3's update after the play request, or by a failed resumption.
+        if (intent?.isForegroundStartKey() == true) {
+          foregroundHold.holdForeground()
+        } else if (
+          Build.VERSION.SDK_INT in 26..30 &&
+            intent?.action == Intent.ACTION_MEDIA_BUTTON &&
+            !isForeground() &&
+            !foregroundHold.isPlaceholderActive
+        ) {
+          // On API 26-30, MediaSessionLegacyStub routes all ACTION_MEDIA_BUTTON events via
+          // PendingIntent.getForegroundService.
+          if (player.playWhenReady || hasMedia3ForegroundBelowApi29()) {
+            foregroundHold.holdForeground(recordFailure = false)
+          } else {
+            foregroundHold.dismissForegroundStart()
+          }
+        }
+        super.onStartCommand(intent, flags, startId)
+      }
+    }
   }
 
   override fun onBind(intent: Intent?): IBinder? {
@@ -231,11 +296,12 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
           }
         if (carConnected) {
           Timber.d("A car is connected - pausing instead of stopping")
+          suppressNotificationUntilPlay = true
           player.pause()
-          stopForeground(STOP_FOREGROUND_REMOVE)
+          detachSessionNotification(keepSession = true)
         } else {
           Timber.d("No car connected - stopping playback, moduleBound = $moduleBound")
-          stopPlaybackAndRemoveNotification()
+          stopPlaybackAndRemoveNotification(keepSession = moduleBound)
           // Ends a waiting play-from-search, also while AudioBrowser is bound.
           scope.coroutineContext.cancelChildren()
           // AudioBrowser keeps the player. Otherwise tear down now: a media controller still bound
@@ -251,14 +317,36 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     }
   }
 
-  private fun stopPlaybackAndRemoveNotification() {
+  private fun stopPlaybackAndRemoveNotification(keepSession: Boolean) {
     // Before clear(), which leaves no track to save.
     player.playbackStateStore.stopPeriodicSave()
     // Before stop(), while a mid-ramp fade can still restore the volume.
     player.sleepTimer.clear()
+    suppressNotificationUntilPlay = true
     player.clear()
     player.stop()
-    stopForeground(STOP_FOREGROUND_REMOVE)
+    detachSessionNotification(keepSession)
+  }
+
+  /**
+   * Synchronously runs Media3's `removeNotification()`, invalidating any in-flight bitmap callback
+   * before it can call `startForegroundService()`.
+   */
+  @OptIn(UnstableApi::class)
+  private fun detachSessionNotification(keepSession: Boolean) {
+    if (!::mediaSession.isInitialized || !isSessionAdded(mediaSession)) {
+      foregroundHold.stopForeground()
+      return
+    }
+    // Zero the timeout before removeSession(), whose synchronous MediaController disconnect runs
+    // shouldRunInForeground() and would otherwise arm Media3's 10-minute foreground timeout.
+    setForegroundServiceTimeoutMs(0)
+    removeSession(mediaSession)
+    super.onUpdateNotificationAsync(mediaSession, false)
+    foregroundHold.onMedia3NotificationUpdated()
+    if (keepSession) {
+      addSession(mediaSession)
+    }
   }
 
   // A restore that has not played posts no notification, car or not; a play may reach Media3
@@ -270,10 +358,27 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     session: MediaSession,
     startInForegroundRequired: Boolean,
   ): ListenableFuture<Void?> {
+    if (!scope.isActive) return Futures.immediateVoidFuture()
+    if (suppressNotificationUntilPlay) {
+      if (!player.playWhenReady) return Futures.immediateVoidFuture()
+      suppressNotificationUntilPlay = false
+      setForegroundServiceTimeoutMs(DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS)
+    }
     if (player.restoredUnprepared && !startInForegroundRequired) {
       return Futures.immediateVoidFuture()
     }
-    return super.onUpdateNotificationAsync(session, startInForegroundRequired)
+    val future = super.onUpdateNotificationAsync(session, startInForegroundRequired)
+    val clearPlaceholder = {
+      if (runCatching { Futures.getDone(future) }.isSuccess) {
+        foregroundHold.onMedia3NotificationUpdated()
+      }
+    }
+    if (future.isDone) {
+      clearPlaceholder()
+    } else {
+      future.addListener(clearPlaceholder, ContextCompat.getMainExecutor(this))
+    }
+    return future
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -310,6 +415,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   }
 
   /** Idempotent: a swipe's shutdown runs it, and onDestroy runs it again. */
+  @OptIn(UnstableApi::class)
   private fun tearDown() {
     // Before player.destroy(), so no in-flight artwork load reaches a destroyed player.
     artworkProviderDeps?.let {
@@ -319,7 +425,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     artworkProviderDeps = null
     stopFollowingCar?.invoke()
     stopFollowingCar = null
-    if (::mediaSession.isInitialized) mediaSession.release()
+    if (::mediaSession.isInitialized) {
+      detachSessionNotification(keepSession = false)
+      mediaSession.release()
+    }
     player.destroy()
     scope.cancel()
   }
