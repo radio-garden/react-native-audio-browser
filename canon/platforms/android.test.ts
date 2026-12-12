@@ -811,6 +811,62 @@ android('TappedListQueueTest › a tap on an already-subscribed list queues its 
 android('TappedListQueueTest › tapping the second copy of a duplicate track with an id queues that copy\'s section and index', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapHubTest.kt
+ *
+ * @canon spec-a-tap-attaches-only-while-a-consumer-is-subscribed
+ */
+android('AudioTapHubTest › tap attaches only while a consumer is subscribed', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapHubTest.kt
+ *
+ * @canon spec-a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change
+ */
+android('AudioTapHubTest › consumer sees prepare before buffers and reset on stream change', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapHubTest.kt
+ *
+ * @canon spec-a-superseded-stream-cannot-deliver-to-its-successor
+ */
+android('AudioTapHubTest › superseded stream cannot deliver to its successor', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapHubTest.kt
+ *
+ * @canon spec-multiple-consumers-share-one-tap
+ */
+android('AudioTapHubTest › multiple consumers share one tap with read-only isolated buffer views', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapHubTest.kt
+ *
+ * @canon spec-buffers-deliver-off-the-audio-thread-in-order
+ */
+android('AudioTapHubTest › buffers deliver off the audio thread in stream order', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapProcessorTest.kt
+ *
+ * @canon spec-tapped-pcm-is-independent-of-player-volume
+ */
+android('AudioTapProcessorTest › tapped pcm stays full scale while DefaultAudioSink applies volume downstream', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapProcessorTest.kt
+ *
+ * @canon spec-a-consumer-sees-prepare-before-buffers-and-reset-on-stream-change
+ */
+android('AudioTapProcessorTest › DefaultAudioSink pause emits no reset while seek gapless switch end and stop reset', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/tap/AudioTapRingTest.kt
+ *
+ * @canon spec-a-slow-consumer-drops-overflow-frames-without-blocking-writes
+ */
+android('AudioTapRingTest › slow consumer drops overflow frames without blocking writes', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
  *
  * @canon spec-requests-during-a-run-share-it
