@@ -1,21 +1,69 @@
 ---
-description: 'Observe decoded PCM audio buffers from native iOS code while a stream plays, independent of player volume, for visualizers or speech recognition.'
+description: 'Observe decoded PCM audio buffers from native iOS or Android code while a stream plays, independent of player volume, for visualizers or speech recognition.'
 ---
 
-# Audio Tap (iOS)
+# Audio Tap (iOS & Android)
 
-Native iOS code in your host app can observe the active stream's decoded LPCM
-samples without modifying playback or attaching its own `AVAudioMix`. The tap
-attaches lazily only when at least one consumer is subscribed, and stays inert
-until the app and library are built with **Xcode 27** and run on **iOS 27.0+**.
+Native iOS and Android code in your host app can observe the active stream's
+decoded LPCM samples without replacing the player or disturbing playback.
 
-::: warning Availability
+- **Android** — works across every API level the library targets via a
+  pass-through Media3 `AudioProcessor` installed in ExoPlayer's
+  `DefaultAudioSink`. While a consumer is subscribed, audio offload
+  (`AUDIO_OFFLOAD_MODE_ENABLED`) is temporarily disabled so decoded PCM flows
+  through the processor pipeline, and restored once the last consumer cancels.
+- **iOS** — attaches lazily only when at least one consumer is subscribed, and
+  stays inert until the app and library are built with **Xcode 27** and run on
+  **iOS 27.0+**.
+
+::: warning iOS availability
 Below Xcode 27 or on iOS 26 and earlier, `AudioTap.isSupported` (Objective-C:
 `RNABAudioTap.isSupported`) is `false` and `subscribe` returns an inert token
-without touching playback.
+without touching playback. On Android, `AudioTap.isSupported` is always `true`.
 :::
 
-## Subscribing from native code
+## Subscribing on Android (Kotlin)
+
+Import `com.audiobrowser.tap.AudioTap`, `AudioTapConsumer`, `AudioTapFormat`,
+and `AudioTapSubscription`:
+
+```kotlin
+import com.audiobrowser.tap.AudioTap
+import com.audiobrowser.tap.AudioTapConsumer
+import com.audiobrowser.tap.AudioTapFormat
+import com.audiobrowser.tap.AudioTapSubscription
+import java.nio.ByteBuffer
+
+class TapObserver : AudioTapConsumer {
+  private var token: AudioTapSubscription? = null
+
+  fun start() {
+    token = AudioTap.subscribe(this)
+  }
+
+  fun stop() {
+    token?.cancel()
+    token = null
+  }
+
+  override fun onPrepare(format: AudioTapFormat) {
+    // Interleaved signed 16-bit native-order PCM (C.ENCODING_PCM_16BIT) before buffers arrive.
+  }
+
+  override fun onBuffer(buffer: ByteBuffer, presentationTimeUs: Long, droppedFrames: Int) {
+    // Read-only view on com.audiobrowser.audio-tap; each consumer gets its own position/limit.
+  }
+
+  override fun onReset() {
+    // End, track switch, stop, error, or seek.
+  }
+}
+```
+
+Retain the returned `AudioTapSubscription` token and call `cancel()` (or
+`close()`) when finished.
+
+## Subscribing on iOS (Objective-C / Swift)
 
 Which header you import depends on how your app links `AudioBrowser`:
 
@@ -61,22 +109,24 @@ cancelling the token detaches the tap once no consumers remain.
 
 ## Delivery semantics
 
-- **Delivery queue** — all three callbacks fire sequentially on the
-  `com.audiobrowser.audio-tap` serial dispatch queue, never on CoreAudio's render
-  thread.
-- **Read-only shared buffers** — every subscriber receives the same
-  `AVAudioPCMBuffer` instance; never mutate it in place, and avoid blocking the
-  delivery queue since one slow consumer can cause ring overflow (`droppedFrames`)
-  for all subscribers.
+- **Delivery queue / thread** — all three callbacks fire sequentially on the
+  dedicated `com.audiobrowser.audio-tap` queue (iOS) or daemon thread (Android),
+  never on CoreAudio's render thread or ExoPlayer's playback thread.
+- **Read-only shared buffers** — every subscriber receives the same decoded PCM
+  data (`AVAudioPCMBuffer` on iOS; independent read-only `ByteBuffer` views on
+  Android); never mutate it in place, and avoid blocking delivery since one slow
+  consumer can cause ring overflow (`droppedFrames`) for all subscribers.
 - **Volume-independent PCM** — tapped buffers hold full-scale decoded LPCM even
   when `volume` is `0` or a sleep-timer fade is running; speaker attenuation is
   applied downstream of the tap.
+- **Audio offload on Android** — offloaded playback bypasses Media3's audio
+  processors, so subscribing automatically switches `AUDIO_OFFLOAD_MODE_ENABLED`
+  off until the last consumer cancels.
 - **Lifecycle resets** — track switches, stops, errors, end-of-track, and
-  seeks trigger `audioTapDidReset` followed by a fresh
-  `audioTapDidPrepareFormat` when the next audio starts. Pausing produces a gap
-  with no reset.
+  seeks trigger a reset followed by a fresh prepare when the next audio starts.
+  Pausing produces a gap with no reset.
 
-## Converting to 16 kHz mono
+## Converting to 16 kHz mono (iOS)
 
 Speech recognizers expect 16 kHz mono Float32. Rebuild your `AVAudioConverter`
 from the tap's negotiated LPCM `AVAudioFormat` in `audioTapDidPrepare`, reset it
