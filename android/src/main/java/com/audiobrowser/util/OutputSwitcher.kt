@@ -22,17 +22,22 @@ object OutputSwitcher {
   internal fun open(
     context: Context,
     worker: Executor,
-    showSwitcher: (Context) -> Boolean = { MediaRouter2.getInstance(it).showSystemOutputSwitcher() },
+    showSwitcher: ((Context) -> Boolean)? = null,
   ) {
     val application = context.applicationContext
     worker.execute { openOnWorker(application, showSwitcher) }
   }
 
-  private fun openOnWorker(context: Context, showSwitcher: (Context) -> Boolean) {
+  private fun openOnWorker(context: Context, showSwitcher: ((Context) -> Boolean)?) {
     when {
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
         // False when it cannot be shown, e.g. no eligible routes.
-        val shown = runCatching { showSwitcher(context) }.getOrDefault(false)
+        val shown =
+          runCatching {
+              showSwitcher?.invoke(context)
+                ?: MediaRouter2.getInstance(context).showSystemOutputSwitcher()
+            }
+            .getOrDefault(false)
         if (!shown) openSettingsPanel(context)
       }
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> openSettingsPanel(context)
