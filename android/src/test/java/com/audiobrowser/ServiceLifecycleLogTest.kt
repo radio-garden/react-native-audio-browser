@@ -68,14 +68,27 @@ class ServiceLifecycleLogTest {
   }
 
   @Test
-  fun `a service created while another's session lives logs it as live`() {
+  fun `a service created while another's session lives logs it as live, then tears the other down`() {
     val earlier = buildService()
+    val svc = instanceOf(lines.first())
     lines.clear()
 
-    // Media3 refuses a second session with the same id; the line before the build still tells.
-    runCatching { buildService() }
+    val later = buildService()
 
-    assertEquals("onCreate live=1", events().first().substringAfter(' '))
+    val events = events()
+    val created = instanceOf(lines.first())
+    assertEquals(
+      listOf(
+        "$created onCreate live=1",
+        "$created tearing down $svc, never destroyed",
+        "$svc session released live=0",
+        "$svc player destroyed",
+        "$created player created",
+        "$created session built live=1",
+      ),
+      events,
+    )
+    later.destroy()
     earlier.destroy()
   }
 

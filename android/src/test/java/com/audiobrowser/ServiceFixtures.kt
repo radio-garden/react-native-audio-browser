@@ -17,7 +17,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 
 /** A created [Service], whose binding to HeadlessTaskService connects. */
-fun buildService(): ServiceController<Service> {
+fun buildService(): ServiceController<Service> = serviceController().create()
+
+/** A [Service] not yet created, whose binding to HeadlessTaskService connects once it is. */
+fun serviceController(): ServiceController<Service> {
   val application = RuntimeEnvironment.getApplication()
   // Robolectric connects an unregistered binding with a null ComponentName, which the
   // HeadlessTaskService connection's non-null parameter rejects.
@@ -26,7 +29,7 @@ fun buildService(): ServiceController<Service> {
       ComponentName(application, HeadlessTaskService::class.java),
       Binder(),
     )
-  return Robolectric.buildService(Service::class.java).create()
+  return Robolectric.buildService(Service::class.java)
 }
 
 /** The service's session, which it otherwise hands only to a connecting controller. */

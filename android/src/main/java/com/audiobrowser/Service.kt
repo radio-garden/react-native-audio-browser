@@ -89,6 +89,21 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     plantLogTree()
     logLifecycle("onCreate live=${ServiceLifecycleLog.liveSessions}")
 
+    // Media3 allows one session with an id per process, and only releasing it frees the id.
+    sessionHolder?.let { orphan ->
+      logLifecycle("tearing down ${orphan.lifecycleId}, never destroyed")
+      orphan.tearDown()
+    }
+    try {
+      create()
+    } catch (error: Throwable) {
+      tearDown()
+      throw error
+    }
+  }
+
+  @OptIn(UnstableApi::class)
+  private fun create() {
     player = Player(this)
     logLifecycle("player created")
     player.setupFromStore()
@@ -153,6 +168,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
         )
         .build()
     ServiceLifecycleLog.sessionBuilt(lifecycleId)
+    sessionHolder = this
 
     setListener(this)
     player.setMediaSession(mediaSession)
@@ -333,8 +349,11 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       mediaSession.release()
       ServiceLifecycleLog.sessionReleased(lifecycleId)
     }
-    player.destroy()
-    logLifecycle("player destroyed")
+    if (sessionHolder === this) sessionHolder = null
+    if (::player.isInitialized) {
+      player.destroy()
+      logLifecycle("player destroyed")
+    }
     scope.cancel()
   }
 
@@ -366,6 +385,9 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     const val PERIODIC_POSITION_UPDATES = "com.audiobrowser.PERIODIC_POSITION_UPDATES"
 
     private var logTreePlanted = false
+
+    /** The service whose session the process holds, until its teardown releases it. */
+    private var sessionHolder: Service? = null
 
     /** Once per process: the service is recreated in the same process, and each tree logs anew. */
     private fun plantLogTree() {
