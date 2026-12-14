@@ -1,6 +1,7 @@
 package com.audiobrowser.util
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -8,13 +9,17 @@ import android.os.Looper
 import com.audiobrowser.RemoteOutputs
 import com.margelo.nitro.audiobrowser.Output
 import com.margelo.nitro.audiobrowser.OutputType
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -92,12 +97,29 @@ class OutputMonitorTest {
   fun `with A2DP on, a Bluetooth call device beside the A2DP device reads as the A2DP device`() {
     routeMediaTo(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, "Car kit")
     routeMediaTo(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, "Headphones")
-    @Suppress("DEPRECATION") audioManager.isBluetoothA2dpOn = true
+    @Suppress("DEPRECATION")
+    audioManager.isBluetoothA2dpOn = true
 
     assertEquals(
       Output(type = OutputType.BLUETOOTH, name = "Headphones", external = true),
-      monitor.current,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
     )
+  }
+
+  /** @canon spec-direct-system-routing-calls-run-off-main */
+  @Test
+  fun `an initial current read on main makes no AudioManager calls`() {
+    val audio = mock(AudioManager::class.java)
+    val context =
+      object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+        override fun getSystemService(name: String): Any? =
+          if (name == AUDIO_SERVICE) audio else super.getSystemService(name)
+      }
+    val unstarted = OutputMonitor(context, Executor { it.run() })
+    assertNull(unstarted.current)
+    verifyNoInteractions(audio)
+    unstarted.destroy()
+    idle()
   }
 
   private fun routeMediaTo(deviceType: Int, productName: String = "Pixel") {

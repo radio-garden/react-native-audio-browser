@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import androidx.mediarouter.media.MediaRouteProvider
 import androidx.mediarouter.media.MediaRouter
 import com.audiobrowser.RemoteOutputs
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +50,95 @@ class SonosRoutesTest {
 
   @After
   fun tearDown() {
-    SonosOutputs.selected?.let { SonosOutputs.unselect(it) }
+    SonosOutputs.setEnabled(RuntimeEnvironment.getApplication(), false).get(5, TimeUnit.SECONDS)
+  }
+
+  /** @canon spec-sonos-initialization-defers-system-and-network-work */
+  @Test
+  fun `provider construction does not request the Wi-Fi service`() {
+    val context = RuntimeEnvironment.getApplication()
+    var requests = 0
+    val wrapped =
+      object : ContextWrapper(context) {
+        override fun getApplicationContext() = this
+
+        override fun getSystemService(name: String): Any? {
+          if (name == WIFI_SERVICE) requests++
+          return super.getSystemService(name)
+        }
+      }
+    shadowOf(context).grantPermissions(Manifest.permission.CHANGE_WIFI_MULTICAST_STATE)
+    val provider = SonosRouteProvider(wrapped)
+    assertEquals(0, requests)
+    provider.release()
+  }
+
+  /** @canon spec-sonos-initialization-defers-system-and-network-work */
+  @Test
+  fun `component updates wait for the worker and keep the last requested state`() {
+    val context = RuntimeEnvironment.getApplication()
+    val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val tasks = ArrayDeque<Runnable>()
+    val worker = Executor { tasks.addLast(it) }
+    SonosOutputs.setEnabled(context, true, worker)
+    SonosOutputs.setEnabled(context, false, worker)
+    assertEquals(
+      PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+    while (tasks.isNotEmpty()) tasks.removeFirst().run()
+    assertEquals(
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+  }
+
+  /** @canon spec-sonos-initialization-defers-system-and-network-work */
+  @Test
+  fun `a route controller cannot select a room after provider release`() {
+    val context = RuntimeEnvironment.getApplication()
+    SonosOutputs.setEnabled(context, true, Executor { it.run() })
+    SonosOutputs.select(living)
+    val provider = SonosRouteProvider(context)
+    val controller =
+      provider.onCreateRouteController(
+        "RINCON_C",
+        MediaRouteProvider.RouteControllerOptions.Builder()
+          .setClientPackageName(context.packageName)
+          .build(),
+      )!!
+    SonosOutputs.unselect(living)
+    provider.release()
+    controller.onSelect()
+    assertNull(SonosOutputs.selected)
+  }
+
+  /** @canon spec-sonos-initialization-defers-system-and-network-work */
+  @Test
+  fun `a pending disable prevents selection until Sonos is enabled again`() {
+    val context = RuntimeEnvironment.getApplication()
+    SonosOutputs.select(living)
+    val provider = SonosRouteProvider(context)
+    val controller =
+      provider.onCreateRouteController(
+        "RINCON_C",
+        MediaRouteProvider.RouteControllerOptions.Builder()
+          .setClientPackageName(context.packageName)
+          .build(),
+      )!!
+    val pending = ArrayDeque<Runnable>()
+    val worker = Executor { pending.addLast(it) }
+    try {
+      SonosOutputs.setEnabled(context, false, worker)
+      controller.onSelect()
+      assertNull("disabled while the component update waits", SonosOutputs.selected)
+      SonosOutputs.setEnabled(context, true, worker)
+      controller.onSelect()
+      assertEquals(living, SonosOutputs.selected)
+    } finally {
+      provider.release()
+      while (pending.isNotEmpty()) pending.removeFirst().run()
+    }
   }
 
   @Test
@@ -112,6 +202,7 @@ class SonosRoutesTest {
   @Test
   fun `serves a session for this app, and refuses one for another app`() {
     val context = RuntimeEnvironment.getApplication()
+    SonosOutputs.setEnabled(context, true, Executor { it.run() })
     SonosOutputs.select(living)
     val provider = SonosRouteProvider(context)
     SonosOutputs.unselect(living)
@@ -161,13 +252,13 @@ class SonosRoutesTest {
     val context = RuntimeEnvironment.getApplication()
     val component = ComponentName(context, SonosRouteProviderService::class.java)
 
-    SonosOutputs.setEnabled(context, true)
+    SonosOutputs.setEnabled(context, true, Executor { it.run() })
     assertEquals(
       PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
       context.packageManager.getComponentEnabledSetting(component),
     )
 
-    SonosOutputs.setEnabled(context, false)
+    SonosOutputs.setEnabled(context, false, Executor { it.run() })
     assertEquals(
       PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
       context.packageManager.getComponentEnabledSetting(component),
@@ -189,7 +280,7 @@ class SonosRoutesTest {
     val context = RuntimeEnvironment.getApplication()
     SonosOutputs.select(dining)
 
-    SonosOutputs.setEnabled(context, false)
+    SonosOutputs.setEnabled(context, false, Executor { it.run() })
 
     assertNull(SonosOutputs.selected)
   }
@@ -216,15 +307,15 @@ class SonosRoutesTest {
         override fun getPackageManager() = spiedPm
       }
 
-    SonosOutputs.setEnabled(wrappedContext, false)
+    SonosOutputs.setEnabled(wrappedContext, false, Executor { it.run() })
     assertEquals(
       PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
       context.packageManager.getComponentEnabledSetting(component),
     )
     verify(spiedPm, never()).setComponentEnabledSetting(any(), anyInt(), anyInt())
 
-    SonosOutputs.setEnabled(wrappedContext, true)
-    SonosOutputs.setEnabled(wrappedContext, true)
+    SonosOutputs.setEnabled(wrappedContext, true, Executor { it.run() })
+    SonosOutputs.setEnabled(wrappedContext, true, Executor { it.run() })
     verify(spiedPm, times(1))
       .setComponentEnabledSetting(
         component,

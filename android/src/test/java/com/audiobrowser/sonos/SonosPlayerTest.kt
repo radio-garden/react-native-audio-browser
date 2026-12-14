@@ -10,7 +10,12 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.extractor.metadata.icy.IcyInfo
 import com.audiobrowser.remote.remoteItemOf
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -28,6 +33,26 @@ import org.robolectric.Shadows.shadowOf
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class SonosPlayerTest {
+
+  private class QueuedIo : CoroutineDispatcher() {
+    private val tasks = ArrayDeque<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+      tasks.addLast(block)
+    }
+
+    fun runFirst() {
+      tasks.removeFirst().run()
+    }
+
+    fun runLast() {
+      tasks.removeLast().run()
+    }
+
+    fun drain() {
+      while (tasks.isNotEmpty()) tasks.removeFirst().run()
+    }
+  }
 
   private class FakeRoom : SonosControl {
     val calls = mutableListOf<String>()
@@ -651,8 +676,115 @@ class SonosPlayerTest {
     assertEquals(listOf(20, 30, 7), volumes)
   }
 
+  /** @canon spec-direct-system-routing-calls-run-off-main */
+  @Test
+  fun `a late initial routing result cannot replace the accepted poll result`() {
+    val main = QueuedIo()
+    val io = QueuedIo()
+    val ownScope = CoroutineScope(SupervisorJob() + main)
+    var id = "old-session"
+    val isolated =
+      SonosPlayer(
+        Looper.getMainLooper(),
+        room,
+        onEnded = {},
+        onPlaying = {},
+        onError = {},
+        onVolume = {},
+        routingControllerId = { id },
+        scope = ownScope,
+        io = io,
+        pollIntervalMs = 60_000,
+      )
+    try {
+      isolated.setMediaItem(station("a"))
+      main.drain()
+      io.runLast()
+      main.drain()
+      io.runLast()
+      main.drain()
+      io.runFirst()
+      id = "new-session"
+      io.runFirst()
+      main.runLast()
+      assertEquals("new-session", isolated.deviceInfo.routingControllerId)
+      main.drain()
+      assertEquals("new-session", isolated.deviceInfo.routingControllerId)
+    } finally {
+      isolated.release()
+      ownScope.cancel()
+      io.drain()
+      main.drain()
+    }
+  }
+
+  /** @canon spec-direct-system-routing-calls-run-off-main */
+  @Test
+  fun `state reads use the routing snapshot while the lookup waits on IO`() {
+    val io = QueuedIo()
+    var reads = 0
+    val isolated =
+      SonosPlayer(
+        Looper.getMainLooper(),
+        room,
+        onEnded = {},
+        onPlaying = {},
+        onError = {},
+        onVolume = {},
+        routingControllerId = {
+          reads++
+          "async-session"
+        },
+        scope = scope,
+        io = io,
+      )
+    try {
+      assertEquals(null, isolated.deviceInfo.routingControllerId)
+      dispatcher.scheduler.runCurrent()
+      assertEquals(null, isolated.deviceInfo.routingControllerId)
+      assertEquals(0, reads)
+      io.drain()
+      dispatcher.scheduler.runCurrent()
+      assertEquals("async-session", isolated.deviceInfo.routingControllerId)
+      assertEquals(1, reads)
+    } finally {
+      isolated.release()
+      io.drain()
+      dispatcher.scheduler.runCurrent()
+    }
+  }
+
+  /** @canon spec-direct-system-routing-calls-run-off-main */
+  @Test
+  fun `release cancels a routing lookup still waiting on IO`() {
+    val io = QueuedIo()
+    var reads = 0
+    val isolated =
+      SonosPlayer(
+        Looper.getMainLooper(),
+        room,
+        onEnded = {},
+        onPlaying = {},
+        onError = {},
+        onVolume = {},
+        routingControllerId = {
+          reads++
+          "late-session"
+        },
+        scope = scope,
+        io = io,
+      )
+    dispatcher.scheduler.runCurrent()
+    isolated.release()
+    io.drain()
+    dispatcher.scheduler.runCurrent()
+    assertEquals(0, reads)
+  }
+
+  /** @canon spec-direct-system-routing-calls-run-off-main */
   @Test
   fun `the device is the room's system routing session, so the output chip can reach it`() {
+    dispatcher.scheduler.runCurrent()
     assertEquals(DeviceInfo.PLAYBACK_TYPE_REMOTE, player.deviceInfo.playbackType)
     assertEquals("routing-session-1", player.deviceInfo.routingControllerId)
   }

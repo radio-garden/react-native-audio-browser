@@ -17,6 +17,9 @@ import com.audiobrowser.util.OutputSwitcher
 import com.margelo.nitro.audiobrowser.Output
 import com.margelo.nitro.audiobrowser.OutputType
 import java.util.concurrent.CopyOnWriteArraySet
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -128,7 +131,9 @@ object RemoteOutputs {
 
   private fun start(context: Context) {
     if (router != null || !OutputSwitcher.isSupported()) return
-    warnWithoutTransferReceiver(context)
+    CoroutineScope(Dispatchers.IO).launch {
+      warnWithoutTransferReceiver(context.applicationContext)
+    }
     val router = mediaRouterProvider(context)
     this.router = router
     SonosOutputs.addListener(onSonosSelectionChanged)

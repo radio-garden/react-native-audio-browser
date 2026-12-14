@@ -10,7 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import com.margelo.nitro.audiobrowser.Output
 import com.margelo.nitro.audiobrowser.OutputType
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -37,7 +39,10 @@ class OutputMonitorRouteTest {
   fun `media routed only to the remote submix reads as the phone speaker`() {
     val monitor = routedTo(device(AudioDeviceInfo.TYPE_REMOTE_SUBMIX, "remote-submix"))
 
-    assertEquals(phoneSpeaker, monitor.current)
+    assertEquals(
+      phoneSpeaker,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
+    )
   }
 
   @Test
@@ -60,7 +65,10 @@ class OutputMonitorRouteTest {
     idle()
 
     assertEquals(phoneSpeaker, emitted.last())
-    assertEquals(phoneSpeaker, monitor.current)
+    assertEquals(
+      phoneSpeaker,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
+    )
     monitor.destroy()
     idle()
   }
@@ -75,7 +83,7 @@ class OutputMonitorRouteTest {
 
     assertEquals(
       Output(type = OutputType.BLUETOOTH, name = "Headset", external = true),
-      monitor.current,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
     )
   }
 
@@ -85,7 +93,7 @@ class OutputMonitorRouteTest {
 
     assertEquals(
       Output(type = OutputType.OTHER, name = Build.MODEL, external = true),
-      monitor.current,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
     )
   }
 
@@ -140,7 +148,10 @@ class OutputMonitorRouteTest {
   fun `media on an Automotive bus reads as the speaker`() {
     val monitor = routedTo(device(AudioDeviceInfo.TYPE_BUS, "bus0_media_out"))
 
-    assertEquals(phoneSpeaker, monitor.current)
+    assertEquals(
+      phoneSpeaker,
+      CompletableFuture.supplyAsync { monitor.current }.get(5, TimeUnit.SECONDS),
+    )
   }
 
   private fun routedTo(vararg devices: AudioDeviceInfo): OutputMonitor {

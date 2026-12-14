@@ -2,11 +2,14 @@ package com.audiobrowser.player
 
 import androidx.media3.common.C
 import com.margelo.nitro.audiobrowser.EqualizerSettings
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,11 +19,15 @@ class EqualizerControllerTest {
     var reported: EqualizerSettings? = equalizerSettings(preset = null, enabled = false)
     var callback: ((EqualizerSettings) -> Unit)? = null
     var released = false
+    var reads = 0
     val presets = mutableListOf<String>()
     val levels = mutableListOf<DoubleArray>()
     val enabledCalls = mutableListOf<Boolean>()
 
-    override fun getSettings() = reported
+    override fun getSettings(): EqualizerSettings? {
+      reads++
+      return reported
+    }
 
     override fun setOnSettingsChanged(callback: (EqualizerSettings) -> Unit) {
       this.callback = callback
@@ -28,6 +35,8 @@ class EqualizerControllerTest {
 
     override fun setEnabled(enabled: Boolean) {
       enabledCalls += enabled
+      reported = reported?.copy(enabled = enabled)
+      reported?.let { callback?.invoke(it) }
     }
 
     override fun setPreset(presetName: String) {
@@ -43,11 +52,15 @@ class EqualizerControllerTest {
     }
   }
 
-  private class Fixture(private val failFor: Set<Int> = emptySet()) {
+  private class Fixture(
+    private val failFor: Set<Int> = emptySet(),
+    worker: Executor = Executor { it.run() },
+    post: ((() -> Unit) -> Unit) = { it() },
+  ) {
     val emitted = mutableListOf<EqualizerSettings>()
     val created = mutableListOf<FakeEffect>()
     val controller =
-      EqualizerController({ emitted += it }) { audioSessionId ->
+      EqualizerController({ emitted += it }, worker, post) { audioSessionId ->
         if (audioSessionId in failFor) throw RuntimeException("no effect for $audioSessionId")
         FakeEffect(audioSessionId).also { created += it }
       }
@@ -73,7 +86,7 @@ class EqualizerControllerTest {
 
     assertEquals("created", 1, fixture.created.size)
     assertEquals("emitted", 1, fixture.emitted.size)
-    assertSame("emitted settings", fixture.created[0].reported, fixture.emitted[0])
+    assertEquals("emitted settings", fixture.created[0].reported, fixture.emitted[0])
   }
 
   @Test
@@ -197,6 +210,231 @@ class EqualizerControllerTest {
 
     fixture.controller.onAudioSessionChanged(43)
     assertEquals("presets", listOf("Rock"), fixture.created.single().presets)
+  }
+
+  private class Queue : Executor {
+    private val tasks = ArrayDeque<Runnable>()
+
+    override fun execute(command: Runnable) {
+      tasks.addLast(command)
+    }
+
+    fun drain() {
+      while (tasks.isNotEmpty()) tasks.removeFirst().run()
+    }
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `creation and writes wait for the worker while reads use the completed snapshot`() {
+    val worker = Queue()
+    val fixture = Fixture(worker = worker)
+    fixture.controller.initialize(42)
+    assertTrue(fixture.created.isEmpty())
+    assertNull(fixture.controller.getSettings())
+    worker.drain()
+    val effect = fixture.created.single()
+    val reads = effect.reads
+    fixture.controller.setEnabled(true)
+    assertFalse(fixture.controller.getSettings()!!.enabled)
+    assertTrue(effect.enabledCalls.isEmpty())
+    assertEquals(reads, effect.reads)
+    worker.drain()
+    assertTrue(fixture.controller.getSettings()!!.enabled)
+    assertTrue(fixture.emitted.last().enabled)
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `release discards queued writes and callbacks and prevents later creation`() {
+    val worker = Queue()
+    val main = Queue()
+    val fixture = Fixture(worker = worker, post = { main.execute(it) })
+    fixture.controller.initialize(42)
+    worker.drain()
+    fixture.controller.setEnabled(true)
+    fixture.controller.release()
+    main.drain()
+    worker.drain()
+    assertTrue(fixture.created.single().released)
+    assertTrue(fixture.created.single().enabledCalls.isEmpty())
+    assertTrue(fixture.emitted.isEmpty())
+    assertNull(fixture.controller.getSettings())
+
+    fixture.controller.initialize(43)
+    worker.drain()
+    assertEquals(1, fixture.created.size)
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test(timeout = 5000)
+  fun `release returns while creation is blocked and releases the effect when it finishes`() {
+    val worker = Executors.newSingleThreadExecutor()
+    val creating = CountDownLatch(1)
+    val unblock = CountDownLatch(1)
+    val cleaned = CountDownLatch(1)
+    val emitted = mutableListOf<EqualizerSettings>()
+    val controller =
+      EqualizerController({ emitted += it }, worker, { it() }) { id ->
+        creating.countDown()
+        check(unblock.await(2, TimeUnit.SECONDS))
+        object : EqualizerEffect by FakeEffect(id) {
+          override fun release() {
+            cleaned.countDown()
+          }
+        }
+      }
+    try {
+      controller.initialize(42)
+      assertTrue(creating.await(2, TimeUnit.SECONDS))
+      controller.release()
+      assertNull(controller.getSettings())
+      unblock.countDown()
+      assertTrue(cleaned.await(2, TimeUnit.SECONDS))
+      assertTrue(emitted.isEmpty())
+    } finally {
+      unblock.countDown()
+      controller.release()
+      worker.shutdownNow()
+      assertTrue(worker.awaitTermination(2, TimeUnit.SECONDS))
+    }
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `snapshot readers and listeners cannot mutate cached arrays`() {
+    val fixture = Fixture()
+    fixture.controller.initialize(42)
+    fixture.emitted.single().bandLevels[0] = 900.0
+    val reading = fixture.controller.getSettings()!!
+    assertEquals(0.0, reading.bandLevels[0], 0.0)
+    reading.bandLevels[0] = 800.0
+    reading.presets[0] = "Changed"
+    assertEquals(0.0, fixture.controller.getSettings()!!.bandLevels[0], 0.0)
+    assertEquals("Normal", fixture.controller.getSettings()!!.presets[0])
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `pending levels copy the input before the worker sees it`() {
+    val worker = Queue()
+    val fixture = Fixture(worker = worker)
+    val levels = doubleArrayOf(100.0, 200.0)
+    fixture.controller.setLevels(levels)
+    levels[0] = 900.0
+    fixture.controller.initialize(42)
+    worker.drain()
+    assertArrayEquals(doubleArrayOf(100.0, 200.0), fixture.created.single().levels.single(), 0.0)
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `a refused effect write leaves later commands usable`() {
+    var presets = 0
+    val controller =
+      EqualizerController({}, Executor { it.run() }, { it() }) { id ->
+        object : EqualizerEffect by FakeEffect(id) {
+          override fun setEnabled(enabled: Boolean) {
+            throw IllegalStateException("effect refused")
+          }
+
+          override fun setPreset(presetName: String) {
+            presets++
+          }
+        }
+      }
+    controller.initialize(42)
+    controller.setEnabled(true)
+    controller.setPreset("Rock")
+    assertEquals(1, presets)
+    controller.release()
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test
+  fun `a refused pending restore still publishes settings and wires subsequent changes`() {
+    for (refused in listOf("enabled", "preset", "levels")) {
+      var refuse = true
+      val reported = mutableListOf<EqualizerSettings>()
+      val state = FakeEffect(42)
+      val controller =
+        EqualizerController({ reported += it }, Executor { it.run() }, { it() }) {
+          object : EqualizerEffect by state {
+            override fun setPreset(presetName: String) {
+              if (refuse && refused == "preset") throw IllegalStateException("preset refused")
+              state.setPreset(presetName)
+            }
+
+            override fun setLevels(levels: DoubleArray) {
+              if (refuse && refused == "levels") throw IllegalStateException("levels refused")
+              state.setLevels(levels)
+            }
+
+            override fun setEnabled(enabled: Boolean) {
+              if (refuse && refused == "enabled") throw IllegalStateException("enabled refused")
+              state.setEnabled(enabled)
+            }
+          }
+        }
+      try {
+        if (refused == "preset") controller.setPreset("Rock")
+        if (refused == "levels") controller.setLevels(doubleArrayOf(100.0, 200.0))
+        controller.setEnabled(true)
+        controller.initialize(42)
+        assertEquals(refused, 1, reported.size)
+        assertEquals(refused, refused != "enabled", controller.getSettings()!!.enabled)
+        refuse = false
+        controller.setEnabled(false)
+        assertFalse(refused, controller.getSettings()!!.enabled)
+        controller.setEnabled(true)
+        assertTrue(refused, controller.getSettings()!!.enabled)
+        assertEquals(refused, listOf(false, true), reported.takeLast(2).map { it.enabled })
+      } finally {
+        controller.release()
+      }
+    }
+  }
+
+  /** @canon spec-android-equalizer-commands-complete-off-main */
+  @Test(timeout = 5000)
+  fun `release during creation frees the returned effect without further reads or writes`() {
+    val worker = Executors.newSingleThreadExecutor()
+    val creating = CountDownLatch(1)
+    val unblock = CountDownLatch(1)
+    val cleaned = CountDownLatch(1)
+    val state = FakeEffect(42)
+    val emitted = mutableListOf<EqualizerSettings>()
+    val controller =
+      EqualizerController({ emitted += it }, worker, { it() }) {
+        creating.countDown()
+        check(unblock.await(2, TimeUnit.SECONDS))
+        object : EqualizerEffect by state {
+          override fun release() {
+            state.release()
+            cleaned.countDown()
+          }
+        }
+      }
+    try {
+      controller.setPreset("Rock")
+      controller.setEnabled(true)
+      controller.initialize(42)
+      assertTrue(creating.await(2, TimeUnit.SECONDS))
+      controller.release()
+      unblock.countDown()
+      assertTrue(cleaned.await(2, TimeUnit.SECONDS))
+      assertEquals(0, state.reads)
+      assertTrue(state.presets.isEmpty())
+      assertTrue(state.enabledCalls.isEmpty())
+      assertNull(state.callback)
+      assertNull(controller.getSettings())
+      assertTrue(emitted.isEmpty())
+    } finally {
+      unblock.countDown()
+      controller.release()
+      worker.shutdownNow()
+      assertTrue(worker.awaitTermination(2, TimeUnit.SECONDS))
+    }
   }
 
   private companion object {
