@@ -71,6 +71,9 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
 
   private var stopFollowingCar: (() -> Unit)? = null
 
+  private val lifecycleId = ServiceLifecycleLog.nextInstance()
+  private var tornDown = false
+
   private var headlessBound = false
   private val headlessConnection: ServiceConnection =
     object : ServiceConnection {
@@ -84,8 +87,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     super.onCreate()
 
     plantLogTree()
+    logLifecycle("onCreate live=${ServiceLifecycleLog.liveSessions}")
 
     player = Player(this)
+    logLifecycle("player created")
     player.setupFromStore()
 
     // The disk cache keeps Coil's default size limit: 2% of the disk, at most 250 MB.
@@ -147,6 +152,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
           )
         )
         .build()
+    ServiceLifecycleLog.sessionBuilt(lifecycleId)
 
     setListener(this)
     player.setMediaSession(mediaSession)
@@ -170,7 +176,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       ?.getBoolean(PERIODIC_POSITION_UPDATES, true) ?: true
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    Timber.d("onStartCommand: action=${intent?.action}")
+    logLifecycle("onStartCommand action=${intent?.action}")
 
     intent
       ?.takeIf { it.action == "android.media.action.MEDIA_PLAY_FROM_SEARCH" }
@@ -194,7 +200,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   }
 
   override fun onBind(intent: Intent?): IBinder? {
-    Timber.d("action: ${intent?.action}, package: ${intent?.`package`}")
+    logLifecycle("onBind action=${intent?.action}")
     return if (intent?.action != null) {
       Timber.d("Returning MediaLibraryService binder for ${intent.action}")
       super.onBind(intent)
@@ -206,6 +212,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   }
 
   override fun onRebind(intent: Intent?) {
+    logLifecycle("onRebind action=${intent?.action}")
     if (intent?.action == null) moduleBound = true
     super.onRebind(intent)
   }
@@ -213,6 +220,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   @OptIn(UnstableApi::class)
   override fun onTaskRemoved(rootIntent: Intent?) {
     val appKilledPlaybackBehavior = player.appKilledPlaybackBehavior
+    logLifecycle("onTaskRemoved behavior=$appKilledPlaybackBehavior moduleBound=$moduleBound")
 
     Timber.d("player = $player, appKilledPlaybackBehavior = $appKilledPlaybackBehavior")
 
@@ -292,7 +300,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
-    Timber.d("onUnbind called - action: ${intent?.action}, package: ${intent?.`package`}")
+    logLifecycle("onUnbind action=${intent?.action}")
     if (intent?.action == null) {
       moduleBound = false
       // Android calls onBind once per distinct Intent while the service lives and caches the
@@ -309,8 +317,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     onBatteryWarningPendingChanged?.invoke(true)
   }
 
-  /** Idempotent: a swipe's shutdown runs it, and onDestroy runs it again. */
+  /** Runs once: a swipe's shutdown runs it, and onDestroy then finds it done. */
   private fun tearDown() {
+    if (tornDown) return
+    tornDown = true
     // Before player.destroy(), so no in-flight artwork load reaches a destroyed player.
     artworkProviderDeps?.let {
       it.scope.cancel()
@@ -319,13 +329,19 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     artworkProviderDeps = null
     stopFollowingCar?.invoke()
     stopFollowingCar = null
-    if (::mediaSession.isInitialized) mediaSession.release()
+    if (::mediaSession.isInitialized) {
+      mediaSession.release()
+      ServiceLifecycleLog.sessionReleased(lifecycleId)
+    }
     player.destroy()
+    logLifecycle("player destroyed")
     scope.cancel()
   }
 
+  private fun logLifecycle(event: String) = ServiceLifecycleLog.log(lifecycleId, event)
+
   override fun onDestroy() {
-    Timber.d("onDestroy called")
+    logLifecycle("onDestroy")
 
     // Unbinding a connection that never bound throws IllegalArgumentException.
     if (headlessBound) {
@@ -367,7 +383,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
         Timber.Forest.plant(
           object : Timber.Tree() {
             override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-              if (priority >= Log.WARN) {
+              if (priority >= Log.WARN || tag == ServiceLifecycleLog.TAG) {
                 Log.println(priority, tag ?: "AudioBrowser", message)
                 t?.let { throwable ->
                   Log.println(priority, tag ?: "AudioBrowser", throwable.toString())
