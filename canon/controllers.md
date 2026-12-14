@@ -35,6 +35,9 @@ What a tap in a list, a controller's pick in the queue, next and previous, and a
   - [`@spec a-reload-keeps-the-now-playing-session`](#spec-a-reload-keeps-the-now-playing-session) — A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
 - [`@spec native-bridge-reads-do-not-wait-for-main`](#spec-native-bridge-reads-do-not-wait-for-main) — Native playback getters return the latest published snapshot without waiting for the main thread. Fire-and-forget playback commands are queued on main in call order.
 - [`@spec android-foreground-battery-checks-leave-main`](#spec-android-foreground-battery-checks-leave-main) — On Android, foreground battery checks read system services and preferences off main. Results publish after the read. An unrestricted result clears pending warnings, preserving failures recorded after the check began and suppressing stale cleared events.
+- [`@spec android-equalizer-commands-complete-off-main`](#spec-android-equalizer-commands-complete-off-main) — Android equalizer creation, reads, writes and release run in order off the main thread. The synchronous getter returns the last completed settings, or null before creation and after release. Each completed change emits its settings on main.
+- [`@spec sonos-initialization-defers-system-and-network-work`](#spec-sonos-initialization-defers-system-and-network-work) — Creating a Sonos route provider or remote performs no HTTP-client initialization, permission check or multicast-lock request. Discovery initializes those resources off main. Enabling or disabling the provider serializes package-manager calls off main, with the last request taking effect.
+- [`@spec direct-system-routing-calls-run-off-main`](#spec-direct-system-routing-calls-run-off-main) — Direct framework MediaRouter2 calls run off main. Sonos player state reads a cached routing-controller id; a background lookup updates it. Opening the output picker performs its system call off main and retains the settings-panel fallback. The output getter returns its last snapshot on main and reads live off main.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -257,3 +260,37 @@ Snapshots refresh before change notifications and after bridge operations. Progr
 Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
 
 Platforms: android
+
+## @spec android-equalizer-commands-complete-off-main
+
+> Android equalizer creation, reads, writes and release run in order off the main thread. The synchronous getter returns the last completed settings, or null before creation and after release. Each completed change emits its settings on main.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+Platforms: android
+
+A slow audio service must not stall the controls. Settings requested before creation apply to the next effect. Release suppresses queued work and callbacks, and releases an effect whose creation was in flight. Snapshot arrays belong to their reader.
+
+A refused pending setting does not prevent initial settings or later change events. If creation returns after release, only cleanup runs on that effect.
+
+## @spec sonos-initialization-defers-system-and-network-work
+
+> Creating a Sonos route provider or remote performs no HTTP-client initialization, permission check or multicast-lock request. Discovery initializes those resources off main. Enabling or disabling the provider serializes package-manager calls off main, with the last request taking effect.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+Platforms: android
+
+Disabling clears the selected room and prevents reselection immediately, while the component update waits. A released provider discards discovery results and volume callbacks.
+
+## @spec direct-system-routing-calls-run-off-main
+
+> Direct framework MediaRouter2 calls run off main. Sonos player state reads a cached routing-controller id; a background lookup updates it. Opening the output picker performs its system call off main and retains the settings-panel fallback. The output getter returns its last snapshot on main and reads live off main.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+Platforms: android
+
+A newer accepted poll supersedes an initial routing lookup that finishes late.
+
+AndroidX MediaRouter and route-provider descriptor publication require main-thread access. Their internal system calls remain on main.

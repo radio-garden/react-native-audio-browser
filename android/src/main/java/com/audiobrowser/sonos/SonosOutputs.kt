@@ -5,8 +5,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.MainThread
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asExecutor
 import timber.log.Timber
 
 /**
@@ -27,6 +32,11 @@ internal object SonosOutputs {
   var selected: SonosRoom? = null
     private set
 
+  // The system can bind a persisted provider before the player supplies its options.
+  @Volatile
+  var selectionAllowed = true
+    private set
+
   private val listeners = CopyOnWriteArraySet<() -> Unit>()
   private val volumeListeners = CopyOnWriteArraySet<() -> Unit>()
   private val volumes = ConcurrentHashMap<String, Int>()
@@ -35,30 +45,49 @@ internal object SonosOutputs {
 
   private var session: Session? = null
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val componentWorker = Dispatchers.IO.limitedParallelism(1).asExecutor()
+
   /**
    * Enables or disables [SonosRouteProviderService]. The component state persists, so the system
-   * can bind the service before the app has set up its player. Disabling forgets the selected room.
+   * can bind the service before the app has set up its player. Component updates run off main;
+   * disabling clears selection and prevents reselection immediately. The future completes after the
+   * component update attempt.
    */
   @MainThread
-  fun setEnabled(context: Context, enabled: Boolean) {
+  fun setEnabled(
+    context: Context,
+    enabled: Boolean,
+    worker: Executor = componentWorker,
+  ): CompletableFuture<Void> {
+    val application = context.applicationContext
+    selectionAllowed = enabled
     if (!enabled) selected?.let(::unselect)
-    if (enabled && !canHoldMulticastLock(context)) {
-      Timber.w(
-        "Sonos: the app's manifest doesn't declare CHANGE_WIFI_MULTICAST_STATE, so Sonos discovery runs without a multicast lock and can miss rooms"
-      )
-    }
-    val component = ComponentName(context, SonosRouteProviderService::class.java)
-    val isEnabled =
-      context.packageManager.getComponentEnabledSetting(component) ==
-        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    if (isEnabled == enabled) return
-    val state =
-      if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-      else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-    context.packageManager.setComponentEnabledSetting(
-      component,
-      state,
-      PackageManager.DONT_KILL_APP,
+    return CompletableFuture.runAsync(
+      {
+        runCatching {
+            if (enabled && !canHoldMulticastLock(application)) {
+              Timber.w(
+                "Sonos: the app's manifest doesn't declare CHANGE_WIFI_MULTICAST_STATE, so Sonos discovery runs without a multicast lock and can miss rooms"
+              )
+            }
+            val component = ComponentName(application, SonosRouteProviderService::class.java)
+            val isEnabled =
+              application.packageManager.getComponentEnabledSetting(component) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            if (isEnabled == enabled) return@runCatching
+            val state =
+              if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+              else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            application.packageManager.setComponentEnabledSetting(
+              component,
+              state,
+              PackageManager.DONT_KILL_APP,
+            )
+          }
+          .onFailure { Timber.w(it, "Sonos: failed to change provider component state") }
+      },
+      worker,
     )
   }
 

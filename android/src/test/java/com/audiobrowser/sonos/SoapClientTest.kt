@@ -67,4 +67,19 @@ class SoapClientTest {
     assertEquals(718, e.fault?.errorCode)
     assertEquals("No such object", e.fault?.errorDescription)
   }
+
+  /** @canon spec-sonos-initialization-defers-system-and-network-work */
+  @Test
+  fun `the HTTP client is requested at execute rather than construction`() {
+    var requests = 0
+    val soap = SoapClient {
+      requests++
+      throw IllegalStateException("client probe")
+    }
+    assertEquals(0, requests)
+    assertThrows(IllegalStateException::class.java) {
+      soap.execute("http://localhost/control", SoapEnvelopes.getGroupVolume())
+    }
+    assertEquals(1, requests)
+  }
 }

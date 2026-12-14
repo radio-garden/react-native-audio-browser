@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaRouter2
 import android.os.Build
+import java.util.concurrent.Executor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import timber.log.Timber
 
 /**
@@ -14,13 +17,22 @@ object OutputSwitcher {
   /** Android 11+. Below it [open] only logs, so callers hide the control. */
   fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
-  fun open(context: Context) {
+  fun open(context: Context) = open(context, Dispatchers.IO.asExecutor())
+
+  internal fun open(
+    context: Context,
+    worker: Executor,
+    showSwitcher: (Context) -> Boolean = { MediaRouter2.getInstance(it).showSystemOutputSwitcher() },
+  ) {
+    val application = context.applicationContext
+    worker.execute { openOnWorker(application, showSwitcher) }
+  }
+
+  private fun openOnWorker(context: Context, showSwitcher: (Context) -> Boolean) {
     when {
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
         // False when it cannot be shown, e.g. no eligible routes.
-        val shown =
-          runCatching { MediaRouter2.getInstance(context).showSystemOutputSwitcher() }
-            .getOrDefault(false)
+        val shown = runCatching { showSwitcher(context) }.getOrDefault(false)
         if (!shown) openSettingsPanel(context)
       }
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> openSettingsPanel(context)

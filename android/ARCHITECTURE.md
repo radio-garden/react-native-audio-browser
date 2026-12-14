@@ -562,6 +562,13 @@ Two distinct artwork paths share `CoilArtworkLoader` as the URL→Bitmap core:
 - **Nitro calls**: AudioBrowser runs work on `MainScope`; synchronous getters/setters use
   `runBlockingOnMain`, and JS callbacks are posted via a main-thread `Handler` for consistent async
   delivery.
+- **Equalizer**: One serialized IO worker owns creation, effect reads, writes and release. The
+  synchronous getter reads the last completed settings snapshot; callbacks arrive on main.
+- **Sonos**: Discovery creates its HTTP client and multicast lock on IO. Component-state changes
+  run on a serialized IO worker.
+- **Output routing**: Direct framework MediaRouter2 calls run on IO. Sonos player state reads a
+  cached routing-controller id. AndroidX MediaRouter access and route-provider descriptor
+  publication stay on main, as AndroidX requires; its internal IPC can still block main.
 - **Media URL transform**: Runs on ExoPlayer's IO thread inside `TransformingDataSource.open` —
   blocking on the JS callback there is intentional and safe.
 - **HTTP requests**: OkHttp / `Dispatchers.IO`.

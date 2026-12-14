@@ -429,6 +429,69 @@ android('ControllerPickHandBackTest › a move by the app after a car\'s pick co
 android('ControllerPickHandBackTest › a new queue from the app after a car\'s play from another list completes stands', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › creation and writes wait for the worker while reads use the completed snapshot', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › release discards queued writes and callbacks and prevents later creation', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › release returns while creation is blocked and releases the effect when it finishes', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › snapshot readers and listeners cannot mutate cached arrays', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › pending levels copy the input before the worker sees it', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › a refused effect write leaves later commands usable', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › a refused pending restore still publishes settings and wires subsequent changes', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerControllerTest › release during creation frees the returned effect without further reads or writes', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerThreadingTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerThreadingTest › the default worker keeps effect IPC off main and delivers settings on main', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/player/MediaUrlReloadTest.kt
  *
  * @canon spec-a-recovery-asks-for-a-fresh-url
@@ -867,6 +930,69 @@ android('TappedListQueueTest › tapping the second copy of a duplicate track wi
 android('RemoteOutputsControllerTest › a Cast remote the system refuses leaves Cast off and the other outputs on', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/sonos/SoapClientTest.kt
+ *
+ * @canon spec-sonos-initialization-defers-system-and-network-work
+ */
+android('SoapClientTest › the HTTP client is requested at execute rather than construction', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosPlayerTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('SonosPlayerTest › a late initial routing result cannot replace the accepted poll result', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosPlayerTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('SonosPlayerTest › state reads use the routing snapshot while the lookup waits on IO', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosPlayerTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('SonosPlayerTest › release cancels a routing lookup still waiting on IO', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosPlayerTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('SonosPlayerTest › the device is the room\'s system routing session, so the output chip can reach it', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-sonos-initialization-defers-system-and-network-work
+ */
+android('SonosRoutesTest › provider construction does not request the Wi-Fi service', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-sonos-initialization-defers-system-and-network-work
+ */
+android('SonosRoutesTest › component updates wait for the worker and keep the last requested state', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-sonos-initialization-defers-system-and-network-work
+ */
+android('SonosRoutesTest › a route controller cannot select a room after provider release', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-sonos-initialization-defers-system-and-network-work
+ */
+android('SonosRoutesTest › a pending disable prevents selection until Sonos is enabled again', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/sonos/SystemRoutingControllerIdTest.kt
  *
  * @canon spec-a-refused-media-router-gives-no-routing-session
@@ -893,6 +1019,13 @@ android('BatteryStatusMonitorTest › a failure during a status lookup survives 
  * @canon spec-a-refused-car-connection-watch-counts-as-no-car
  */
 android('CarConnectionStateTest › a car connection watch the system refuses counts as no car', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/EqualizerManagerTest.kt
+ *
+ * @canon spec-android-equalizer-commands-complete-off-main
+ */
+android('EqualizerManagerTest › a refused enable write is contained and the effect can still be released', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
@@ -949,6 +1082,20 @@ android('NetworkConnectivityMonitorRefusedTest › counts as online with no defa
  * @canon spec-a-refused-registration-is-not-released
  */
 android('NetworkConnectivityMonitorRefusedTest › stops without unregistering a callback whose registration was refused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/OutputMonitorTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('OutputMonitorTest › an initial current read on main makes no AudioManager calls', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/OutputSwitcherTest.kt
+ *
+ * @canon spec-direct-system-routing-calls-run-off-main
+ */
+android('OutputSwitcherTest › a stalled system switcher leaves main free and a refusal opens the settings panel', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/util/SystemVolumeMonitorTest.kt

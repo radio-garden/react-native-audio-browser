@@ -23,17 +23,8 @@ import kotlinx.coroutines.asExecutor
 import timber.log.Timber
 
 /**
- * Reports the audio output media plays to: a selected [RemoteOutputs] route first, else the local
- * device.
- *
- * On API 33+ the local device is [AudioManager.getAudioDevicesForAttributes] for `USAGE_MEDIA`,
- * which follows a manual reroute through the system output switcher while headphones stay
- * connected; `isBluetoothA2dpOn` and MediaRouter's selected route report only the connected device.
- * Below 33 a heuristic over the connected devices stands in, and misses such a reroute.
- *
- * Monitoring [AudioManager] calls run on a serialized background worker so Binder IPC to
- * AudioService never blocks the main thread. Change events arrive on the main thread; [current]
- * reads [AudioManager] live and can be called from any non-main thread.
+ * Reports the selected remote output, otherwise the local media output. Uses routed sinks on API
+ * 33+ and connected devices below it. Monitoring runs off main; change callbacks arrive on main.
  */
 class OutputMonitor internal constructor(context: Context, private val worker: Executor) :
   DefaultLifecycleObserver {
@@ -70,12 +61,12 @@ class OutputMonitor internal constructor(context: Context, private val worker: E
   // Coalesces triggers while a read is queued so a stalled AudioService builds no backlog.
   private val pendingReason = AtomicReference<String?>(null)
 
-  /**
-   * Read live; the last emitted output when there is no reading, null before any. Calls
-   * [AudioManager] synchronously, so invoke off the main thread.
-   */
+  /** Reads live off main, or the last emitted snapshot on main; null before any reading. */
   val current: Output?
-    get() = RemoteOutputs.current ?: computeLocalOutput() ?: fallbackOutput()
+    get() =
+      RemoteOutputs.current
+        ?: if (Looper.myLooper() == Looper.getMainLooper()) fallbackOutput()
+        else computeLocalOutput() ?: fallbackOutput()
 
   fun setOnOutputChanged(callback: (Output) -> Unit) {
     onOutputChanged = callback
