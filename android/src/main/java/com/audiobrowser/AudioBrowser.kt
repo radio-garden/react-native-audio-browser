@@ -1226,7 +1226,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       ?.pid
   }
 
-  /** Wires [current] unless it is the owner wired already; returns whether it wired. */
+  /** Wires [next] unless it is the owner wired already; returns whether it wired. */
   private fun wireIfNew(next: PlayerOwner): Boolean {
     if (next === owner) return false
     unwire()
