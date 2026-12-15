@@ -463,6 +463,55 @@ class EqualizerControllerTest {
   }
 
   @Test
+  fun `levels that are not all numbers change nothing`() {
+    val fixture = Fixture()
+    fixture.controller.onAudioSessionChanged(42)
+    fixture.emitted.clear()
+
+    fixture.controller.setLevels(doubleArrayOf(Double.NaN, 0.0, 0.0))
+
+    assertTrue("emitted", fixture.emitted.isEmpty())
+  }
+
+  @Test
+  fun `levels that are not all numbers, set before the device is known, are dropped`() {
+    val fixture = Fixture(stored = null)
+
+    fixture.controller.setLevels(doubleArrayOf(Double.NaN, 0.0, 0.0))
+    fixture.controller.onAudioSessionChanged(42)
+
+    assertEquals("Normal", fixture.emitted.last().activePreset)
+  }
+
+  @Test
+  fun `an undescribed device gets no effect when the equalizer is turned on`() {
+    val fixture = Fixture(stored = null, describes = false)
+    fixture.controller.setEnabled(true)
+
+    fixture.controller.onAudioSessionChanged(42)
+
+    assertTrue("probe released", fixture.created.single().released)
+  }
+
+  @Test
+  fun `a released controller answers no settings, even from work it had begun`() {
+    lateinit var controller: EqualizerController
+    controller =
+      EqualizerController(
+        onSettingsChanged = {},
+        loadDescription = { null },
+        saveDescription = { controller.release() },
+        createEffect = { FakeEffect(it, describes = true) },
+        worker = Executor(Runnable::run),
+        main = Executor(Runnable::run),
+      )
+
+    controller.onAudioSessionChanged(42)
+
+    assertNull(controller.getSettings())
+  }
+
+  @Test
   fun `a device that cannot be described is asked once`() {
     val fixture = Fixture(stored = null, describes = false)
 
