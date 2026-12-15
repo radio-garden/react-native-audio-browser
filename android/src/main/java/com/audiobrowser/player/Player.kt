@@ -200,6 +200,7 @@ internal constructor(
   private val remoteOutputs =
     RemoteOutputsController(
       context,
+      { exoPlayer },
       ::resolveRemoteUrls,
       castRemote,
       sonosRemote,
@@ -658,7 +659,7 @@ internal constructor(
       }
 
     setupEngine(setupOptions)
-    if (remoteOutputs.apply(setupOptions.remoteOutputs, exoPlayer)) attachSessionPlayer()
+    remoteOutputs.apply(setupOptions.remoteOutputs)
   }
 
   private fun setupEngine(setupOptions: PlayerSetupOptions) {
