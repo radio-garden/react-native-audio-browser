@@ -21,7 +21,11 @@ class ServiceLifecycleLogTest {
       }
     }
 
-  @Before fun plant() = Timber.plant(tree)
+  @Before
+  fun plant() {
+    releaseStaleOwner()
+    Timber.plant(tree)
+  }
 
   @After fun uproot() = Timber.uproot(tree)
 
@@ -29,19 +33,24 @@ class ServiceLifecycleLogTest {
 
   private fun instanceOf(line: String) = line.substringBefore(' ')
 
+  private fun ownerIn(lines: List<String>) =
+    instanceOf(lines.first { it.contains(" player created") })
+
   @Test
   fun `a created and destroyed service logs its lifecycle in order`() {
     buildService().destroy()
 
     val svc = instanceOf(lines.first())
+    val owner = ownerIn(lines)
     assertEquals(
       listOf(
         "$svc onCreate live=0",
-        "$svc player created",
-        "$svc session built live=1",
+        "$owner player created",
+        "$owner session built live=1",
+        "$svc attached $owner",
         "$svc onDestroy",
-        "$svc session released live=0",
-        "$svc player destroyed",
+        "$owner session released live=0",
+        "$owner player destroyed",
       ),
       events(),
     )
@@ -68,9 +77,10 @@ class ServiceLifecycleLogTest {
   }
 
   @Test
-  fun `a service created while another's session lives logs it as live, then tears the other down`() {
+  fun `a service created while another's session lives logs it as live, then attaches to it`() {
     val earlier = buildService()
     val svc = instanceOf(lines.first())
+    val owner = ownerIn(lines)
     lines.clear()
 
     val later = buildService()
@@ -78,14 +88,7 @@ class ServiceLifecycleLogTest {
     val events = events()
     val created = instanceOf(lines.first())
     assertEquals(
-      listOf(
-        "$created onCreate live=1",
-        "$created tearing down $svc, never destroyed",
-        "$svc session released live=0",
-        "$svc player destroyed",
-        "$created player created",
-        "$created session built live=1",
-      ),
+      listOf("$created onCreate live=1", "$created attached $owner, replacing $svc"),
       events,
     )
     later.destroy()
@@ -102,7 +105,7 @@ class ServiceLifecycleLogTest {
     controller.destroy()
 
     val events = events()
-    assertEquals(1, events.count { it == "$svc session released live=0" })
+    assertEquals(1, events.count { it.endsWith(" session released live=0") })
     assertTrue(events.first().startsWith("$svc onTaskRemoved"))
   }
 }

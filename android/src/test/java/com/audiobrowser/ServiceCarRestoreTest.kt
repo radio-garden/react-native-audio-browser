@@ -2,7 +2,6 @@ package com.audiobrowser
 
 import android.os.Looper
 import androidx.media3.common.C
-import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.audiobrowser.player.PlaybackStateStore
 import com.audiobrowser.util.CarConnectionState
@@ -84,9 +83,7 @@ class ServiceCarRestoreTest {
     val ran = MediaSessionService::class.java.getDeclaredField("defaultMethodCalled")
     ran.isAccessible = true
     ran.setBoolean(service, false)
-    val session = Service::class.java.getDeclaredField("mediaSession")
-    session.isAccessible = true
-    service.onUpdateNotificationAsync(session.get(service) as MediaSession, startInForeground)
+    service.onUpdateNotificationAsync(service.session, startInForeground)
     return ran.getBoolean(service)
   }
 

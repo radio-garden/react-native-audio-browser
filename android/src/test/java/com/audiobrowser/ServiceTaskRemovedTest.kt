@@ -41,7 +41,10 @@ class ServiceTaskRemovedTest {
   private fun playTrack(title: String) {
     player.load(TestFixtures.track(title = title, src = "https://s/$title.mp3"))
     player.play()
-    idle()
+    // Media3 builds the notification off the main thread, with its artwork: the swipe comes after.
+    idleUntil("the play's notification in the foreground") {
+      shadowOf(service).lastForegroundNotification != null
+    }
   }
 
   private fun connectController(packageName: String) {
@@ -224,13 +227,16 @@ class ServiceTaskRemovedTest {
     playTrack("a")
     connectController("com.google.android.projection.gearhead")
 
-    removeTask()
+    service.onTaskRemoved(null)
+    // Before Media3's update of the paused notification, which keeps a user-engaged session in the
+    // foreground.
+    assertTrue(shadowOf(service).isForegroundStopped)
+    assertTrue(shadowOf(service).notificationShouldRemoved)
+    idle()
 
     assertFalse(player.exoPlayer.isReleased)
     assertEquals(listOf("a"), player.tracks.map { it.title })
     assertFalse(player.exoPlayer.playWhenReady)
-    assertTrue(shadowOf(service).isForegroundStopped)
-    assertTrue(shadowOf(service).notificationShouldRemoved)
     assertFalse(shadowOf(service).isStoppedBySelf)
   }
 

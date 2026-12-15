@@ -19,8 +19,20 @@ import org.robolectric.android.controller.ServiceController
 /** A created [Service], whose binding to HeadlessTaskService connects. */
 fun buildService(): ServiceController<Service> = serviceController().create()
 
+/**
+ * Releases what an earlier test's owner holds, its player aside: Robolectric keeps statics across
+ * tests, each test has an application of its own, and Media3 allows one session with an id per
+ * process.
+ */
+fun releaseStaleOwner() {
+  PlayerOwner.current
+    ?.takeIf { it.context !== RuntimeEnvironment.getApplication() }
+    ?.releaseAllButPlayer()
+}
+
 /** A [Service] not yet created, whose binding to HeadlessTaskService connects once it is. */
 fun serviceController(): ServiceController<Service> {
+  releaseStaleOwner()
   val application = RuntimeEnvironment.getApplication()
   // Robolectric connects an unregistered binding with a null ComponentName, which the
   // HeadlessTaskService connection's non-null parameter rejects.
