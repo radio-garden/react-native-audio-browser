@@ -1,6 +1,8 @@
 package com.audiobrowser.remote
 
 import android.os.Looper
+import androidx.mediarouter.media.MediaRouter
+import com.audiobrowser.RemoteOutputs
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.After
@@ -25,6 +27,8 @@ class RemoteOutputsControllerTest {
   private var playerChanges = 0
   /** Set to give the next Cast remote a session already up, as one Cast resumes at a cold start. */
   private var castSessionUp = false
+  /** What started, in order: the media router and Cast. */
+  private val starts = mutableListOf<String>()
   private val controller =
     RemoteOutputsController(
       RuntimeEnvironment.getApplication(),
@@ -32,6 +36,7 @@ class RemoteOutputsControllerTest {
       resolveUrls = { RemoteUrls(it.src ?: "", null) },
       castRemote = { _, receiver ->
         FakeRemote(looper).also {
+          starts += "cast"
           if (castSessionUp) it.sessionUp()
           casts += it to receiver
         }
@@ -55,7 +60,12 @@ class RemoteOutputsControllerTest {
     assertEquals("player changes", before, playerChanges)
   }
 
-  @After fun release() = controller.release()
+  @After
+  fun release() {
+    controller.release()
+    RemoteOutputs.setEnabled(RuntimeEnvironment.getApplication(), false, emptyMap())
+    RemoteOutputs.mediaRouterProvider = { MediaRouter.getInstance(it.applicationContext) }
+  }
 
   private fun options(cast: Boolean? = null, receiver: String? = null, sonos: Boolean? = null) =
     RemoteOutputsOptions(cast = cast, castReceiverApplicationId = receiver, sonos = sonos)
@@ -99,8 +109,44 @@ class RemoteOutputsControllerTest {
 
     assertUnchanged { idle() }
 
-    assertEquals(1, casts.size)
     assertSame(switch, controller.player)
+    casts.single().first.startSession()
+    idle()
+    assertTrue("on Cast", controller.player!!.isRemote)
+  }
+
+  @Test
+  fun `Cast starts after the media router`() {
+    RemoteOutputs.mediaRouterProvider = {
+      starts += "router"
+      MediaRouter.getInstance(it.applicationContext)
+    }
+
+    controller.apply(options(cast = true))
+    idle()
+
+    assertEquals(listOf("router", "cast"), starts)
+  }
+
+  @Test
+  fun `a release before Cast starts never starts it`() {
+    controller.apply(options(cast = true))
+
+    controller.release()
+    idle()
+
+    assertTrue(casts.isEmpty())
+  }
+
+  @Test
+  fun `Cast left on keeps its remote while Sonos turns on`() {
+    controller.apply(options(cast = true))
+    idle()
+
+    controller.apply(options(cast = true, sonos = true))
+    idle()
+
+    assertFalse("released", casts.single().first.released)
   }
 
   @Test

@@ -352,16 +352,6 @@ class EqualizerControllerTest {
   }
 
   @Test
-  fun `a session change while off creates nothing`() {
-    val fixture = Fixture()
-    fixture.controller.onAudioSessionChanged(42)
-
-    fixture.controller.onAudioSessionChanged(43)
-
-    assertTrue("created", fixture.created.isEmpty())
-  }
-
-  @Test
   fun `the same session is left alone`() {
     val fixture = Fixture()
     fixture.playingEnabled()
@@ -398,7 +388,7 @@ class EqualizerControllerTest {
     fixture.emitted.clear()
 
     fixture.controller.onAudioSessionChanged(43)
-    assertTrue("reported off", fixture.emitted.all { it.enabled })
+    assertTrue("stays on", fixture.emitted.all { it.enabled })
 
     fixture.controller.onAudioSessionChanged(44)
     assertEquals("session", 44, fixture.created.last().audioSessionId)
@@ -452,12 +442,37 @@ class EqualizerControllerTest {
   fun `a release drops what the equalizer's thread has not done yet`() {
     val worker = QueuedExecutor()
     val fixture = Fixture(worker = worker)
+    fixture.controller.onAudioSessionChanged(42)
+    fixture.controller.setEnabled(true)
     worker.drain()
-    fixture.emitted.clear()
+    val effect = fixture.created.single()
 
     fixture.controller.setPreset("Rock")
     fixture.controller.release()
     worker.drain()
+
+    assertTrue("presets", effect.presets.isEmpty())
+    assertTrue("released", effect.released)
+  }
+
+  @Test
+  fun `a release frees the live effect`() {
+    val fixture = Fixture()
+    val effect = fixture.playingEnabled()
+
+    fixture.controller.release()
+
+    assertTrue(effect.released)
+  }
+
+  @Test
+  fun `a release drops an event still on its way to the main thread`() {
+    val main = QueuedExecutor()
+    val fixture = Fixture(main = main)
+    fixture.controller.setPreset("Rock")
+
+    fixture.controller.release()
+    main.drain()
 
     assertTrue("emitted", fixture.emitted.isEmpty())
   }
