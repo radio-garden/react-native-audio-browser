@@ -30,8 +30,8 @@ internal interface EqualizerEffect {
  * The player's equalizer: its settings are the device's [EqualizerDescription], stored across
  * launches, and the values last set. An effect exists only while the equalizer is on and the player
  * has an audio session, and only receives those values. With no description stored, the first
- * session gets an effect that only describes the device, once per process, and is released at once.
- * An effect binds to a single session, so a session change moves the values to a fresh one.
+ * session gets an effect that only describes the device, once for each player, and is released at
+ * once. An effect binds to a single session, so a session change moves the values to a fresh one.
  *
  * Every call on an effect, and the description's load, runs on [worker]: each waits on the audio
  * server or the disk, which a busy device answers slowly. The methods return at once; [getSettings]
