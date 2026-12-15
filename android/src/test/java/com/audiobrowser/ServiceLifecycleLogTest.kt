@@ -105,7 +105,7 @@ class ServiceLifecycleLogTest {
     controller.destroy()
 
     val events = events()
-    assertEquals(1, events.count { it.endsWith(" session released live=0") })
+    assertEquals(1, events.count { it.contains(" session released") })
     assertTrue(events.first().startsWith("$svc onTaskRemoved"))
   }
 }

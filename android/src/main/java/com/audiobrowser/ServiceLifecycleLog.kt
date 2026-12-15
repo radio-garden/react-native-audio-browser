@@ -20,7 +20,7 @@ object ServiceLifecycleLog {
   private val owners = AtomicInteger()
   private val sessions = AtomicInteger()
 
-  /** Sessions built and not yet released in this process; Media3 allows one. */
+  /** Sessions built and not yet released in this process; Media3 allows one per session id. */
   val liveSessions: Int
     get() = sessions.get()
 
