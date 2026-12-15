@@ -90,8 +90,9 @@ internal class RemoteOutputsController(
     updatePlayer()
   }
 
-  fun setLocal(local: MediaPlayer) {
-    player?.setLocal(local)
+  /** Moves the switch to the player [local] now returns. */
+  fun localChanged() {
+    player?.setLocal(local())
   }
 
   // Its own main-thread message: starting Cast builds the MediaRouter, which waits on the audio
