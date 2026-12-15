@@ -200,6 +200,7 @@ internal constructor(
       sonosRemote,
       remoteResolveContext,
       localHeld = { retryLoop?.reconnecting == true },
+      onPlayerChanged = ::attachSessionPlayer,
     )
 
   internal val localEngine =

@@ -8,6 +8,7 @@ import com.margelo.nitro.audiobrowser.OutputType
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.anyInt
@@ -20,6 +21,11 @@ import org.robolectric.Shadows.shadowOf
 @RunWith(RobolectricTestRunner::class)
 class RemoteOutputsDiscoveryTest {
   private val context = RuntimeEnvironment.getApplication()
+
+  @Before
+  fun setUp() {
+    RemoteOutputs.setEnabled(context, false, emptyMap())
+  }
 
   @After
   fun tearDown() {
