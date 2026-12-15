@@ -16,12 +16,14 @@ import com.audiobrowser.sonos.SonosRouteProviderService
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams as NowPlayingFormatter
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import java.io.File
+import java.util.concurrent.Executor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
@@ -37,8 +39,16 @@ class ServiceEngineOptionsTest {
   private val appOptions =
     PlayerSetupOptions(maxBufferMs = 120_000.0, retryPolicy = RetryPolicy.Infinite())
 
+  private val componentThread = SonosOutputs.componentThread
+
+  @Before
+  fun setUp() {
+    SonosOutputs.componentThread = Executor(Runnable::run)
+  }
+
   @After
   fun tearDown() {
+    SonosOutputs.componentThread = componentThread
     RemoteOutputs.setEnabled(RuntimeEnvironment.getApplication(), false, emptyMap())
     SonosOutputs.selected?.let(SonosOutputs::unselect)
   }
