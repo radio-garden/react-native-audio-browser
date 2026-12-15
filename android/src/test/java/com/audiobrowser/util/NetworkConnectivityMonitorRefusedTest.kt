@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
@@ -16,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowNetwork
 
-/** Some Android 11 builds refuse `getNetworkCapabilities` to the app with a SecurityException. */
+/** Some Android 11 builds refuse the app's ConnectivityManager calls with a SecurityException. */
 @RunWith(RobolectricTestRunner::class)
 class NetworkConnectivityMonitorRefusedTest {
   private val wifi: Network = ShadowNetwork.newInstance(103)
@@ -28,11 +29,12 @@ class NetworkConnectivityMonitorRefusedTest {
         .thenThrow(SecurityException("Package android does not belong to 10258"))
     }
 
-  private val context =
+  private val context = contextWith(connectivityManager)
+
+  private fun contextWith(connectivity: ConnectivityManager) =
     object : ContextWrapper(RuntimeEnvironment.getApplication()) {
       override fun getSystemService(name: String): Any? =
-        if (name == Context.CONNECTIVITY_SERVICE) connectivityManager
-        else super.getSystemService(name)
+        if (name == Context.CONNECTIVITY_SERVICE) connectivity else super.getSystemService(name)
     }
 
   @Test
@@ -49,6 +51,20 @@ class NetworkConnectivityMonitorRefusedTest {
     val callback = registeredCallback()
 
     callback.onAvailable(wifi)
+
+    assertTrue(monitor.getOnline())
+    monitor.destroy()
+  }
+
+  @Test
+  fun `counts as online with no default network when its callback registration is refused`() {
+    val refusing =
+      mock(ConnectivityManager::class.java).also {
+        doThrow(SecurityException("Package android does not belong to 10258"))
+          .`when`(it)
+          .registerDefaultNetworkCallback(any())
+      }
+    val monitor = NetworkConnectivityMonitor(contextWith(refusing))
 
     assertTrue(monitor.getOnline())
     monitor.destroy()

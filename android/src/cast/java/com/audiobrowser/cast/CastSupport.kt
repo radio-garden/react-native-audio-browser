@@ -80,7 +80,12 @@ internal fun defaultNetworkWatch(context: Context): NetworkWatch = NetworkWatch 
         if (!stopped.get()) main.post(notify)
       }
     }
-  connectivity.registerDefaultNetworkCallback(callback)
+  try {
+    connectivity.registerDefaultNetworkCallback(callback)
+  } catch (e: SecurityException) {
+    Timber.w(e, "Cast: default network callback refused, not watching the network")
+    return@NetworkWatch {}
+  }
   return@NetworkWatch {
     if (stopped.compareAndSet(false, true)) {
       main.removeCallbacks(notify)

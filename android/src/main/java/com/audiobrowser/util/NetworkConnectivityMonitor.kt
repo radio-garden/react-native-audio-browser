@@ -75,7 +75,9 @@ class NetworkConnectivityMonitor(private val context: Context) {
         "Network monitoring started, initial state: ${if (_isOnline.value) "online" else "offline"}"
       )
     } catch (e: Exception) {
-      Timber.e(e, "Failed to start network monitoring")
+      Timber.e(e, "Failed to start network monitoring, counting the network as online")
+      // Nothing would report a change: offline would hold the retry loop back for good.
+      _isOnline.value = true
     }
   }
 
