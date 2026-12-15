@@ -77,7 +77,15 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
 
     Intent(applicationContext, HeadlessTaskService::class.java).also { headlessIntent ->
       Timber.d("Binding to HeadlessTaskService for JS execution")
-      headlessBound = bindService(headlessIntent, headlessConnection, BIND_AUTO_CREATE)
+      // Android refuses the bind while the app is stopped or restricted, and then holds no binding
+      // to release.
+      headlessBound =
+        try {
+          bindService(headlessIntent, headlessConnection, BIND_AUTO_CREATE)
+        } catch (e: SecurityException) {
+          Timber.w(e, "HeadlessTaskService bind refused")
+          false
+        }
       Timber.d("HeadlessTaskService bind result: $headlessBound")
     }
   }
