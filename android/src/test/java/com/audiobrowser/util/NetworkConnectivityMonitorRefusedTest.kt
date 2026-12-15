@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.net.Network
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,13 +12,13 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.shadows.ShadowNetwork
 
-/** Some Android 11 builds refuse the app's ConnectivityManager calls with a SecurityException. */
 @RunWith(RobolectricTestRunner::class)
 class NetworkConnectivityMonitorRefusedTest {
   private val wifi: Network = ShadowNetwork.newInstance(103)
@@ -46,9 +47,11 @@ class NetworkConnectivityMonitorRefusedTest {
   }
 
   @Test
-  fun `stays online when a new default network's capabilities are refused`() {
+  fun `goes online when a new default network's capabilities are refused`() {
     val monitor = NetworkConnectivityMonitor(context)
     val callback = registeredCallback()
+    callback.onLost(wifi)
+    assertFalse(monitor.getOnline())
 
     callback.onAvailable(wifi)
 
@@ -68,6 +71,22 @@ class NetworkConnectivityMonitorRefusedTest {
 
     assertTrue(monitor.getOnline())
     monitor.destroy()
+  }
+
+  @Test
+  fun `stops without unregistering a callback whose registration was refused`() {
+    val refusing =
+      mock(ConnectivityManager::class.java).also {
+        doThrow(SecurityException("Package android does not belong to 10258"))
+          .`when`(it)
+          .registerDefaultNetworkCallback(any())
+      }
+    val monitor = NetworkConnectivityMonitor(contextWith(refusing))
+
+    monitor.destroy()
+
+    verify(refusing, never())
+      .unregisterNetworkCallback(any(ConnectivityManager.NetworkCallback::class.java))
   }
 
   private fun registeredCallback(): ConnectivityManager.NetworkCallback {

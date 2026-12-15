@@ -18,6 +18,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
     context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
   private var destroyed = false
+  private var registered = false
 
   @Volatile private var defaultNetwork: Network? = connectivityManager.activeNetwork
 
@@ -71,6 +72,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
   init {
     try {
       connectivityManager.registerDefaultNetworkCallback(networkCallback)
+      registered = true
       Timber.d(
         "Network monitoring started, initial state: ${if (_isOnline.value) "online" else "offline"}"
       )
@@ -83,7 +85,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
 
   /** Stops monitoring. A failed unregister leaves it running, so a later call retries. */
   fun destroy() {
-    if (destroyed) {
+    if (destroyed || !registered) {
       return
     }
 
