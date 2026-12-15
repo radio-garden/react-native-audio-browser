@@ -760,7 +760,7 @@ internal constructor(
 
     if (isInitialSetup) {
       callbacks?.onPlaybackChanged(Playback(PlaybackState.NONE, null))
-      equalizer.initialize(exoPlayer.audioSessionId)
+      equalizer.onAudioSessionChanged(exoPlayer.audioSessionId)
     } else if (localEngine.isActive) {
       // No listener heard the restore. Its prepare() leaves the engine buffering; an unprepared one
       // keeps its state. While remote, the receiver plays on unchanged.

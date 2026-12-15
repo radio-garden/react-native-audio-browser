@@ -14,26 +14,14 @@ import org.junit.Test
 
 class EqualizerControllerTest {
 
-  private class FakeEffect(override val audioSessionId: Int) : EqualizerEffect {
-    var reported: EqualizerSettings? = equalizerSettings(preset = null, enabled = false)
-    var callback: ((EqualizerSettings) -> Unit)? = null
+  private class FakeEffect(override val audioSessionId: Int, private val describes: Boolean) :
+    EqualizerEffect {
     var released = false
     val presets = mutableListOf<String>()
     val levels = mutableListOf<DoubleArray>()
     val enabledCalls = mutableListOf<Boolean>()
 
-    var reads = 0
-
-    override fun getSettings(): EqualizerSettings? {
-      reads++
-      return reported
-    }
-
-    override fun describe(): EqualizerDescription = DEVICE
-
-    override fun setOnSettingsChanged(callback: (EqualizerSettings) -> Unit) {
-      this.callback = callback
-    }
+    override fun describe(): EqualizerDescription? = DEVICE.takeIf { describes }
 
     override fun setEnabled(enabled: Boolean) {
       enabledCalls += enabled
@@ -67,7 +55,8 @@ class EqualizerControllerTest {
 
   private class Fixture(
     var stored: EqualizerDescription? = DEVICE,
-    private val failFor: Set<Int> = emptySet(),
+    val failFor: MutableSet<Int> = mutableSetOf(),
+    private val describes: Boolean = true,
     worker: Executor = Executor(Runnable::run),
     main: Executor = Executor(Runnable::run),
   ) {
@@ -80,17 +69,17 @@ class EqualizerControllerTest {
         saveDescription = { stored = it },
         createEffect = { audioSessionId ->
           if (audioSessionId in failFor) throw RuntimeException("no effect for $audioSessionId")
-          FakeEffect(audioSessionId).also { created += it }
+          FakeEffect(audioSessionId, describes).also { created += it }
         },
         worker = worker,
         main = main,
       )
 
-    /** On, on session 42, with its effect's settings reported as [settings]. */
-    fun playingEnabled(settings: EqualizerSettings? = null): FakeEffect {
-      controller.initialize(42)
+    /** On, on session 42. */
+    fun playingEnabled(): FakeEffect {
+      controller.onAudioSessionChanged(42)
       controller.setEnabled(true)
-      return created.single().also { effect -> settings?.let { effect.reported = it } }
+      return created.single()
     }
   }
 
@@ -98,7 +87,7 @@ class EqualizerControllerTest {
   fun `with a stored description, the launch creates no effect and answers from it`() {
     val fixture = Fixture()
 
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
 
     assertTrue("created", fixture.created.isEmpty())
     val settings = fixture.controller.getSettings()!!
@@ -124,7 +113,7 @@ class EqualizerControllerTest {
   fun `without a stored description, one effect describes the device, then is released`() {
     val fixture = Fixture(stored = null)
 
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
 
     val effect = fixture.created.single()
     assertTrue("released", effect.released)
@@ -136,7 +125,7 @@ class EqualizerControllerTest {
   fun `without a stored description or a session, nothing is created and nothing is known`() {
     val fixture = Fixture(stored = null)
 
-    fixture.controller.initialize(C.AUDIO_SESSION_ID_UNSET)
+    fixture.controller.onAudioSessionChanged(C.AUDIO_SESSION_ID_UNSET)
 
     assertTrue("created", fixture.created.isEmpty())
     assertTrue("emitted", fixture.emitted.isEmpty())
@@ -146,7 +135,7 @@ class EqualizerControllerTest {
   @Test
   fun `a preset chosen while off reports its levels and creates nothing`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
     fixture.emitted.clear()
 
     fixture.controller.setPreset("rock")
@@ -161,7 +150,7 @@ class EqualizerControllerTest {
   @Test
   fun `levels set while off report no preset and create nothing`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
     fixture.emitted.clear()
 
     fixture.controller.setLevels(doubleArrayOf(100.0, 200.0, 300.0))
@@ -175,7 +164,7 @@ class EqualizerControllerTest {
   @Test
   fun `enabling creates the effect with the values chosen while off`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
     fixture.controller.setPreset("Rock")
 
     fixture.controller.setEnabled(true)
@@ -184,16 +173,13 @@ class EqualizerControllerTest {
     assertEquals("session", 42, effect.audioSessionId)
     assertEquals("presets", listOf("Rock"), effect.presets)
     assertEquals("enabled", listOf(true), effect.enabledCalls)
-    assertTrue("callback wired", effect.callback != null)
   }
 
   @Test
   fun `disabling releases the effect and keeps its values for the next one`() {
     val fixture = Fixture()
-    val effect =
-      fixture.playingEnabled(
-        equalizerSettings(preset = null, enabled = true, levels = doubleArrayOf(400.0, 0.0, 0.0))
-      )
+    val effect = fixture.playingEnabled()
+    fixture.controller.setLevels(doubleArrayOf(400.0, 0.0, 0.0))
     fixture.emitted.clear()
 
     fixture.controller.setEnabled(false)
@@ -210,7 +196,7 @@ class EqualizerControllerTest {
   @Test
   fun `enabled before the first session, the effect comes with the session`() {
     val fixture = Fixture()
-    fixture.controller.initialize(C.AUDIO_SESSION_ID_UNSET)
+    fixture.controller.onAudioSessionChanged(C.AUDIO_SESSION_ID_UNSET)
     fixture.controller.setEnabled(true)
     assertTrue("created", fixture.created.isEmpty())
 
@@ -222,7 +208,7 @@ class EqualizerControllerTest {
   @Test
   fun `a preset and custom levels asked for while off do not both apply`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
 
     fixture.controller.setPreset("Rock")
     fixture.controller.setLevels(doubleArrayOf(300.0, -200.0, 0.0))
@@ -234,16 +220,17 @@ class EqualizerControllerTest {
   }
 
   @Test
-  fun `the new effect announces its settings once, after the values are applied`() {
+  fun `turning the equalizer on announces it once, with its values`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
     fixture.controller.setPreset("Rock")
     fixture.emitted.clear()
 
     fixture.controller.setEnabled(true)
 
-    assertEquals("emitted", 1, fixture.emitted.size)
-    assertSame(fixture.created.single().reported, fixture.emitted.single())
+    val settings = fixture.emitted.single()
+    assertTrue(settings.enabled)
+    assertEquals("Rock", settings.activePreset)
   }
 
   @Test
@@ -251,10 +238,10 @@ class EqualizerControllerTest {
     val fixture = Fixture()
     val effect = fixture.playingEnabled()
 
-    fixture.controller.setPreset("Jazz")
-    fixture.controller.setLevels(doubleArrayOf(100.0))
+    fixture.controller.setPreset("Rock")
+    fixture.controller.setLevels(doubleArrayOf(100.0, 0.0, 0.0))
 
-    assertEquals("presets", listOf("Jazz"), effect.presets)
+    assertEquals("presets", listOf("Rock"), effect.presets)
     assertEquals("levels", 1, effect.levels.size)
   }
 
@@ -263,7 +250,7 @@ class EqualizerControllerTest {
     val worker = QueuedExecutor()
     val fixture = Fixture(worker = worker)
 
-    fixture.controller.initialize(1)
+    fixture.controller.onAudioSessionChanged(1)
     fixture.controller.setEnabled(true)
     assertTrue("created on the caller", fixture.created.isEmpty())
     worker.drain()
@@ -288,7 +275,7 @@ class EqualizerControllerTest {
         onSettingsChanged = {},
         loadDescription = { DEVICE.also { loads++ } },
         saveDescription = {},
-        createEffect = { FakeEffect(it) },
+        createEffect = { FakeEffect(it, describes = true) },
         worker = worker,
         main = Executor(Runnable::run),
       )
@@ -301,15 +288,16 @@ class EqualizerControllerTest {
   }
 
   @Test
-  fun `settings are read from the last the worker saw, not from the effect`() {
+  fun `settings while on come from the values set`() {
     val fixture = Fixture()
-    val effect = fixture.playingEnabled()
-    val reads = effect.reads
+    fixture.playingEnabled()
 
-    val settings = fixture.controller.getSettings()
+    fixture.controller.setPreset("Rock")
 
-    assertSame(effect.reported, settings)
-    assertEquals("effect reads", reads, effect.reads)
+    val settings = fixture.controller.getSettings()!!
+    assertTrue(settings.enabled)
+    assertEquals("Rock", settings.activePreset)
+    assertArrayEquals(doubleArrayOf(500.0, -100.0, 300.0), settings.bandLevels, 0.0)
   }
 
   @Test
@@ -338,7 +326,8 @@ class EqualizerControllerTest {
   @Test
   fun `a session change carries the active preset to the new effect`() {
     val fixture = Fixture()
-    fixture.playingEnabled(equalizerSettings(preset = "Rock", enabled = true))
+    fixture.playingEnabled()
+    fixture.controller.setPreset("Rock")
 
     fixture.controller.onAudioSessionChanged(43)
 
@@ -352,9 +341,8 @@ class EqualizerControllerTest {
   @Test
   fun `a session change carries custom levels when no preset is active`() {
     val fixture = Fixture()
-    fixture.playingEnabled(
-      equalizerSettings(preset = null, enabled = true, levels = doubleArrayOf(400.0, 0.0, 0.0))
-    )
+    fixture.playingEnabled()
+    fixture.controller.setLevels(doubleArrayOf(400.0, 0.0, 0.0))
 
     fixture.controller.onAudioSessionChanged(43)
 
@@ -366,7 +354,7 @@ class EqualizerControllerTest {
   @Test
   fun `a session change while off creates nothing`() {
     val fixture = Fixture()
-    fixture.controller.initialize(42)
+    fixture.controller.onAudioSessionChanged(42)
 
     fixture.controller.onAudioSessionChanged(43)
 
@@ -387,17 +375,57 @@ class EqualizerControllerTest {
   }
 
   @Test
-  fun `a failed create keeps the values for the next session`() {
-    val fixture = Fixture(failFor = setOf(42))
-    fixture.controller.initialize(C.AUDIO_SESSION_ID_UNSET)
+  fun `a refused effect reports the equalizer off and keeps the preset for the next try`() {
+    val fixture = Fixture(failFor = mutableSetOf(42))
+    fixture.controller.onAudioSessionChanged(42)
     fixture.controller.setPreset("Rock")
+
     fixture.controller.setEnabled(true)
+    assertTrue("created", fixture.created.isEmpty())
+    assertFalse("reported enabled", fixture.emitted.last().enabled)
+
+    fixture.failFor.clear()
+    fixture.controller.setEnabled(true)
+    assertEquals("presets", listOf("Rock"), fixture.created.single().presets)
+  }
+
+  @Test
+  fun `a device that cannot be described is asked once`() {
+    val fixture = Fixture(stored = null, describes = false)
 
     fixture.controller.onAudioSessionChanged(42)
-    assertTrue("created", fixture.created.isEmpty())
-
     fixture.controller.onAudioSessionChanged(43)
-    assertEquals("presets", listOf("Rock"), fixture.created.single().presets)
+
+    assertEquals("created", 1, fixture.created.size)
+    assertNull(fixture.controller.getSettings())
+  }
+
+  @Test
+  fun `levels of another band count are ignored`() {
+    val fixture = Fixture()
+    fixture.controller.onAudioSessionChanged(42)
+    fixture.emitted.clear()
+
+    fixture.controller.setLevels(doubleArrayOf(100.0, 200.0))
+    fixture.controller.setEnabled(true)
+
+    assertTrue("levels", fixture.created.single().levels.isEmpty())
+    assertEquals("Normal", fixture.emitted.last().activePreset)
+  }
+
+  @Test
+  fun `a released controller creates nothing and announces nothing`() {
+    val fixture = Fixture()
+    fixture.controller.onAudioSessionChanged(42)
+    fixture.controller.release()
+    fixture.emitted.clear()
+
+    fixture.controller.setEnabled(true)
+    fixture.controller.setPreset("Rock")
+    fixture.controller.onAudioSessionChanged(43)
+
+    assertTrue("created", fixture.created.isEmpty())
+    assertTrue("emitted", fixture.emitted.isEmpty())
   }
 
   private companion object {
@@ -411,22 +439,6 @@ class EqualizerControllerTest {
         presetLevels = listOf(listOf(0.0, 0.0, 0.0), listOf(500.0, -100.0, 300.0)),
         initialPreset = "Normal",
         initialLevels = listOf(0.0, 0.0, 0.0),
-      )
-
-    fun equalizerSettings(
-      preset: String?,
-      enabled: Boolean,
-      levels: DoubleArray = doubleArrayOf(0.0, 0.0, 0.0),
-    ) =
-      EqualizerSettings(
-        activePreset = preset,
-        bandCount = levels.size.toDouble(),
-        bandLevels = levels,
-        centerBandFrequencies = DoubleArray(levels.size),
-        enabled = enabled,
-        lowerBandLevelLimit = -1500.0,
-        presets = arrayOf("Normal", "Rock", "Jazz"),
-        upperBandLevelLimit = 1500.0,
       )
   }
 }

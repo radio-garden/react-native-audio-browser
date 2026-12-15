@@ -10,15 +10,12 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import timber.log.Timber
 
+/** The platform equalizer on one audio session; it only receives values. */
 internal interface EqualizerEffect {
   val audioSessionId: Int
 
-  fun getSettings(): EqualizerSettings?
-
   /** What the device offers. Tries each preset, so only for an effect about to be released. */
   fun describe(): EqualizerDescription?
-
-  fun setOnSettingsChanged(callback: (EqualizerSettings) -> Unit)
 
   fun setEnabled(enabled: Boolean)
 
@@ -30,16 +27,16 @@ internal interface EqualizerEffect {
 }
 
 /**
- * The player's equalizer. An effect exists only while the equalizer is on and the player has an
- * audio session; while off, the settings come from the device's [EqualizerDescription], stored
- * across launches, and the values last set. With no description stored, the first session gets an
- * effect that only describes the device and is released at once. An effect binds to a single
- * session, so a session change moves the values to a fresh one.
+ * The player's equalizer: its settings are the device's [EqualizerDescription], stored across
+ * launches, and the values last set. An effect exists only while the equalizer is on and the player
+ * has an audio session, and only receives those values. With no description stored, the first
+ * session gets an effect that only describes the device, once per process, and is released at once.
+ * An effect binds to a single session, so a session change moves the values to a fresh one.
  *
  * Every call on an effect, and the description's load, runs on [worker]: each waits on the audio
  * server or the disk, which a busy device answers slowly. The methods return at once; [getSettings]
  * answers from the settings [worker] last made, and each change reaches [onSettingsChanged] on
- * [main].
+ * [main]. After [release], every call is ignored.
  */
 internal class EqualizerController(
   private val onSettingsChanged: (EqualizerSettings) -> Unit,
@@ -52,110 +49,104 @@ internal class EqualizerController(
 
   // Touched on [worker] only.
   private var description: EqualizerDescription? = null
+  private var describeTried = false
   private var audioSessionId: Int? = null
   private var effect: EqualizerEffect? = null
   private var enabled = false
-  // The values while there is no effect. A preset and custom levels exclude each other: the last
-  // one set wins, as on a live effect. Neither set means the device's initial ones.
+  // A preset and custom levels exclude each other: the last one set wins. Neither set means the
+  // device's initial ones.
   private var preset: String? = null
   private var levels: DoubleArray? = null
 
+  @Volatile private var released = false
   @Volatile private var settings: EqualizerSettings? = null
 
   init {
-    worker.execute {
+    onWorker {
       description = loadDescription()
-      announceValues()
-    }
-  }
-
-  /** An unset session defers the effect to the first [onAudioSessionChanged]. */
-  fun initialize(audioSessionId: Int) = onAudioSessionChanged(audioSessionId)
-
-  /**
-   * Moves the values to a fresh effect on [newAudioSessionId]; the same session is a no-op. An
-   * unset session (playback on a remote output) keeps the effect on the local session, which it
-   * equalizes again on the way back: an effect on session 0 would equalize the whole device.
-   */
-  fun onAudioSessionChanged(newAudioSessionId: Int) {
-    if (newAudioSessionId == C.AUDIO_SESSION_ID_UNSET) return
-    worker.execute {
-      if (audioSessionId == newAudioSessionId) return@execute
-      audioSessionId = newAudioSessionId
-      dropEffect()
-      if (description == null) describeDevice(newAudioSessionId)
-      if (enabled) install(newAudioSessionId)
-    }
-  }
-
-  fun release() {
-    worker.execute {
-      effect?.release()
-      effect = null
-      settings = null
+      announce()
     }
   }
 
   /** Null until the device's equalizer is known. */
   fun getSettings(): EqualizerSettings? = settings
 
-  fun setEnabled(enabled: Boolean) {
-    worker.execute {
-      if (this.enabled == enabled) return@execute
-      this.enabled = enabled
-      val session = audioSessionId
-      if (enabled && session != null) {
-        install(session)
-      } else {
-        dropEffect()
-        announceValues()
-      }
+  /**
+   * Moves the effect to [newAudioSessionId]; the same session is a no-op. An unset session
+   * (playback on a remote output) keeps the effect on the local session, which it equalizes again
+   * on the way back: an effect on session 0 would equalize the whole device.
+   */
+  fun onAudioSessionChanged(newAudioSessionId: Int) {
+    if (newAudioSessionId == C.AUDIO_SESSION_ID_UNSET) return
+    onWorker {
+      if (audioSessionId == newAudioSessionId) return@onWorker
+      audioSessionId = newAudioSessionId
+      releaseEffect()
+      if (description == null && !describeTried) describeDevice(newAudioSessionId)
+      if (enabled) install(newAudioSessionId)
     }
   }
 
+  fun setEnabled(enabled: Boolean) {
+    onWorker {
+      if (this.enabled == enabled) return@onWorker
+      this.enabled = enabled
+      val session = audioSessionId
+      if (enabled && session != null) install(session) else releaseEffect()
+      announce()
+    }
+  }
+
+  /** Matches [preset] case-insensitively; an unknown name is logged and changes nothing. */
   fun setPreset(preset: String) {
-    worker.execute {
-      val effect = effect
-      if (effect != null) {
-        effect.setPreset(preset)
-        return@execute
-      }
-      val known = description?.presets?.firstOrNull { it.equals(preset, ignoreCase = true) }
-      if (description != null && known == null) {
-        Timber.w("Preset not found: $preset")
-        return@execute
+    onWorker {
+      val presets = description?.presets
+      val known = presets?.firstOrNull { it.equals(preset, ignoreCase = true) }
+      if (presets != null && known == null) {
+        Timber.w("Preset not found: $preset. Available presets: ${presets.joinToString()}")
+        return@onWorker
       }
       this.preset = known ?: preset
       levels = null
-      announceValues()
+      effect?.setPreset(this.preset!!)
+      announce()
     }
   }
 
+  /** [levels] are millibels, one per band; an array of any other length changes nothing. */
   fun setLevels(levels: DoubleArray) {
-    worker.execute {
-      val effect = effect
-      if (effect != null) {
-        effect.setLevels(levels)
-        return@execute
+    onWorker {
+      val bandCount = description?.centerFrequencies?.size
+      if (bandCount != null && levels.size != bandCount) {
+        Timber.w("Level array size ${levels.size} does not match band count $bandCount")
+        return@onWorker
       }
       this.levels = levels
       preset = null
-      announceValues()
+      effect?.setLevels(levels)
+      announce()
     }
   }
 
-  // Keeps the effect's values for the next one.
-  private fun dropEffect() {
-    val old = effect ?: return
-    old.getSettings()?.let { current ->
-      preset = current.activePreset
-      levels = if (current.activePreset == null) current.bandLevels else null
+  fun release() {
+    onWorker {
+      releaseEffect()
+      released = true
+      settings = null
     }
-    old.release()
+  }
+
+  private fun onWorker(block: () -> Unit) {
+    worker.execute { if (!released) block() }
+  }
+
+  private fun releaseEffect() {
+    effect?.release()
     effect = null
   }
 
   private fun describeDevice(audioSessionId: Int) {
+    describeTried = true
     val probe =
       try {
         createEffect(audioSessionId)
@@ -171,35 +162,31 @@ internal class EqualizerController(
     } finally {
       probe.release()
     }
-    announceValues()
+    announce()
   }
 
+  // A refused effect turns the equalizer off, so the next request to turn it on tries again.
   private fun install(audioSessionId: Int) {
     val created =
       try {
         createEffect(audioSessionId)
       } catch (e: Exception) {
         Timber.e(e, "Failed to initialize equalizer")
-        // The values stay for the next session.
+        enabled = false
+        announce()
         return
       }
     effect = created
-    Timber.d("Equalizer initialized with session ID: $audioSessionId")
-
     preset?.let(created::setPreset)
     levels?.let(created::setLevels)
     created.setEnabled(true)
-
-    // Wired after the values are applied, so their intermediate steps never reach the caller.
-    created.setOnSettingsChanged(::announce)
-    created.getSettings()?.let(::announce)
   }
 
-  private fun announceValues() {
+  private fun announce() {
     val description = description ?: return
     val presetIndex = preset?.let(description.presets::indexOf)?.takeIf { it >= 0 }
     val untouched = preset == null && levels == null
-    announce(
+    val settings =
       EqualizerSettings(
         activePreset = if (untouched) description.initialPreset else preset,
         bandCount = description.centerFrequencies.size.toDouble(),
@@ -213,12 +200,8 @@ internal class EqualizerController(
         presets = description.presets.toTypedArray(),
         upperBandLevelLimit = description.upperLevelLimit,
       )
-    )
-  }
-
-  private fun announce(settings: EqualizerSettings) {
     this.settings = settings
-    main.execute { onSettingsChanged(settings) }
+    main.execute { if (!released) onSettingsChanged(settings) }
   }
 
   private companion object {
