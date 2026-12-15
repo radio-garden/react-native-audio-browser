@@ -37,11 +37,16 @@ class SonosRouteProviderService : MediaRouteProviderService() {
 }
 
 @VisibleForTesting
-internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context) {
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  private val discoverer =
+internal class SonosRouteProvider(
+  context: Context,
+  newDiscoverer: () -> SonosDiscoverer = {
     SonosDiscoverer(sonosHttpClient, SsdpDiscovery(wifiMulticastLock(context.applicationContext)))
-  private val soap = SoapClient(sonosHttpClient)
+  },
+) : MediaRouteProvider(context) {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  // First used on the IO thread, so the bind builds neither.
+  private val discoverer by lazy(newDiscoverer)
+  private val soap by lazy { SoapClient(sonosHttpClient) }
 
   private var rooms: List<SonosRoom> = listOfNotNull(SonosOutputs.selected)
   private var lastScanMs = 0L
