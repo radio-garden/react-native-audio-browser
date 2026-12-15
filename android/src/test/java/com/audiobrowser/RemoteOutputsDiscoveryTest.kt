@@ -1,5 +1,6 @@
 package com.audiobrowser
 
+import android.os.Looper
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.audiobrowser.sonos.SonosOutputs
@@ -14,6 +15,7 @@ import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.spy
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class RemoteOutputsDiscoveryTest {
@@ -47,9 +49,55 @@ class RemoteOutputsDiscoveryTest {
       true,
       mapOf("cast" to OutputType.CAST, SonosOutputs.CATEGORY to OutputType.SONOS),
     )
+    shadowOf(Looper.getMainLooper()).idle()
 
     assertTrue(observedFlags.isNotEmpty())
     assertEquals(listOf(0), observedFlags)
+  }
+
+  @Test
+  fun `the router starts in a main-thread message of its own after enabling`() {
+    var started = 0
+    RemoteOutputs.mediaRouterProvider = {
+      started++
+      MediaRouter.getInstance(it.applicationContext)
+    }
+
+    RemoteOutputs.setEnabled(context, true, emptyMap())
+    assertEquals(0, started)
+
+    shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(1, started)
+  }
+
+  @Test
+  fun `remote outputs turned off before the router starts never start it`() {
+    var started = 0
+    RemoteOutputs.mediaRouterProvider = {
+      started++
+      MediaRouter.getInstance(it.applicationContext)
+    }
+
+    RemoteOutputs.setEnabled(context, true, emptyMap())
+    RemoteOutputs.setEnabled(context, false, emptyMap())
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(0, started)
+  }
+
+  @Test
+  fun `enabling again before the router starts starts it once`() {
+    var started = 0
+    RemoteOutputs.mediaRouterProvider = {
+      started++
+      MediaRouter.getInstance(it.applicationContext)
+    }
+
+    RemoteOutputs.setEnabled(context, true, emptyMap())
+    RemoteOutputs.setEnabled(context, true, mapOf("cast" to OutputType.CAST))
+    shadowOf(Looper.getMainLooper()).idle()
+
+    assertEquals(1, started)
   }
 
   private abstract class InvocationRecorder(private val target: MediaRouter) {
