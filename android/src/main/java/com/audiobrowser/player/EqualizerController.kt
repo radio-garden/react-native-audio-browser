@@ -11,9 +11,12 @@ import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import timber.log.Timber
 
-/** The platform equalizer on one audio session; it only receives values. */
+/** The platform equalizer, bound to one audio session. */
 internal interface EqualizerEffect {
-  /** What the device offers. Tries each preset, so only for an effect about to be released. */
+  /**
+   * What the device offers. Applies each preset in turn, so only for an effect about to be
+   * released.
+   */
   fun describe(): EqualizerDescription?
 
   fun setEnabled(enabled: Boolean)
@@ -21,22 +24,22 @@ internal interface EqualizerEffect {
   /** [index] is the preset's place in the [EqualizerDescription]. */
   fun setPreset(index: Int)
 
+  /** [levels] are millibels, one per band. */
   fun setLevels(levels: DoubleArray)
 
   fun release()
 }
 
 /**
- * The player's equalizer: its settings are the device's [EqualizerDescription], stored across
- * launches, and the values last set. An effect exists only while the equalizer is on and the player
- * has an audio session, and only receives those values. With no description stored, the first
- * session gets an effect that only describes the device, once for each player, and is released at
- * once. An effect binds to a single session, so a session change moves the values to a fresh one.
+ * The player's equalizer: the device's [EqualizerDescription], stored across launches, and the
+ * values last set. An effect exists only while the equalizer is on and the player has an audio
+ * session, and only receives those values; a session change moves them to a fresh effect. With no
+ * description stored, the first session gets an effect that only describes the device, once per
+ * controller, released at once.
  *
- * Every call on an effect, and the description's load, runs on [worker]: each waits on the audio
- * server or the disk, which a busy device answers slowly. The methods return at once; [getSettings]
- * answers from the settings [worker] last made, and each change reaches [onSettingsChanged] on
- * [main]. After [release], every call is ignored.
+ * Effect calls and the description's load run on [worker], since each waits on the audio server or
+ * the disk. The methods return at once; [getSettings] answers from the settings [worker] last made,
+ * and each change reaches [onSettingsChanged] on [main]. After [release], every call is ignored.
  */
 internal class EqualizerController(
   private val onSettingsChanged: (EqualizerSettings) -> Unit,
@@ -69,7 +72,7 @@ internal class EqualizerController(
     }
   }
 
-  /** Null until the device's equalizer is known. */
+  /** Null until the device's equalizer is known, and after [release]. */
   fun getSettings(): EqualizerSettings? = settings.takeUnless { released }
 
   /**
@@ -101,7 +104,10 @@ internal class EqualizerController(
     }
   }
 
-  /** Matches [preset] case-insensitively; an unknown name is logged and changes nothing. */
+  /**
+   * Matches [preset] case-insensitively. Once the device is known, an unknown name is logged and
+   * changes nothing; before, the name is held, and dropped when the device turns out to lack it.
+   */
   fun setPreset(preset: String) {
     onWorker {
       val description = description
@@ -125,8 +131,9 @@ internal class EqualizerController(
   }
 
   /**
-   * [levels] are millibels, one per band, rounded and held to the device's limits; an array of any
-   * other length, or with a value that is not a finite number, changes nothing.
+   * [levels] are millibels, one per band, rounded and held to the device's limits. Once the device
+   * is known, an array of any other length, or with a value that is not finite, changes nothing;
+   * before, the array is held, and dropped when the device turns out not to take it.
    */
   fun setLevels(levels: DoubleArray) {
     onWorker {
@@ -185,8 +192,8 @@ internal class EqualizerController(
   }
 
   /**
-   * False when the device refuses the effect. Before the device is described there is no effect: no
-   * value is fitted to it yet.
+   * False when the device refuses the effect. Before the device is described it creates none and
+   * returns true: no value is fitted to it yet.
    */
   private fun install(audioSessionId: Int): Boolean {
     val description = description ?: return true
@@ -204,7 +211,6 @@ internal class EqualizerController(
     return true
   }
 
-  // Values set before the device was known: a preset it lacks, or levels of another count, go.
   private fun fitValues() {
     val description = description ?: return
     preset = preset?.let { description.presetIndex(it) }?.let(description.presets::get)

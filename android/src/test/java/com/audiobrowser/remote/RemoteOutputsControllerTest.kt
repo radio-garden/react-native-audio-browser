@@ -25,7 +25,6 @@ class RemoteOutputsControllerTest {
   private val casts = mutableListOf<Pair<FakeRemote, String?>>()
   private val sonoses = mutableListOf<FakeRemote>()
   private var playerChanges = 0
-  /** Set to give the next Cast remote a session already up, as one Cast resumes at a cold start. */
   private var castSessionUp = false
   /** What started, in order: the media router and Cast. */
   private val starts = mutableListOf<String>()

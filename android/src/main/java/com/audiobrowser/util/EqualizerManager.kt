@@ -60,7 +60,6 @@ internal class EqualizerManager(audioSessionId: Int) : EqualizerEffect {
     }
   }
 
-  /** [levels] are millibels, one per band. */
   override fun setLevels(levels: DoubleArray) {
     try {
       levels.forEachIndexed { index, level ->
