@@ -113,10 +113,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -254,8 +256,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // before setup. Keep writes on main; no read-modify-write.
   @Volatile private var owner: PlayerOwner? = null
 
-  // The report of the wired owner's wait for its service, if one runs.
-  private var serviceWait: Job? = null
+  private var ownerScope: CoroutineScope? = null
 
   private val serviceBinding = ServiceBinding(context)
 
@@ -848,11 +849,11 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
         throw RuntimeException("Failed to bind to AudioBrowserService")
       }
 
-      val current = PlayerOwner.obtain(context)
-      if (!wireIfNew(current)) {
-        current.player.applyOptions(updateOptions)
-        current.player.setup(setup)
-        applySetupState(current.player)
+      val obtained = PlayerOwner.obtain(context)
+      if (!wireIfNew(obtained)) {
+        obtained.player.applyOptions(updateOptions)
+        obtained.player.setup(setup)
+        applySetupState(obtained.player)
       }
     }
   }
@@ -1207,10 +1208,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
    * dying process of the app. It only logs whether the binder is this process's.
    */
   override fun onServiceConnected(name: ComponentName, serviceBinder: IBinder) {
-    val current = PlayerOwner.current.value
-    val local = serviceBinder === current?.service?.value?.moduleBinder
+    val held = PlayerOwner.current.value
+    val local = serviceBinder === held?.service?.value?.moduleBinder
     ServiceLifecycleLog.log(
-      current?.id ?: "module",
+      held?.id ?: "module",
       "connected local=$local binder=${serviceBinder.javaClass.name}" +
         if (local) "" else " servicePid=${runningServicePid()}",
     )
@@ -1226,42 +1227,45 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   /** Wires [current] unless it is the owner wired already; returns whether it wired. */
-  private fun wireIfNew(current: PlayerOwner): Boolean {
-    if (current === owner) return false
+  private fun wireIfNew(next: PlayerOwner): Boolean {
+    if (next === owner) return false
     unwire()
+    // What runs for this owner's wiring alone; unwire cancels it.
+    val scope =
+      CoroutineScope(mainScope.coroutineContext + SupervisorJob(mainScope.coroutineContext.job))
+    ownerScope = scope
     owner =
-      current.apply {
+      next.apply {
         player.setCallbacks(callbacks)
         player.applyOptions(updateOptions)
         player.setupForModule(setupOptions)
         applySetupState(player)
-        player.observeNetworkConnectivity(mainScope)
+        player.observeNetworkConnectivity(scope)
         player.browser = this@AudioBrowser
 
         // The configuration setter's notify finds no player when it runs before wiring.
         if (isConfigured) player.notifyBrowserConfigurationReady()
       }
 
-    current.onBatteryWarningPendingChanged = onBatteryWarningPending
+    next.onBatteryWarningPendingChanged = onBatteryWarningPending
 
     // The session's own token connects in this process, never to another process's service.
-    mediaBrowserFuture = MediaBrowser.Builder(context, current.session.token).buildAsync()
+    mediaBrowserFuture = MediaBrowser.Builder(context, next.session.token).buildAsync()
 
-    if (current.service.value == null) {
+    if (next.service.value == null) {
       // Nothing waits for it: playback runs without the service until it starts here.
-      serviceWait =
-        mainScope.launch {
-          reportedWait(current.id, "AudioBrowserService onCreate in this process") {
-            current.awaitService()
-          }
+      scope.launch {
+        reportedWait(next.id, "AudioBrowserService onCreate in this process") {
+          next.awaitService()
         }
+      }
     }
     return true
   }
 
   private fun unwire() {
-    serviceWait?.cancel()
-    serviceWait = null
+    ownerScope?.cancel()
+    ownerScope = null
     mediaBrowserFuture?.let { MediaBrowser.releaseFuture(it) }
     mediaBrowserFuture = null
     owner = null

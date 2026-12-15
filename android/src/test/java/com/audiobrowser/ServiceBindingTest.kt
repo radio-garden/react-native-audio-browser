@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,5 +85,29 @@ class ServiceBindingTest {
     binding.unbind(connection)
 
     assertEquals(1, shadowOf(app).unboundServiceConnections.size)
+  }
+
+  @Test
+  fun aRefusedBindLeavesNothingBoundSoTheNextBindTriesAgain() {
+    val binding = ServiceBinding(app)
+    shadowOf(app).setThrowInBindService(SecurityException("Not allowed to bind to service"))
+
+    assertThrows(SecurityException::class.java) { binding.bind(intent, connection) }
+
+    assertFalse(binding.isBound)
+    shadowOf(app).setThrowInBindService(null)
+    assertTrue(binding.bind(intent, connection))
+  }
+
+  @Test
+  fun aRefusedRebindAfterABindingDoesNotAnswerWithTheEarlierSuccess() {
+    val binding = ServiceBinding(app)
+    assertTrue(binding.bind(intent, connection))
+    binding.unbind(connection)
+    shadowOf(app).setThrowInBindService(SecurityException("Not allowed to bind to service"))
+
+    assertThrows(SecurityException::class.java) { binding.bind(intent, connection) }
+
+    assertThrows(SecurityException::class.java) { binding.bind(intent, connection) }
   }
 }
