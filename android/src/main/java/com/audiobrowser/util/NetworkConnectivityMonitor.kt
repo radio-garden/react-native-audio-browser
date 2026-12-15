@@ -21,7 +21,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
 
   @Volatile private var defaultNetwork: Network? = connectivityManager.activeNetwork
 
-  private val _isOnline = MutableStateFlow(isOnline(defaultNetwork?.let(::capabilitiesOf)))
+  private val _isOnline = MutableStateFlow(defaultNetwork?.let(::isOnline) == true)
   val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
   fun getOnline(): Boolean = _isOnline.value
@@ -31,8 +31,14 @@ class NetworkConnectivityMonitor(private val context: Context) {
     isOnline.onEach { isOnline -> onStateChanged(isOnline) }.launchIn(scope)
   }
 
-  private fun capabilitiesOf(network: Network): NetworkCapabilities? =
-    connectivityManager.getNetworkCapabilities(network)
+  /** Whether [network] has INTERNET, or true when an Android 11 build refuses to say. */
+  private fun isOnline(network: Network): Boolean =
+    try {
+      isOnline(connectivityManager.getNetworkCapabilities(network))
+    } catch (e: SecurityException) {
+      Timber.w(e, "Capabilities of $network refused, counting it as online")
+      true
+    }
 
   // Not VALIDATED: some networks never validate (a failing Private DNS, some hotspots and
   // corporate Wi-Fi) yet reach the stream, and the retry loop makes no connection while offline.
@@ -44,7 +50,7 @@ class NetworkConnectivityMonitor(private val context: Context) {
       override fun onAvailable(network: Network) {
         Timber.d("Default network available: $network")
         defaultNetwork = network
-        _isOnline.value = isOnline(capabilitiesOf(network))
+        _isOnline.value = isOnline(network)
       }
 
       override fun onLost(network: Network) {
