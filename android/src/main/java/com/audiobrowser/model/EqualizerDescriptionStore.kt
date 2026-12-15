@@ -19,7 +19,10 @@ internal data class EqualizerDescription(
   val presetLevels: List<List<Double>>,
   val initialPreset: String?,
   val initialLevels: List<Double>,
-)
+) {
+  val bandCount: Int
+    get() = centerFrequencies.size
+}
 
 /**
  * The device's [EqualizerDescription], kept so a launch learns it without creating an effect. It

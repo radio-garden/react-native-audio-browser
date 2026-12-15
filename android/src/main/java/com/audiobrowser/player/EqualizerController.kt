@@ -8,18 +8,18 @@ import com.audiobrowser.util.EqualizerManager
 import com.margelo.nitro.audiobrowser.EqualizerSettings
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import timber.log.Timber
 
 /** The platform equalizer on one audio session; it only receives values. */
 internal interface EqualizerEffect {
-  val audioSessionId: Int
-
   /** What the device offers. Tries each preset, so only for an effect about to be released. */
   fun describe(): EqualizerDescription?
 
   fun setEnabled(enabled: Boolean)
 
-  fun setPreset(presetName: String)
+  /** [index] is the preset's place in the [EqualizerDescription]. */
+  fun setPreset(index: Int)
 
   fun setLevels(levels: DoubleArray)
 
@@ -64,6 +64,7 @@ internal class EqualizerController(
   init {
     onWorker {
       description = loadDescription()
+      fitValues()
       announce()
     }
   }
@@ -83,6 +84,7 @@ internal class EqualizerController(
       audioSessionId = newAudioSessionId
       releaseEffect()
       if (description == null && !describeTried) describeDevice(newAudioSessionId)
+      // A refusal here keeps the equalizer on: the next session tries again.
       if (enabled) install(newAudioSessionId)
     }
   }
@@ -92,7 +94,9 @@ internal class EqualizerController(
       if (this.enabled == enabled) return@onWorker
       this.enabled = enabled
       val session = audioSessionId
-      if (enabled && session != null) install(session) else releaseEffect()
+      if (!enabled) releaseEffect()
+      // A refused effect turns the equalizer off, so the next request to turn it on tries again.
+      else if (session != null && !install(session)) this.enabled = false
       announce()
     }
   }
@@ -100,40 +104,57 @@ internal class EqualizerController(
   /** Matches [preset] case-insensitively; an unknown name is logged and changes nothing. */
   fun setPreset(preset: String) {
     onWorker {
-      val presets = description?.presets
-      val known = presets?.firstOrNull { it.equals(preset, ignoreCase = true) }
-      if (presets != null && known == null) {
-        Timber.w("Preset not found: $preset. Available presets: ${presets.joinToString()}")
+      val description = description
+      if (description == null) {
+        this.preset = preset
+        levels = null
         return@onWorker
       }
-      this.preset = known ?: preset
+      val index = description.presetIndex(preset)
+      if (index == null) {
+        Timber.w(
+          "Preset not found: $preset. Available presets: ${description.presets.joinToString()}"
+        )
+        return@onWorker
+      }
+      this.preset = description.presets[index]
       levels = null
-      effect?.setPreset(this.preset!!)
+      effect?.setPreset(index)
       announce()
     }
   }
 
-  /** [levels] are millibels, one per band; an array of any other length changes nothing. */
+  /**
+   * [levels] are millibels, one per band, rounded and held to the device's limits; an array of any
+   * other length changes nothing.
+   */
   fun setLevels(levels: DoubleArray) {
     onWorker {
-      val bandCount = description?.centerFrequencies?.size
-      if (bandCount != null && levels.size != bandCount) {
-        Timber.w("Level array size ${levels.size} does not match band count $bandCount")
+      val description = description
+      if (description == null) {
+        this.levels = levels
+        preset = null
+        effect?.setLevels(levels)
         return@onWorker
       }
-      this.levels = levels
+      val fitted = description.fit(levels)
+      if (fitted == null) {
+        Timber.w(
+          "Level array size ${levels.size} does not match band count ${description.bandCount}"
+        )
+        return@onWorker
+      }
+      this.levels = fitted
       preset = null
-      effect?.setLevels(levels)
+      effect?.setLevels(fitted)
       announce()
     }
   }
 
   fun release() {
-    onWorker {
-      releaseEffect()
-      released = true
-      settings = null
-    }
+    released = true
+    settings = null
+    worker.execute(::releaseEffect)
   }
 
   private fun onWorker(block: () -> Unit) {
@@ -162,34 +183,41 @@ internal class EqualizerController(
     } finally {
       probe.release()
     }
+    fitValues()
     announce()
   }
 
-  // A refused effect turns the equalizer off, so the next request to turn it on tries again.
-  private fun install(audioSessionId: Int) {
+  /** False when the device refuses the effect. */
+  private fun install(audioSessionId: Int): Boolean {
     val created =
       try {
         createEffect(audioSessionId)
       } catch (e: Exception) {
         Timber.e(e, "Failed to initialize equalizer")
-        enabled = false
-        announce()
-        return
+        return false
       }
     effect = created
-    preset?.let(created::setPreset)
+    preset?.let { description?.presetIndex(it) }?.let(created::setPreset)
     levels?.let(created::setLevels)
     created.setEnabled(true)
+    return true
+  }
+
+  // Values set before the device was known: a preset it lacks, or levels of another count, go.
+  private fun fitValues() {
+    val description = description ?: return
+    preset = preset?.let { description.presetIndex(it) }?.let(description.presets::get)
+    levels = levels?.let { description.fit(it) }
   }
 
   private fun announce() {
     val description = description ?: return
-    val presetIndex = preset?.let(description.presets::indexOf)?.takeIf { it >= 0 }
+    val presetIndex = preset?.let { description.presetIndex(it) }
     val untouched = preset == null && levels == null
     val settings =
       EqualizerSettings(
         activePreset = if (untouched) description.initialPreset else preset,
-        bandCount = description.centerFrequencies.size.toDouble(),
+        bandCount = description.bandCount.toDouble(),
         bandLevels =
           levels
             ?: presetIndex?.let { description.presetLevels[it].toDoubleArray() }
@@ -203,6 +231,15 @@ internal class EqualizerController(
     this.settings = settings
     main.execute { if (!released) onSettingsChanged(settings) }
   }
+
+  private fun EqualizerDescription.presetIndex(name: String) =
+    presets.indexOfFirst { it.equals(name, ignoreCase = true) }.takeIf { it >= 0 }
+
+  private fun EqualizerDescription.fit(levels: DoubleArray): DoubleArray? =
+    levels
+      .takeIf { it.size == bandCount }
+      ?.map { it.roundToInt().toDouble().coerceIn(lowerLevelLimit, upperLevelLimit) }
+      ?.toDoubleArray()
 
   private companion object {
     val effectThread: Executor =
