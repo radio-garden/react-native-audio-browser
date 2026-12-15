@@ -748,7 +748,7 @@ internal constructor(
     retryLoop?.suspend()
     // Before the listener and the session are attached, so neither hears the playback replayed.
     carried?.restoreTo(exoPlayer)
-    remoteOutputs.setLocal(exoPlayer)
+    remoteOutputs.localChanged()
     keepSessionAliveOnError = setupOptions.keepSessionAliveOnError
 
     if (isInitialSetup) playerListener = PlayerListener(this)
