@@ -14,7 +14,7 @@ import org.junit.Test
 
 class EqualizerControllerTest {
 
-  private class FakeEffect(override val audioSessionId: Int, private val describes: Boolean) :
+  private class FakeEffect(val audioSessionId: Int, private val describes: Boolean) :
     EqualizerEffect {
     var released = false
     val presets = mutableListOf<String>()
@@ -27,8 +27,8 @@ class EqualizerControllerTest {
       enabledCalls += enabled
     }
 
-    override fun setPreset(presetName: String) {
-      presets += presetName
+    override fun setPreset(index: Int) {
+      presets += DEVICE.presets[index]
     }
 
     override fun setLevels(levels: DoubleArray) {
@@ -379,14 +379,87 @@ class EqualizerControllerTest {
     val fixture = Fixture(failFor = mutableSetOf(42))
     fixture.controller.onAudioSessionChanged(42)
     fixture.controller.setPreset("Rock")
+    fixture.emitted.clear()
 
     fixture.controller.setEnabled(true)
     assertTrue("created", fixture.created.isEmpty())
-    assertFalse("reported enabled", fixture.emitted.last().enabled)
+    assertFalse("reported enabled", fixture.emitted.single().enabled)
 
     fixture.failFor.clear()
     fixture.controller.setEnabled(true)
     assertEquals("presets", listOf("Rock"), fixture.created.single().presets)
+  }
+
+  @Test
+  fun `a refused effect at a session change keeps the equalizer on for the next session`() {
+    val fixture = Fixture()
+    fixture.playingEnabled()
+    fixture.failFor.add(43)
+    fixture.emitted.clear()
+
+    fixture.controller.onAudioSessionChanged(43)
+    assertTrue("reported off", fixture.emitted.all { it.enabled })
+
+    fixture.controller.onAudioSessionChanged(44)
+    assertEquals("session", 44, fixture.created.last().audioSessionId)
+  }
+
+  @Test
+  fun `a preset set before the device is known takes the device's name for it`() {
+    val fixture = Fixture(stored = null)
+
+    fixture.controller.setPreset("rock")
+    fixture.controller.onAudioSessionChanged(42)
+
+    assertEquals("Rock", fixture.emitted.last().activePreset)
+    assertArrayEquals(doubleArrayOf(500.0, -100.0, 300.0), fixture.emitted.last().bandLevels, 0.0)
+  }
+
+  @Test
+  fun `a preset set before the device is known is dropped if the device has none by that name`() {
+    val fixture = Fixture(stored = null)
+
+    fixture.controller.setPreset("Jazz")
+    fixture.controller.onAudioSessionChanged(42)
+
+    assertEquals("Normal", fixture.emitted.last().activePreset)
+  }
+
+  @Test
+  fun `levels set before the device is known are dropped if their count is not the device's`() {
+    val fixture = Fixture(stored = null)
+
+    fixture.controller.setLevels(doubleArrayOf(100.0, 200.0))
+    fixture.controller.onAudioSessionChanged(42)
+
+    assertEquals("Normal", fixture.emitted.last().activePreset)
+    assertArrayEquals(doubleArrayOf(0.0, 0.0, 0.0), fixture.emitted.last().bandLevels, 0.0)
+  }
+
+  @Test
+  fun `levels are rounded and held to the device's limits`() {
+    val fixture = Fixture()
+    val effect = fixture.playingEnabled()
+
+    fixture.controller.setLevels(doubleArrayOf(100.6, 2000.0, -2000.0))
+
+    val expected = doubleArrayOf(101.0, 1500.0, -1500.0)
+    assertArrayEquals(expected, fixture.emitted.last().bandLevels, 0.0)
+    assertArrayEquals(expected, effect.levels.single(), 0.0)
+  }
+
+  @Test
+  fun `a release drops what the equalizer's thread has not done yet`() {
+    val worker = QueuedExecutor()
+    val fixture = Fixture(worker = worker)
+    worker.drain()
+    fixture.emitted.clear()
+
+    fixture.controller.setPreset("Rock")
+    fixture.controller.release()
+    worker.drain()
+
+    assertTrue("emitted", fixture.emitted.isEmpty())
   }
 
   @Test

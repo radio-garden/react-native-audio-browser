@@ -6,7 +6,7 @@ import com.audiobrowser.player.EqualizerEffect
 import timber.log.Timber
 
 /** The platform [Equalizer] on one audio session; throws when the device refuses to create one. */
-internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEffect {
+internal class EqualizerManager(audioSessionId: Int) : EqualizerEffect {
   private val equalizer = Equalizer(0, audioSessionId).apply { enabled = false }
 
   // Some devices return preset names with trailing NUL characters.
@@ -52,16 +52,11 @@ internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEff
     }
   }
 
-  /** Matches [presetName] case-insensitively; an unknown name changes nothing. */
-  override fun setPreset(presetName: String) {
+  override fun setPreset(index: Int) {
     try {
-      val presetIndex =
-        (0 until equalizer.numberOfPresets).firstOrNull {
-          presetName(it).equals(presetName, ignoreCase = true)
-        } ?: return
-      equalizer.usePreset(presetIndex.toShort())
+      equalizer.usePreset(index.toShort())
     } catch (e: Exception) {
-      Timber.e(e, "Failed to apply preset: $presetName")
+      Timber.e(e, "Failed to apply preset $index")
     }
   }
 
