@@ -37,6 +37,17 @@ class EqualizerDescriptionStoreTest {
   }
 
   @Test
+  fun `an unreadable description loads nothing`() {
+    context
+      .getSharedPreferences("audio_browser_equalizer", android.content.Context.MODE_PRIVATE)
+      .edit()
+      .putString("description", "not a description")
+      .commit()
+
+    assertNull(EqualizerDescriptionStore.load(context, fingerprint = "build/a"))
+  }
+
+  @Test
   fun `nothing saved loads nothing`() {
     assertNull(EqualizerDescriptionStore.load(context, fingerprint = "build/a"))
   }

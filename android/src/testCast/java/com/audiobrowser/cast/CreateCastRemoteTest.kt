@@ -11,6 +11,8 @@ import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockStatic
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -34,6 +36,28 @@ class CreateCastRemoteTest {
         castStatic.`when`<Cast> { Cast.getSingletonInstance(any()) }.thenReturn(cast)
 
         assertNull(createCastRemote(RuntimeEnvironment.getApplication(), null))
+      }
+    }
+  }
+
+  @Test
+  fun `a Cast that failed to start is started again at the next setup`() {
+    val availability = mock(GoogleApiAvailability::class.java)
+    `when`(availability.isGooglePlayServicesAvailable(any())).thenReturn(ConnectionResult.SUCCESS)
+    val cast = mock(Cast::class.java)
+    doThrow(NullPointerException()).`when`(cast).initialize(any(CastParams::class.java))
+
+    mockStatic(GoogleApiAvailability::class.java).use { availabilityStatic ->
+      availabilityStatic
+        .`when`<GoogleApiAvailability> { GoogleApiAvailability.getInstance() }
+        .thenReturn(availability)
+      mockStatic(Cast::class.java).use { castStatic ->
+        castStatic.`when`<Cast> { Cast.getSingletonInstance(any()) }.thenReturn(cast)
+
+        createCastRemote(RuntimeEnvironment.getApplication(), null)
+        createCastRemote(RuntimeEnvironment.getApplication(), null)
+
+        verify(cast, times(2)).initialize(any(CastParams::class.java))
       }
     }
   }
