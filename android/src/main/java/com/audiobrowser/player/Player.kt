@@ -33,6 +33,7 @@ import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.identity
 import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.EngineOptionsStore
+import com.audiobrowser.model.EqualizerDescriptionStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
@@ -162,7 +163,11 @@ internal constructor(
   private lateinit var mediaSession: MediaSession
   val networkMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(context)
   internal val equalizer =
-    EqualizerController(onSettingsChanged = { settings -> callbacks?.onEqualizerChanged(settings) })
+    EqualizerController(
+      onSettingsChanged = { settings -> callbacks?.onEqualizerChanged(settings) },
+      loadDescription = { EqualizerDescriptionStore.load(context) },
+      saveDescription = { EqualizerDescriptionStore.save(context, it) },
+    )
   private val mediaSessionCallback =
     MediaSessionCallback(this, searchAvailable = SearchOfferStore.lastHasSearch(context))
   internal val playbackStateStore = PlaybackStateStore(this)

@@ -1,6 +1,7 @@
 package com.audiobrowser.util
 
 import android.media.audiofx.Equalizer
+import com.audiobrowser.model.EqualizerDescription
 import com.audiobrowser.player.EqualizerEffect
 import com.margelo.nitro.audiobrowser.EqualizerSettings
 import timber.log.Timber
@@ -72,6 +73,35 @@ internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEff
       )
     } catch (e: Exception) {
       Timber.e(e, "Failed to get equalizer settings")
+      null
+    }
+  }
+
+  override fun describe(): EqualizerDescription? {
+    val eq = equalizer ?: return null
+
+    return try {
+      val bands = (0 until eq.numberOfBands).map { it.toShort() }
+      fun levels() = bands.map { eq.getBandLevel(it).toDouble() }
+      val initialPreset = runCatching { eq.currentPreset.toInt() }.getOrNull()?.takeIf { it >= 0 }
+      val initialLevels = levels()
+      val presetLevels =
+        (0 until eq.numberOfPresets).map { preset ->
+          eq.usePreset(preset.toShort())
+          levels()
+        }
+      EqualizerDescription(
+        centerFrequencies = bands.map { eq.getCenterFreq(it).toDouble() },
+        lowerLevelLimit = eq.bandLevelRange[0].toDouble(),
+        upperLevelLimit = eq.bandLevelRange[1].toDouble(),
+        presets =
+          (0 until eq.numberOfPresets).map { cleanPresetName(eq.getPresetName(it.toShort())) },
+        presetLevels = presetLevels,
+        initialPreset = initialPreset?.let { cleanPresetName(eq.getPresetName(it.toShort())) },
+        initialLevels = initialLevels,
+      )
+    } catch (e: Exception) {
+      Timber.e(e, "Failed to describe the equalizer")
       null
     }
   }
