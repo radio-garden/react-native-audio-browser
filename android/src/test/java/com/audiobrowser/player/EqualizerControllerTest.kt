@@ -2,6 +2,7 @@ package com.audiobrowser.player
 
 import androidx.media3.common.C
 import com.margelo.nitro.audiobrowser.EqualizerSettings
+import java.util.concurrent.Executor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +21,12 @@ class EqualizerControllerTest {
     val levels = mutableListOf<DoubleArray>()
     val enabledCalls = mutableListOf<Boolean>()
 
-    override fun getSettings() = reported
+    var reads = 0
+
+    override fun getSettings(): EqualizerSettings? {
+      reads++
+      return reported
+    }
 
     override fun setOnSettingsChanged(callback: (EqualizerSettings) -> Unit) {
       this.callback = callback
@@ -43,14 +49,81 @@ class EqualizerControllerTest {
     }
   }
 
-  private class Fixture(private val failFor: Set<Int> = emptySet()) {
+  /** Runs what it is given only when [drain] is called, as a thread that hasn't got to it yet. */
+  private class QueuedExecutor : Executor {
+    private val queue = ArrayDeque<Runnable>()
+
+    override fun execute(command: Runnable) {
+      queue.addLast(command)
+    }
+
+    fun drain() {
+      while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
+  }
+
+  private class Fixture(
+    private val failFor: Set<Int> = emptySet(),
+    worker: Executor = Executor(Runnable::run),
+    main: Executor = Executor(Runnable::run),
+  ) {
     val emitted = mutableListOf<EqualizerSettings>()
     val created = mutableListOf<FakeEffect>()
     val controller =
-      EqualizerController({ emitted += it }) { audioSessionId ->
-        if (audioSessionId in failFor) throw RuntimeException("no effect for $audioSessionId")
-        FakeEffect(audioSessionId).also { created += it }
-      }
+      EqualizerController(
+        onSettingsChanged = { emitted += it },
+        createEffect = { audioSessionId ->
+          if (audioSessionId in failFor) throw RuntimeException("no effect for $audioSessionId")
+          FakeEffect(audioSessionId).also { created += it }
+        },
+        worker = worker,
+        main = main,
+      )
+  }
+
+  @Test
+  fun `effects are created, set and released on the worker, not the caller`() {
+    val worker = QueuedExecutor()
+    val fixture = Fixture(worker = worker)
+
+    fixture.controller.initialize(1)
+    assertTrue("created on the caller", fixture.created.isEmpty())
+    worker.drain()
+    val effect = fixture.created.single()
+
+    fixture.controller.setPreset("Rock")
+    fixture.controller.onAudioSessionChanged(2)
+    assertTrue("set on the caller", effect.presets.isEmpty())
+    assertFalse("released on the caller", effect.released)
+    worker.drain()
+
+    assertEquals(listOf("Rock"), effect.presets)
+    assertTrue(effect.released)
+  }
+
+  @Test
+  fun `settings are read from the last the worker saw, not from the effect`() {
+    val fixture = Fixture()
+    fixture.controller.initialize(1)
+    val effect = fixture.created.single()
+    val reads = effect.reads
+
+    val settings = fixture.controller.getSettings()
+
+    assertSame(effect.reported, settings)
+    assertEquals("effect reads", reads, effect.reads)
+  }
+
+  @Test
+  fun `settings changes reach the caller through the main executor`() {
+    val main = QueuedExecutor()
+    val fixture = Fixture(main = main)
+
+    fixture.controller.initialize(1)
+    assertTrue("emitted off main", fixture.emitted.isEmpty())
+    main.drain()
+
+    assertEquals(1, fixture.emitted.size)
   }
 
   @Test
