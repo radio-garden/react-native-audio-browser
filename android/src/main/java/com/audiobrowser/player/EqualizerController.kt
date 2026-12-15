@@ -70,7 +70,7 @@ internal class EqualizerController(
   }
 
   /** Null until the device's equalizer is known. */
-  fun getSettings(): EqualizerSettings? = settings
+  fun getSettings(): EqualizerSettings? = settings.takeUnless { released }
 
   /**
    * Moves the effect to [newAudioSessionId]; the same session is a no-op. An unset session
@@ -126,7 +126,7 @@ internal class EqualizerController(
 
   /**
    * [levels] are millibels, one per band, rounded and held to the device's limits; an array of any
-   * other length changes nothing.
+   * other length, or with a value that is not a finite number, changes nothing.
    */
   fun setLevels(levels: DoubleArray) {
     onWorker {
@@ -134,14 +134,11 @@ internal class EqualizerController(
       if (description == null) {
         this.levels = levels
         preset = null
-        effect?.setLevels(levels)
         return@onWorker
       }
       val fitted = description.fit(levels)
       if (fitted == null) {
-        Timber.w(
-          "Level array size ${levels.size} does not match band count ${description.bandCount}"
-        )
+        Timber.w("Levels ${levels.contentToString()} do not fit ${description.bandCount} bands")
         return@onWorker
       }
       this.levels = fitted
@@ -187,8 +184,12 @@ internal class EqualizerController(
     announce()
   }
 
-  /** False when the device refuses the effect. */
+  /**
+   * False when the device refuses the effect. Before the device is described there is no effect: no
+   * value is fitted to it yet.
+   */
   private fun install(audioSessionId: Int): Boolean {
+    val description = description ?: return true
     val created =
       try {
         createEffect(audioSessionId)
@@ -197,7 +198,7 @@ internal class EqualizerController(
         return false
       }
     effect = created
-    preset?.let { description?.presetIndex(it) }?.let(created::setPreset)
+    preset?.let { description.presetIndex(it) }?.let(created::setPreset)
     levels?.let(created::setLevels)
     created.setEnabled(true)
     return true
@@ -237,7 +238,7 @@ internal class EqualizerController(
 
   private fun EqualizerDescription.fit(levels: DoubleArray): DoubleArray? =
     levels
-      .takeIf { it.size == bandCount }
+      .takeIf { it.size == bandCount && it.all(Double::isFinite) }
       ?.map { it.roundToInt().toDouble().coerceIn(lowerLevelLimit, upperLevelLimit) }
       ?.toDoubleArray()
 
