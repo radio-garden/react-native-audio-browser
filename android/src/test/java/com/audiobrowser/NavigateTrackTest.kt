@@ -51,7 +51,7 @@ class NavigateTrackTest {
   private val browser =
     mock(AudioBrowser::class.java, CALLS_REAL_METHODS).apply {
       set("mainScope", MainScope())
-      set("owner", checkNotNull(PlayerOwner.current))
+      set("owner", checkNotNull(PlayerOwner.current.value))
       set("browserManager", this@NavigateTrackTest.browserManager)
       set(
         "_configuration",

@@ -75,7 +75,7 @@ class PlayerOwnerTest {
     controller.destroy()
 
     assertTrue(owner.player.exoPlayer.isReleased)
-    assertNull(PlayerOwner.current)
+    assertNull(PlayerOwner.current.value)
     val next = PlayerOwner.obtain(app)
     assertNotSame(owner, next)
     next.release()
@@ -100,7 +100,7 @@ class PlayerOwnerTest {
     earlier.destroy()
 
     assertFalse(later.player.exoPlayer.isReleased)
-    assertSame(later, PlayerOwner.current?.service?.value)
+    assertSame(later, PlayerOwner.current.value?.service?.value)
   }
 
   @Test
@@ -120,7 +120,7 @@ class PlayerOwnerTest {
     assertTrue(runCatching { PlayerOwner.obtain(app) }.isFailure)
 
     Timber.uproot(tree)
-    assertNull(PlayerOwner.current)
+    assertNull(PlayerOwner.current.value)
     val owner = lines.first().substringBefore(' ')
     assertTrue(lines.contains("$owner player destroyed"))
     foreign.release()

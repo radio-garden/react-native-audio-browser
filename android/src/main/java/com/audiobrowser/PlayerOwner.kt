@@ -50,9 +50,8 @@ internal class PlayerOwner private constructor(val context: Context) {
   /** Set by AudioBrowser, called by the attached [Service]. */
   var onBatteryWarningPendingChanged: ((Boolean) -> Unit)? = null
 
-  private val attached = MutableStateFlow<Service?>(null)
-
-  val service: StateFlow<Service?> = attached
+  private val _service = MutableStateFlow<Service?>(null)
+  val service: StateFlow<Service?> = _service
 
   private var artworkProviderDeps: ArtworkProviderDeps? = null
   private var stopFollowingCar: (() -> Unit)? = null
@@ -152,17 +151,17 @@ internal class PlayerOwner private constructor(val context: Context) {
       ?.getBoolean(Service.PERIODIC_POSITION_UPDATES, true) ?: true
 
   /** Attaches [service], and returns the one it replaces: a service never destroyed, or null. */
-  fun attach(service: Service): Service? = attached.value.also { attached.value = service }
+  fun attach(service: Service): Service? = _service.value.also { _service.value = service }
 
   /** Detaches [service], and returns whether it was the one attached. */
   fun detach(service: Service): Boolean {
-    if (attached.value !== service) return false
-    attached.value = null
+    if (_service.value !== service) return false
+    _service.value = null
     return true
   }
 
   /** The [Service] once one is attached in this process; at once if one is. */
-  suspend fun awaitService(): Service = attached.filterNotNull().first()
+  suspend fun awaitService(): Service = _service.filterNotNull().first()
 
   /** Releases the session and the player, once; the next [obtain] builds a fresh owner. */
   fun release() {
@@ -180,7 +179,7 @@ internal class PlayerOwner private constructor(val context: Context) {
   @VisibleForTesting
   internal fun releaseAllButPlayer() {
     released = true
-    if (current === this) current = null
+    if (_current.value === this) _current.value = null
     // Before player.destroy(), so no in-flight artwork load reaches a destroyed player.
     artworkProviderDeps?.let {
       it.scope.cancel()
@@ -196,17 +195,18 @@ internal class PlayerOwner private constructor(val context: Context) {
   }
 
   companion object {
-    /** The owner the process holds, until its release. */
-    var current: PlayerOwner? = null
-      private set
+    private val _current = MutableStateFlow<PlayerOwner?>(null)
+
+    /** The owner the process holds; null until one is built, and again after its release. */
+    val current: StateFlow<PlayerOwner?> = _current
 
     /** The process's owner, built now if it holds none. Throws, holding none, if the build does. */
     fun obtain(context: Context): PlayerOwner {
-      current?.let {
+      _current.value?.let {
         return it
       }
       Service.plantLogTree()
-      return PlayerOwner(context.applicationContext).also { current = it }
+      return PlayerOwner(context.applicationContext).also { _current.value = it }
     }
   }
 }

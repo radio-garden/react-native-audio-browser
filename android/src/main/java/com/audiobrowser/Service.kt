@@ -102,8 +102,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
             searchIntent.extras,
           )
         Timber.d("MEDIA_PLAY_FROM_SEARCH intent received: $searchParams")
-        // A search that plays has waited for AudioBrowser, whose MediaBrowser connecting hands
-        // the notification to Media3.
+        // A search that plays has waited for AudioBrowser to wire the player.
         playInForeground(scope, startId, hasMedia = { player.currentTrack != null }) {
           player.playFromSearch(searchParams)
         }

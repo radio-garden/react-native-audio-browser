@@ -25,7 +25,7 @@ fun buildService(): ServiceController<Service> = serviceController().create()
  * process.
  */
 fun releaseStaleOwner() {
-  PlayerOwner.current
+  PlayerOwner.current.value
     ?.takeIf { it.context !== RuntimeEnvironment.getApplication() }
     ?.releaseAllButPlayer()
 }

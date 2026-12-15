@@ -254,6 +254,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // before setup. Keep writes on main; no read-modify-write.
   @Volatile private var owner: PlayerOwner? = null
 
+  // The report of the wired owner's wait for its service, if one runs.
+  private var serviceWait: Job? = null
+
   private val serviceBinding = ServiceBinding(context)
 
   // Held rather than inlined so [dispose] can tell its own wiring from a replacement's.
@@ -343,6 +346,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   init {
     current.set(this)
+
+    // Wires each owner the process builds, whoever builds it, and lets go of one released.
+    mainScope.launch {
+      PlayerOwner.current.collect { current ->
+        if (current == null) unwire() else wireIfNew(current)
+      }
+    }
 
     launchInScope {
       try {
@@ -836,21 +846,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
 
       val current = PlayerOwner.obtain(context)
-      if (current === owner) {
+      if (!wireIfNew(current)) {
         current.player.applyOptions(updateOptions)
         current.player.setup(setup)
         applySetupState(current.player)
-      } else {
-        wire(current)
-      }
-
-      if (current.service.value == null) {
-        // Setup waits for none of it: playback runs without the service until it starts here.
-        mainScope.launch {
-          reportedWait(current.id, "AudioBrowserService onCreate in this process") {
-            current.awaitService()
-          }
-        }
       }
     }
   }
@@ -1202,17 +1201,16 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   /**
    * Reads nothing from [serviceBinder]: Android can hand over the binder of the service in another,
-   * dying process of the app. It wires the owner the service attached to, when that is a fresh one.
+   * dying process of the app. It only logs whether the binder is this process's.
    */
   override fun onServiceConnected(name: ComponentName, serviceBinder: IBinder) {
-    val current = PlayerOwner.current
+    val current = PlayerOwner.current.value
     val local = serviceBinder === current?.service?.value?.moduleBinder
     ServiceLifecycleLog.log(
       current?.id ?: "module",
       "connected local=$local binder=${serviceBinder.javaClass.name}" +
         if (local) "" else " servicePid=${runningServicePid()}",
     )
-    if (current != null && current !== owner) launchInScope { wire(current) }
   }
 
   @Suppress("DEPRECATION") // Still answers for the caller's own services.
@@ -1224,8 +1222,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       ?.pid
   }
 
-  private fun wire(current: PlayerOwner) {
-    mediaBrowserFuture?.let { MediaBrowser.releaseFuture(it) }
+  /** Wires [current] unless it is the owner wired already; returns whether it wired. */
+  private fun wireIfNew(current: PlayerOwner): Boolean {
+    if (current === owner) return false
+    unwire()
     owner =
       current.apply {
         player.setCallbacks(callbacks)
@@ -1243,6 +1243,25 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
     // The session's own token connects in this process, never to another process's service.
     mediaBrowserFuture = MediaBrowser.Builder(context, current.session.token).buildAsync()
+
+    if (current.service.value == null) {
+      // Nothing waits for it: playback runs without the service until it starts here.
+      serviceWait =
+        mainScope.launch {
+          reportedWait(current.id, "AudioBrowserService onCreate in this process") {
+            current.awaitService()
+          }
+        }
+    }
+    return true
+  }
+
+  private fun unwire() {
+    serviceWait?.cancel()
+    serviceWait = null
+    mediaBrowserFuture?.let { MediaBrowser.releaseFuture(it) }
+    mediaBrowserFuture = null
+    owner = null
   }
 
   /**
@@ -1276,14 +1295,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     Timber.d("AudioBrowser.onServiceDisconnected()")
   }
 
-  // Android never reconnects a dead binding: release it so the next setupPlayer binds afresh.
-  override fun onBindingDied(name: ComponentName) = dropDeadBinding()
-
-  override fun onNullBinding(name: ComponentName) = dropDeadBinding()
-
-  private fun dropDeadBinding() {
+  // Android never reconnects a dead binding: bind afresh, which keeps the service in this process.
+  override fun onBindingDied(name: ComponentName) {
     serviceBinding.unbind(this)
+    serviceBinding.bind(Intent(context, Service::class.java), this)
   }
+
+  // The service handed no binder; binding again gets none either.
+  override fun onNullBinding(name: ComponentName) = serviceBinding.unbind(this)
 
   // ============================================================================
   // MARK: Internal Helpers
