@@ -1,6 +1,8 @@
 package com.audiobrowser.remote
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.MainThread
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player as MediaPlayer
@@ -33,8 +35,13 @@ internal class RemoteOutputsController(
   private val resolveContext: CoroutineContext,
   /** Whether the phone's idle engine is the retry loop's, between connections of a load. */
   private val localHeld: () -> Boolean = { false },
+  /** Called when Cast's start changes [player]. */
+  private val onPlayerChanged: () -> Unit = {},
 ) {
   private val scope = MainScope()
+  private val main = Handler(Looper.getMainLooper())
+  private var local: MediaPlayer? = null
+  private var pendingCast: Runnable? = null
   private var options: RemoteOutputsOptions? = null
   private var cast: RemotePlayback? = null
   private var sonos: RemotePlayback? = null
@@ -43,7 +50,7 @@ internal class RemoteOutputsController(
   var player: RemoteSwitchingPlayer? = null
     private set
 
-  private fun startCast(receiver: String?): RemotePlayback? =
+  private fun createCast(receiver: String?): RemotePlayback? =
     try {
       castRemote(context, receiver)
     } catch (e: RuntimeException) {
@@ -54,7 +61,8 @@ internal class RemoteOutputsController(
   /**
    * Turns the outputs in [options] on and the rest off; null turns remote outputs off. An output
    * that stays on keeps its remote, session and what it plays, even if the receiver ID changes.
-   * [local] is used only when the switch is built. Returns whether [player] changed.
+   * [local] is used only when the switch is built. Returns whether [player] changed. Cast starts in
+   * a main-thread message after this call returns.
    */
   @MainThread
   fun apply(options: RemoteOutputsOptions?, local: MediaPlayer): Boolean {
@@ -69,24 +77,53 @@ internal class RemoteOutputsController(
     SonosOutputs.setEnabled(context, wantSonos)
     val had = this.options
     this.options = options
+    this.local = local
     // A remote turned off is only dropped here; the switch releases it below.
-    if (wantCast != (had?.cast == true)) cast = if (wantCast) startCast(receiver) else null
+    if (wantCast != (had?.cast == true)) {
+      cast = null
+      pendingCast?.let(main::removeCallbacks)
+      pendingCast = null
+      if (wantCast) startCast(receiver)
+    }
     if (wantSonos != (had?.sonos == true))
       sonos = if (wantSonos) sonosRemote(context, scope) else null
+    return updatePlayer()
+  }
+
+  fun setLocal(local: MediaPlayer) {
+    this.local = local
+    player?.setLocal(local)
+  }
+
+  // Its own main-thread message: starting Cast builds the MediaRouter, which waits on the audio
+  // service. Posted after RemoteOutputs' router start, so it finds the router built.
+  private fun startCast(receiver: String?) {
+    val start = Runnable {
+      pendingCast = null
+      cast = createCast(receiver)
+      if (updatePlayer()) onPlayerChanged()
+    }
+    pendingCast = start
+    main.post(start)
+  }
+
+  private fun updatePlayer(): Boolean {
     val remotes = listOfNotNull(cast, sonos)
     val previous = player
     player =
       when {
         remotes.isEmpty() -> null.also { previous?.release() }
         previous == null ->
-          RemoteSwitchingPlayer(local, remotes, ::resolve, scope, localHeld = localHeld)
+          RemoteSwitchingPlayer(
+            checkNotNull(local),
+            remotes,
+            ::resolve,
+            scope,
+            localHeld = localHeld,
+          )
         else -> previous.also { it.setRemotes(remotes) }
       }
     return player !== previous
-  }
-
-  fun setLocal(local: MediaPlayer) {
-    player?.setLocal(local)
   }
 
   /**
@@ -94,6 +131,8 @@ internal class RemoteOutputsController(
    * after. The Output Switcher routes and Sonos route provider stay as [apply] left them.
    */
   fun release() {
+    pendingCast?.let(main::removeCallbacks)
+    pendingCast = null
     player?.release()
     player = null
     cast = null
