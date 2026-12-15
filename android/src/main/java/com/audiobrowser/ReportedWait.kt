@@ -1,6 +1,7 @@
 package com.audiobrowser
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -14,8 +15,8 @@ internal const val LONG_WAIT_MS = 10_000L
 /**
  * Runs [block], which may wait for something outside this code's control, and leaves its trail in
  * [ServiceLifecycleLog] under [instance]: a breadcrumb when it starts, one WARN line if it passes
- * [LONG_WAIT_MS], and a breadcrumb with the total when it ends. Never fails or ends [block] on its
- * own.
+ * [LONG_WAIT_MS], and a breadcrumb with the total when it ends, or when it is abandoned
+ * (cancelled). Never fails or ends [block] on its own.
  */
 internal suspend fun <T> reportedWait(
   instance: String,
@@ -30,9 +31,13 @@ internal suspend fun <T> reportedWait(
     ServiceLifecycleLog.warn(instance, "still waiting for $what after ${LONG_WAIT_MS / 1000} s")
   }
   try {
-    block()
+    block().also {
+      ServiceLifecycleLog.log(instance, "wait for $what ended after ${now() - startedMs} ms")
+    }
+  } catch (cancelled: CancellationException) {
+    ServiceLifecycleLog.log(instance, "wait for $what abandoned after ${now() - startedMs} ms")
+    throw cancelled
   } finally {
     report.cancel()
-    ServiceLifecycleLog.log(instance, "wait for $what ended after ${now() - startedMs} ms")
   }
 }

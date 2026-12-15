@@ -78,6 +78,24 @@ class ReportedWaitTest {
     }
 
   @Test
+  fun `a cancelled wait is logged as abandoned, not ended`() = runTest {
+    val wait = waitOn(CompletableDeferred())
+    runCurrent()
+    advanceTimeBy(500)
+
+    wait.cancel()
+    runCurrent()
+
+    assertEquals(
+      listOf(
+        Log.INFO to "owner#1 wait for the service started",
+        Log.INFO to "owner#1 wait for the service abandoned after 500 ms",
+      ),
+      lines,
+    )
+  }
+
+  @Test
   fun `a wait never ends on its own`() = runTest {
     val done = CompletableDeferred<Unit>()
     val wait = waitOn(done)

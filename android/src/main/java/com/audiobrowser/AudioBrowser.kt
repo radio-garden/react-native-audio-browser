@@ -129,11 +129,11 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
    * Runs on an explicit JS `dispose()` and, through [disposeCurrent], on runtime teardown, which
    * Nitro itself never reports.
    *
-   * The Service outlives this object, so everything registered in `init` or on connect is undone
-   * here; left alone, the running [Player] calls into a dead JSI runtime and each reload strands a
-   * ServiceConnection and lifecycle observer. The teardown is posted to main, where
-   * [onServiceConnected] and [onServiceDisconnected] write the same state; dispose itself arrives
-   * on the JS thread or the teardown callback's thread.
+   * The player owner outlives this object, so everything registered in `init` or on wiring is
+   * undone here; left alone, the running [Player] calls into a dead JSI runtime and each reload
+   * strands a ServiceConnection and lifecycle observer. The teardown is posted to main, where
+   * [wireIfNew] and [unwire] write the same state; dispose itself arrives on the JS thread or the
+   * teardown callback's thread.
    */
   override fun dispose() {
     current.compareAndSet(this, null)
@@ -347,10 +347,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   init {
     current.set(this)
 
-    // Wires each owner the process builds, whoever builds it, and lets go of one released.
+    // Wires each owner the process builds, whoever builds it, and lets go of one released. Only
+    // while this instance is current: one a reload replaced, its dispose still to come, would take
+    // the new owner's wiring from the replacement.
     mainScope.launch {
-      PlayerOwner.current.collect { current ->
-        if (current == null) unwire() else wireIfNew(current)
+      PlayerOwner.current.collect { next ->
+        if (current.get() !== this@AudioBrowser) return@collect
+        if (next == null) unwire() else wireIfNew(next)
       }
     }
 
@@ -489,7 +492,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       // not blocked: what it triggers can wait on JS callbacks, which cannot run while the JS
       // thread waits. Queued on mainScope ahead of navigationJob, so the two stay ordered.
       launchInScope {
-        // Here, not in the setter: onServiceConnected reads it on main, and must not see it before
+        // Here, not in the setter: wireIfNew reads it on main, and must not see it before
         // browserManager.config is set.
         isConfigured = true
         owner?.player?.notifyBrowserConfigurationReady()
@@ -1298,7 +1301,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // Android never reconnects a dead binding: bind afresh, which keeps the service in this process.
   override fun onBindingDied(name: ComponentName) {
     serviceBinding.unbind(this)
-    serviceBinding.bind(Intent(context, Service::class.java), this)
+    // Android refuses the bind while the app is stopped or restricted, as a dead binding suggests.
+    runCatching { serviceBinding.bind(Intent(context, Service::class.java), this) }
+      .onSuccess { bound -> if (!bound) Timber.w("AudioBrowserService rebind refused") }
+      .onFailure { Timber.w(it, "AudioBrowserService rebind refused") }
   }
 
   // The service handed no binder; binding again gets none either.

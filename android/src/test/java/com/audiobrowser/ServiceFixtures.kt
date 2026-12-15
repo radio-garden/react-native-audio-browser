@@ -22,7 +22,7 @@ fun buildService(): ServiceController<Service> = serviceController().create()
 /**
  * Releases what an earlier test's owner holds, its player aside: Robolectric keeps statics across
  * tests, each test has an application of its own, and Media3 allows one session with an id per
- * process.
+ * process. That player is never released: its ExoPlayer thread outlives the test.
  */
 fun releaseStaleOwner() {
   PlayerOwner.current.value
