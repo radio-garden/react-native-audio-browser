@@ -40,7 +40,6 @@ class EqualizerControllerTest {
     }
   }
 
-  /** Runs what it is given only when [drain] is called, as a thread that hasn't got to it yet. */
   private class QueuedExecutor : Executor {
     private val queue = ArrayDeque<Runnable>()
 
@@ -75,7 +74,6 @@ class EqualizerControllerTest {
         main = main,
       )
 
-    /** On, on session 42. */
     fun playingEnabled(): FakeEffect {
       controller.onAudioSessionChanged(42)
       controller.setEnabled(true)
@@ -566,7 +564,6 @@ class EqualizerControllerTest {
   }
 
   private companion object {
-    /** A three-band device with two presets, Normal flat and current on a fresh effect. */
     val DEVICE =
       EqualizerDescription(
         centerFrequencies = listOf(60.0, 1000.0, 14000.0),

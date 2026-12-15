@@ -44,7 +44,7 @@ internal class SonosRouteProvider(
   },
 ) : MediaRouteProvider(context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  // First used on the IO thread, so the bind builds neither.
+  // Lazy: first read on the IO thread, so the service's bind builds neither on the main thread.
   private val discoverer by lazy(newDiscoverer)
   private val soap by lazy { SoapClient(sonosHttpClient) }
 

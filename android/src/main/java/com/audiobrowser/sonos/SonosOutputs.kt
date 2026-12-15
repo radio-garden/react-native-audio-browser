@@ -45,7 +45,7 @@ internal object SonosOutputs {
     }
 
   /**
-   * Enables or disables [SonosRouteProviderService] on a thread of its own, in call order. The
+   * Enables or disables [SonosRouteProviderService] on [componentThread], in call order. The
    * component state persists, so the system can bind the service before the app has set up its
    * player. Disabling forgets the selected room before it returns.
    */

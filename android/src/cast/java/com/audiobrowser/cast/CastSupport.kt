@@ -45,8 +45,9 @@ internal fun castRouteCategory(receiverApplicationId: String?): String? =
 
 /**
  * Starts Cast with the receiver (the Default Media Receiver when null) and builds its remote
- * player, or returns null without Google Play services or when Cast fails to start, as the
- * platform's package manager can make it. Only the first receiver of the process takes effect.
+ * player, or returns null without Google Play services or when Cast throws on start; a failed start
+ * is tried again at the next call. Only the first receiver that starts takes effect for the
+ * process.
  */
 internal fun createCastRemote(context: Context, receiverApplicationId: String?): RemotePlayback? {
   val availability = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
