@@ -39,6 +39,22 @@ internal class ServiceBinding(private val context: Context) {
   }
 
   /**
+   * Holds a binding when Android allows one, and never throws. A refused bind leaves nothing bound,
+   * and a bind that returned false is released, so the next call tries again. Returns whether a
+   * binding holds.
+   */
+  fun ensureBound(intent: Intent, connection: ServiceConnection): Boolean {
+    if (isBound && bindSucceeded) return true
+    unbind(connection)
+    return try {
+      bind(intent, connection)
+    } catch (refused: SecurityException) {
+      Timber.w(refused, "Service bind refused")
+      false
+    }
+  }
+
+  /**
    * Releases the binding if one is held; a no-op otherwise. Still required after
    * [ServiceConnection.onServiceDisconnected], which means the service died, not the binding.
    */

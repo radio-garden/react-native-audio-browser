@@ -9,6 +9,20 @@ import { android } from './runners'
 android('NavigateTrackTest › a track whose contextual path does not expand plays alone', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/ServiceBindingTest.kt
+ *
+ * @canon spec-a-refused-service-bind-is-tried-again-until-one-holds
+ */
+android('ServiceBindingTest › ensureBoundAnswersARefusalWithNoBindingAndBindsOnceTheRefusalLifts', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/ServiceBindingTest.kt
+ *
+ * @canon spec-a-refused-service-bind-is-tried-again-until-one-holds
+ */
+android('ServiceBindingTest › ensureBoundReleasesABindThatFailedAndBindsAgain', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowseGateTest.kt
  *
  * @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it
