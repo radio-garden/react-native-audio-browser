@@ -9,10 +9,12 @@ import os.log
 
 extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
   public func playerDidChangePlayback(_ playback: Playback) {
+    refreshPlayerSnapshot()
     onPlaybackChanged(playback)
   }
 
   public func playerDidChangeActiveTrack(_ event: PlaybackActiveTrackChangedEvent) {
+    refreshPlayerSnapshot()
     // A queued track that carries no `favorited` is hydrated here, as getActiveTrack() does.
     let hydrated = PlaybackActiveTrackChangedEvent(
       lastIndex: event.lastIndex,
@@ -26,61 +28,75 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
   }
 
   public func playerDidUpdateProgress(_ event: PlaybackProgressUpdatedEvent) {
+    refreshPlayerSnapshot()
     onPlaybackProgressUpdated(event)
   }
 
   public func playerDidFirePlaybackInterval() {
+    refreshPlayerSnapshot()
     onPlaybackInterval()
   }
 
   public func playerDidChangePlayWhenReady(_: Bool) {
+    refreshPlayerSnapshot()
     stagedPlayerState.announce()
   }
 
   public func playerDidChangePlayingState(_ state: PlayingState) {
+    refreshPlayerSnapshot()
     onPlaybackPlayingState(state)
   }
 
   public func playerDidEndQueue(_ event: PlaybackQueueEndedEvent) {
+    refreshPlayerSnapshot()
     onPlaybackQueueEnded(event)
   }
 
   public func playerDidChangeQueue(_ tracks: [Track]) {
+    refreshPlayerSnapshot()
     onPlaybackQueueChanged(tracks)
     queueChangedEmitter.emit(tracks)
   }
 
   public func playerDidChangeRepeatMode(_: RepeatModeChangedEvent) {
+    refreshPlayerSnapshot()
     stagedPlayerState.announce()
   }
 
   public func playerDidChangeShuffleEnabled(_ enabled: Bool) {
+    refreshPlayerSnapshot()
     onPlaybackShuffleModeChanged(enabled)
     shuffleChangedEmitter.emit(enabled)
   }
 
   public func playerDidError(_ event: PlaybackErrorEvent) {
+    refreshPlayerSnapshot()
     onPlaybackError(event)
   }
 
   public func playerDidChangeSleepTimer(_ state: SleepTimer?) {
+    refreshPlayerSnapshot()
     onSleepTimerChanged(state)
   }
 
   public func playerDidChangeNowPlaying(_ metadata: NowPlayingMetadata) {
+    refreshPlayerSnapshot()
     onNowPlayingChanged(metadata)
   }
 
   public func playerDidReceiveCommonMetadata(_ items: [AVMetadataItem]) {
+    refreshPlayerSnapshot()
     let metadata = TrackMetadata.from(items: items)
     onTrackMetadata(metadata)
   }
 
   public func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata) {
+    refreshPlayerSnapshot()
     onTimedMetadata(metadata)
   }
 
   public func playerDidReceiveChapterMetadata(_ groups: [AVTimedMetadataGroup]) {
+    refreshPlayerSnapshot()
     let chapters = ChapterMetadata.from(groups: groups)
     onChapterMetadata(chapters)
   }

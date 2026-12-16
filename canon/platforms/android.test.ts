@@ -2,6 +2,34 @@
 import { android } from './runners'
 
 /**
+ * android/src/test/java/com/audiobrowser/BridgeSnapshotTest.kt
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+android('BridgeSnapshotTest › getters and commands return while main is not draining', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/BridgeSnapshotTest.kt
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+android('BridgeSnapshotTest › native changes refresh snapshots before notifying JS', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/BridgeSnapshotTest.kt
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+android('BridgeSnapshotTest › wiring an existing owner publishes its queue before returning', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/BridgeSnapshotTest.kt
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+android('BridgeSnapshotTest › progress volume and rate refresh without progress events', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/NavigateTrackTest.kt
  *
  * @canon spec-a-tapped-track-gone-from-the-page-plays-alone

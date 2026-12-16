@@ -116,6 +116,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
@@ -249,6 +250,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   // MARK: Player state
   private var updateOptions: PlayerUpdateOptions = PlayerUpdateOptions()
+  @Volatile private var optionsSnapshot = updateOptions.toNitro()
+  @Volatile private var playerSnapshot = BridgePlayerSnapshot()
   private var mediaBrowserFuture: ListenableFuture<MediaBrowser>? = null
   private var setupOptions: PlayerSetupOptions? = null
   // Written only on main (setup, onServiceConnected, dispose); read on main and, in places,
@@ -347,6 +350,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   init {
     current.set(this)
+    startReadSnapshots()
 
     // Wires each owner the process builds, whoever builds it, and lets go of one released. Only
     // while this instance is current: one a reload replaced, its dispose still to come, would take
@@ -787,8 +791,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   override fun setFavorites(favorites: Array<String>) {
-    runBlockingOnMain(Unit) {
-      val change = browserManager.setFavorites(favorites.toList()) ?: return@runBlockingOnMain
+    launchCommand {
+      val change = browserManager.setFavorites(favorites.toList()) ?: return@launchCommand
       connectedPlayer?.applyFavoriteChange(change)
     }
   }
@@ -841,6 +845,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       // Staged to apply together with the engine below, or at service connect. Last write wins
       // against the imperative setters.
       options.options?.let { updateOptions.updateFromBridge(it) }
+      optionsSnapshot = updateOptions.toNitro()
       options.repeatMode?.let { pendingRepeatMode = it }
       options.playWhenReady?.let { pendingPlayWhenReady = it }
 
@@ -859,15 +864,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   override fun updateOptions(options: NativeUpdateOptions) {
-    updateOptions.updateFromBridge(options)
-    // Blocks rather than launches: updateFromBridge mutates the holder in place on the JS thread
-    // and applyOptions reads it on main (Media3 asserts main), so blocking keeps the two ordered.
-    owner?.let { owner -> runBlockingOnMain(Unit) { owner.player.applyOptions(updateOptions) } }
+    launchCommand {
+      updateOptions.updateFromBridge(options)
+      optionsSnapshot = updateOptions.toNitro()
+      owner?.player?.applyOptions(updateOptions)
+    }
   }
 
-  override fun getOptions(): Options {
-    return updateOptions.toNitro()
-  }
+  override fun getOptions(): Options = optionsSnapshot
 
   // ============================================================================
   // MARK: Player Control Methods
@@ -880,45 +884,42 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   override fun reset() =
-    commandPlayer("reset") { player ->
+    commandPlayerAsync("reset") { player ->
       player.stop()
       player.clear()
       // clear() while idle emits no engine event, so the state would otherwise stay STOPPED.
       player.setPlaybackState(PlaybackState.NONE)
     }
 
-  override fun play() = commandPlayer("play") { it.play() }
+  override fun play() = commandPlayerAsync("play") { it.play() }
 
-  override fun pause() = commandPlayer("pause") { it.pause() }
+  override fun pause() = commandPlayerAsync("pause") { it.pause() }
 
-  override fun togglePlayback() = commandPlayer("togglePlayback") { it.togglePlayback() }
+  override fun togglePlayback() = commandPlayerAsync("togglePlayback") { it.togglePlayback() }
 
-  override fun stop() = commandPlayer("stop") { it.stop() }
+  override fun stop() = commandPlayerAsync("stop") { it.stop() }
 
-  override fun setPlayWhenReady(playWhenReady: Boolean) =
-    runBlockingOnMain(Unit) {
-      owner?.player?.let { it.playWhenReady = playWhenReady }
-        ?: run { pendingPlayWhenReady = playWhenReady }
-    }
+  override fun setPlayWhenReady(playWhenReady: Boolean) = launchCommand {
+    owner?.player?.let { it.playWhenReady = playWhenReady }
+      ?: run { pendingPlayWhenReady = playWhenReady }
+  }
 
   // On main, with the setup that reads the session and the restore that checks the clear.
-  override fun clearPersistedSession() =
-    runBlockingOnMain(Unit) { PlaybackStateStore.clear(context) }
+  override fun clearPersistedSession() = launchCommand { PlaybackStateStore.clear(context) }
 
-  override fun getPlayWhenReady(): Boolean =
-    runBlockingOnMain(false) { owner?.player?.playWhenReady ?: pendingPlayWhenReady ?: false }
+  override fun getPlayWhenReady(): Boolean = playerSnapshot.playWhenReady
 
   override fun seekTo(position: Double) =
-    commandPlayer("seekTo") { player ->
+    commandPlayerAsync("seekTo") { player ->
       player.seekTo((position * 1000).toLong(), TimeUnit.MILLISECONDS)
     }
 
   override fun seekBy(offset: Double) =
-    commandPlayer("seekBy") { player ->
+    commandPlayerAsync("seekBy") { player ->
       player.seekBy((offset * 1000).toLong(), TimeUnit.MILLISECONDS)
     }
 
-  override fun seekToLiveEdge() = commandPlayer("seekToLiveEdge") { it.seekToLiveEdge() }
+  override fun seekToLiveEdge() = commandPlayerAsync("seekToLiveEdge") { it.seekToLiveEdge() }
 
   override fun setVolume(level: Double) {
     val volume = clampedVolume(level)
@@ -926,42 +927,36 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       Timber.e("setVolume ignored a NaN level")
       return
     }
-    commandPlayer("setVolume") { it.volume = volume }
+    commandPlayerAsync("setVolume") { it.volume = volume }
   }
 
-  override fun getVolume(): Double = readPlayer(1.0) { it.volume.toDouble() }
+  override fun getVolume(): Double = playerSnapshot.volume
 
-  override fun setRate(rate: Double) =
-    commandPlayer("setRate") { it.playbackSpeed = rate.toFloat() }
-
-  override fun getRate(): Double = readPlayer(1.0) { it.playbackSpeed.toDouble() }
-
-  override fun getProgress(): Progress =
-    readPlayer(Progress(duration = 0.0, position = 0.0, buffered = 0.0)) { player ->
-      Progress(
-        duration = player.duration.msToSeconds(),
-        position = player.position.msToSeconds(),
-        buffered = player.bufferedPosition.msToSeconds(),
-      )
+  override fun setRate(rate: Double) {
+    val speed = rate.toFloat()
+    if (!(speed > 0)) {
+      commandPlayer("setRate") { it.playbackSpeed = speed }
+      return
     }
+    commandPlayerAsync("setRate") { it.playbackSpeed = speed }
+  }
 
-  override fun getPlayback(): Playback =
-    readPlayer(Playback(PlaybackState.NONE, null)) { it.getPlayback() }
+  override fun getRate(): Double = playerSnapshot.rate
 
-  override fun getPlayingState(): PlayingState =
-    readPlayer(PlayingState(playing = false, buffering = false)) { it.getPlayingState() }
+  override fun getProgress(): Progress = playerSnapshot.progress
 
-  override fun getRepeatMode(): RepeatMode =
-    runBlockingOnMain(RepeatMode.OFF) {
-      owner?.player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF
-    }
+  override fun getPlayback(): Playback = playerSnapshot.playback
+
+  override fun getPlayingState(): PlayingState = playerSnapshot.playing
+
+  override fun getRepeatMode(): RepeatMode = playerSnapshot.repeatMode
 
   override fun setRepeatMode(mode: RepeatMode) =
     runBlockingOnMain(Unit) {
       owner?.player?.let { it.repeatMode = mode } ?: run { pendingRepeatMode = mode }
     }
 
-  override fun getShuffleEnabled(): Boolean = readPlayer(false) { it.shuffleMode }
+  override fun getShuffleEnabled(): Boolean = playerSnapshot.shuffleEnabled
 
   override fun setShuffleEnabled(enabled: Boolean) =
     commandPlayer("setShuffleEnabled") { player -> player.shuffleMode = enabled }
@@ -1044,9 +1039,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun toggleActiveTrackFavorited(): Unit =
     commandPlayer("toggleActiveTrackFavorited") { it.toggleActiveTrackFavorited() }
 
-  override fun getQueue(): Array<Track> = readPlayer(emptyArray()) { it.tracks }
+  override fun getQueue(): Array<Track> = playerSnapshot.tracks.copyOf()
 
-  override fun getQueueVersion(): Double = readPlayer(-1.0) { it.queueVersion.toDouble() }
+  override fun getQueueVersion(): Double = playerSnapshot.queueVersion
 
   override fun getTrack(index: Double): Track? =
     readPlayer(null) { player ->
@@ -1086,7 +1081,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Network Connectivity
   // ============================================================================
 
-  override fun getOnline(): Boolean = readPlayer(true) { it.getOnline() }
+  override fun getOnline(): Boolean = connectedPlayer?.getOnline() ?: true
 
   // ============================================================================
   // MARK: System Volume
@@ -1247,6 +1242,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
         if (isConfigured) player.notifyBrowserConfigurationReady()
       }
 
+    refreshPlayerSnapshot()
     next.onBatteryWarningPendingChanged = onBatteryWarningPending
 
     // The session's own token connects in this process, never to another process's service.
@@ -1269,6 +1265,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     mediaBrowserFuture?.let { MediaBrowser.releaseFuture(it) }
     mediaBrowserFuture = null
     owner = null
+    refreshPlayerSnapshot()
   }
 
   /**
@@ -1320,7 +1317,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   private fun <T> promise(run: suspend () -> T): Promise<T> {
     val promise = Promise<T>()
-    mainScope.launchSettled({ it.fold(promise::resolve, promise::reject) }, run)
+    mainScope.launchSettled({ it.fold(promise::resolve, promise::reject) }) {
+      try {
+        run()
+      } finally {
+        refreshPlayerSnapshot()
+      }
+    }
     return promise
   }
 
@@ -1330,7 +1333,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   // For calls arriving on the JS thread: called on main it waits on itself and deadlocks.
   private fun <T> runBlockingOnMain(fallback: T, block: suspend () -> T): T =
-    mainScope.runBlockingOrFallback(fallback, block)
+    mainScope.runBlockingOrFallback(fallback) {
+      try {
+        block()
+      } finally {
+        refreshPlayerSnapshot()
+      }
+    }
 
   private val wiredOwner: PlayerOwner
     get() = owner ?: throw Exception("Player not initialized")
@@ -1356,6 +1365,68 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
     }
 
+  private fun launchCommand(block: suspend () -> Unit) {
+    mainScope.launch {
+      try {
+        block()
+      } finally {
+        refreshPlayerSnapshot()
+      }
+    }
+  }
+
+  private fun commandPlayerAsync(name: String, command: suspend (Player) -> Unit) {
+    launchCommand {
+      val player = connectedPlayer
+      if (player == null) {
+        Timber.w("$name before the player is set up, or while its service restarts: ignored")
+      } else {
+        command(player)
+      }
+    }
+  }
+
+  internal fun startReadSnapshots() {
+    mainScope.launch {
+      while (isActive) {
+        refreshPlayerSnapshot()
+        delay(50)
+      }
+    }
+  }
+
+  private fun refreshPlayerSnapshot() {
+    val player = connectedPlayer
+    val previous = playerSnapshot
+    val version = player?.queueVersion?.toDouble() ?: -1.0
+    playerSnapshot =
+      BridgePlayerSnapshot(
+        progress =
+          player?.let {
+            Progress(
+              duration = it.duration.msToSeconds(),
+              position = it.position.msToSeconds(),
+              buffered = it.bufferedPosition.msToSeconds(),
+            )
+          } ?: Progress(duration = 0.0, position = 0.0, buffered = 0.0),
+        playback = player?.getPlayback() ?: Playback(PlaybackState.NONE, null),
+        playing = player?.getPlayingState() ?: PlayingState(playing = false, buffering = false),
+        playWhenReady = player?.playWhenReady ?: pendingPlayWhenReady ?: false,
+        repeatMode = player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF,
+        shuffleEnabled = player?.shuffleMode ?: false,
+        volume = player?.volume?.toDouble() ?: 1.0,
+        rate = player?.playbackSpeed?.toDouble() ?: 1.0,
+        tracks =
+          if (previous.queueVersion == version) previous.tracks else player?.tracks ?: emptyArray(),
+        queueVersion = version,
+      )
+  }
+
+  private fun postPlayerChange(block: () -> Unit) {
+    refreshPlayerSnapshot()
+    post(block)
+  }
+
   internal val player
     get() = wiredOwner.player
 
@@ -1363,30 +1434,32 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Player Callbacks
   // ============================================================================
 
-  val callbacks =
+  val callbacks = createCallbacks()
+
+  internal fun createCallbacks(): Callbacks =
     object : Callbacks {
       override fun onPlaybackChanged(playback: Playback) {
-        post { this@AudioBrowser.onPlaybackChanged(playback) }
+        postPlayerChange { this@AudioBrowser.onPlaybackChanged(playback) }
       }
 
       override fun onPlaybackActiveTrackChanged(event: PlaybackActiveTrackChangedEvent) {
-        post { this@AudioBrowser.onPlaybackActiveTrackChanged(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackActiveTrackChanged(event) }
       }
 
       override fun onPlaybackProgressUpdated(event: PlaybackProgressUpdatedEvent) {
-        post { this@AudioBrowser.onPlaybackProgressUpdated(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackProgressUpdated(event) }
       }
 
       override fun onPlaybackInterval() {
-        post { this@AudioBrowser.onPlaybackInterval() }
+        postPlayerChange { this@AudioBrowser.onPlaybackInterval() }
       }
 
       override fun onPlaybackPlayWhenReadyChanged(event: PlaybackPlayWhenReadyChangedEvent) {
-        post { this@AudioBrowser.onPlaybackPlayWhenReadyChanged(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackPlayWhenReadyChanged(event) }
       }
 
       override fun onPlaybackPlayingState(event: PlayingState) {
-        post {
+        postPlayerChange {
           Timber.d(
             "AudioBrowser forwarding PlayingState to JS: playing=${event.playing}, buffering=${event.buffering}"
           )
@@ -1395,35 +1468,37 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
 
       override fun onPlaybackQueueEnded(event: PlaybackQueueEndedEvent) {
-        post { this@AudioBrowser.onPlaybackQueueEnded(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackQueueEnded(event) }
       }
 
       override fun onPlaybackQueueChanged(queue: Array<Track>) {
-        post { this@AudioBrowser.onPlaybackQueueChanged(queue) }
+        postPlayerChange { this@AudioBrowser.onPlaybackQueueChanged(queue) }
       }
 
       override fun onPlaybackRepeatModeChanged(event: RepeatMode) {
-        post { this@AudioBrowser.onPlaybackRepeatModeChanged(RepeatModeChangedEvent(event)) }
+        postPlayerChange {
+          this@AudioBrowser.onPlaybackRepeatModeChanged(RepeatModeChangedEvent(event))
+        }
       }
 
       override fun onPlaybackShuffleModeChanged(enabled: Boolean) {
-        post { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
+        postPlayerChange { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
       }
 
       override fun onPlaybackError(error: PlaybackError?) {
-        post { this@AudioBrowser.onPlaybackError(PlaybackErrorEvent(error)) }
+        postPlayerChange { this@AudioBrowser.onPlaybackError(PlaybackErrorEvent(error)) }
       }
 
       override fun onTrackMetadata(metadata: TrackMetadata) {
-        post { this@AudioBrowser.onTrackMetadata(metadata) }
+        postPlayerChange { this@AudioBrowser.onTrackMetadata(metadata) }
       }
 
       override fun onChapterMetadata(chapters: List<ChapterMetadata>) {
-        post { this@AudioBrowser.onChapterMetadata(chapters.toTypedArray()) }
+        postPlayerChange { this@AudioBrowser.onChapterMetadata(chapters.toTypedArray()) }
       }
 
       override fun onTimedMetadata(metadata: TimedMetadata) {
-        post { this@AudioBrowser.onTimedMetadata(metadata) }
+        postPlayerChange { this@AudioBrowser.onTimedMetadata(metadata) }
       }
 
       override fun handleRemotePlay(): Boolean {
@@ -1433,7 +1508,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePlay() }
+        postPlayerChange { this@AudioBrowser.onRemotePlay() }
 
         return handled
       }
@@ -1445,7 +1520,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePause() }
+        postPlayerChange { this@AudioBrowser.onRemotePause() }
 
         return handled
       }
@@ -1457,7 +1532,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteStop() }
+        postPlayerChange { this@AudioBrowser.onRemoteStop() }
 
         return handled
       }
@@ -1469,7 +1544,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteNext() }
+        postPlayerChange { this@AudioBrowser.onRemoteNext() }
 
         return handled
       }
@@ -1481,7 +1556,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePrevious() }
+        postPlayerChange { this@AudioBrowser.onRemotePrevious() }
 
         return handled
       }
@@ -1493,7 +1568,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteJumpForward(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteJumpForward(event) }
 
         return handled
       }
@@ -1505,7 +1580,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteJumpBackward(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteJumpBackward(event) }
 
         return handled
       }
@@ -1517,33 +1592,33 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteSeek(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteSeek(event) }
 
         return handled
       }
 
       override fun onOptionsChanged(options: PlayerUpdateOptions) {
-        post { this@AudioBrowser.onOptionsChanged(options.toNitro()) }
+        postPlayerChange { this@AudioBrowser.onOptionsChanged(options.toNitro()) }
       }
 
       override fun onFavoriteChanged(event: FavoriteChangedEvent) {
-        post { this@AudioBrowser.onFavoriteChanged(event) }
+        postPlayerChange { this@AudioBrowser.onFavoriteChanged(event) }
       }
 
       override fun onNowPlayingChanged(metadata: NowPlayingMetadata) {
-        post { this@AudioBrowser.onNowPlayingChanged(metadata) }
+        postPlayerChange { this@AudioBrowser.onNowPlayingChanged(metadata) }
       }
 
       override fun onOnlineChanged(online: Boolean) {
-        post { this@AudioBrowser.onOnlineChanged(online) }
+        postPlayerChange { this@AudioBrowser.onOnlineChanged(online) }
       }
 
       override fun onEqualizerChanged(settings: EqualizerSettings) {
-        post { this@AudioBrowser.onEqualizerChanged(settings) }
+        postPlayerChange { this@AudioBrowser.onEqualizerChanged(settings) }
       }
 
       override fun onSleepTimerChanged(timer: SleepTimer?) {
-        post { this@AudioBrowser.onSleepTimerChanged(timer) }
+        postPlayerChange { this@AudioBrowser.onSleepTimerChanged(timer) }
       }
     }
 

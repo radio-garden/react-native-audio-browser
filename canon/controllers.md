@@ -33,6 +33,7 @@ What a tap in a list, a controller's pick in the queue, next and previous, and a
 - [`@spec a-remote-command-on-its-way-reaches-the-app-through-an-options-update`](#spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the app updates its options still reaches the app, for every [capability](../GLOSSARY.md#capability) the update leaves on.
 - [`@spec a-remote-command-on-its-way-reaches-the-app-through-a-reload`](#spec-a-remote-command-on-its-way-reaches-the-app-through-a-reload) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the player reloads, after an error or after the player itself failed, still reaches the app.
   - [`@spec a-reload-keeps-the-now-playing-session`](#spec-a-reload-keeps-the-now-playing-session) — A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
+- [`@spec native-bridge-reads-do-not-wait-for-main`](#spec-native-bridge-reads-do-not-wait-for-main) — Native playback getters return the latest published snapshot without waiting for the main thread. Fire-and-forget playback commands are queued on main in call order.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -235,3 +236,15 @@ Platforms: ios
 > A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
 
 This follows because releasing that center would release the handler of the command still being delivered.
+
+## @spec native-bridge-reads-do-not-wait-for-main
+
+> Native playback getters return the latest published snapshot without waiting for the main thread. Fire-and-forget playback commands are queued on main in call order.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+Platforms: android, ios
+
+A busy main thread must not stall the app's JS thread. A queued command takes effect when main runs it; a getter before then reports the last applied state. Operations that return a result or report an input error still wait for that result.
+
+Snapshots refresh before change notifications and after bridge operations. Progress, volume fades and native changes also refresh at a 50 ms sampling interval, independent of the app's progress-event interval. While main is busy, getters keep reporting the last sample.
