@@ -4,14 +4,23 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.os.Looper
+import androidx.mediarouter.media.MediaRouteDiscoveryRequest
 import androidx.mediarouter.media.MediaRouteProvider
+import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
 import com.audiobrowser.RemoteOutputs
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentMatchers.any
@@ -46,9 +55,29 @@ class SonosRoutesTest {
   private val dining = room("RINCON_A", "Dining Room")
   private val living = room("RINCON_C", "Living Room")
 
+  private val componentThread = SonosOutputs.componentThread
+
+  @Before
+  fun setUp() {
+    SonosOutputs.componentThread = Executor(Runnable::run)
+  }
+
   @After
   fun tearDown() {
+    SonosOutputs.componentThread = componentThread
     SonosOutputs.selected?.let { SonosOutputs.unselect(it) }
+  }
+
+  private class QueuedExecutor : Executor {
+    private val queue = ArrayDeque<Runnable>()
+
+    override fun execute(command: Runnable) {
+      queue.addLast(command)
+    }
+
+    fun drain() {
+      while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
   }
 
   @Test
@@ -174,6 +203,63 @@ class SonosRoutesTest {
     )
   }
 
+  /** @canon spec-the-sonos-provider-is-turned-on-and-off-on-its-own-thread */
+  @Test
+  fun `enabling and disabling reach the package manager on the component thread`() {
+    val context = RuntimeEnvironment.getApplication()
+    val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val worker = QueuedExecutor()
+    SonosOutputs.componentThread = worker
+
+    SonosOutputs.setEnabled(context, true)
+    SonosOutputs.setEnabled(context, false)
+    SonosOutputs.setEnabled(context, true)
+    assertEquals(
+      "untouched on the caller",
+      PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+
+    worker.drain()
+    assertEquals(
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+  }
+
+  /** @canon spec-the-sonos-provider-builds-its-discovery-at-its-first-scan */
+  @Test
+  fun `a provider builds its discoverer at its first scan, off the main thread`() {
+    val built = CountDownLatch(1)
+    var builtOn: Thread? = null
+    val provider =
+      SonosRouteProvider(RuntimeEnvironment.getApplication()) {
+        builtOn = Thread.currentThread()
+        built.countDown()
+        SonosDiscoverer(
+          OkHttpClient(),
+          object : SsdpScanner {
+            override fun search(timeoutMs: Int, repeats: Int) = emptyList<SsdpResponse>()
+          },
+        )
+      }
+    try {
+      assertEquals("not built in the bind", 1L, built.count)
+
+      provider.onDiscoveryRequestChanged(
+        MediaRouteDiscoveryRequest(
+          MediaRouteSelector.Builder().addControlCategory(RemoteOutputs.CATEGORY).build(),
+          false,
+        )
+      )
+
+      assertTrue(built.await(5, TimeUnit.SECONDS))
+      assertNotEquals(Looper.getMainLooper().thread, builtOn)
+    } finally {
+      provider.release()
+    }
+  }
+
   @Test
   fun `the multicast lock is taken only with the permission the app declares`() {
     val context = RuntimeEnvironment.getApplication()
@@ -185,8 +271,9 @@ class SonosRoutesTest {
   }
 
   @Test
-  fun `disabling forgets the selected room, so turning back on doesn't move playback there`() {
+  fun `disabling forgets the selected room at once, so turning back on doesn't move playback there`() {
     val context = RuntimeEnvironment.getApplication()
+    SonosOutputs.componentThread = QueuedExecutor()
     SonosOutputs.select(dining)
 
     SonosOutputs.setEnabled(context, false)

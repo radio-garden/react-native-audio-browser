@@ -45,8 +45,9 @@ internal fun castRouteCategory(receiverApplicationId: String?): String? =
 
 /**
  * Starts Cast with the receiver (the Default Media Receiver when null) and builds its remote
- * player, or returns null without Google Play services. Only the first receiver of the process
- * takes effect.
+ * player, or returns null without Google Play services or when Cast throws on start; a failed start
+ * is tried again at the next call. Only the first receiver that starts takes effect for the
+ * process.
  */
 internal fun createCastRemote(context: Context, receiverApplicationId: String?): RemotePlayback? {
   val availability = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
@@ -56,15 +57,24 @@ internal fun createCastRemote(context: Context, receiverApplicationId: String?):
   }
   val receiver = receiverOrDefault(receiverApplicationId)
   val initialized = initializedReceiver
-  if (initialized == null) {
-    Cast.getSingletonInstance(context)
-      .initialize(CastParams.Builder().setReceiverApplicationId(receiver).build())
-    initializedReceiver = receiver
-  } else if (initialized != receiver) {
-    Timber.w("Cast: the receiver %s takes effect after a restart; %s stays", receiver, initialized)
-  }
   val player =
-    RemoteCastPlayer.Builder(context).setMediaItemConverter(SendingMediaItemConverter()).build()
+    try {
+      if (initialized == null) {
+        Cast.getSingletonInstance(context)
+          .initialize(CastParams.Builder().setReceiverApplicationId(receiver).build())
+        initializedReceiver = receiver
+      } else if (initialized != receiver) {
+        Timber.w(
+          "Cast: the receiver %s takes effect after a restart; %s stays",
+          receiver,
+          initialized,
+        )
+      }
+      RemoteCastPlayer.Builder(context).setMediaItemConverter(SendingMediaItemConverter()).build()
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Cast: failed to start, playing locally only")
+      return null
+    }
   return SdkCastRemote(Cast.getSingletonInstance(context), player, defaultNetworkWatch(context))
 }
 
