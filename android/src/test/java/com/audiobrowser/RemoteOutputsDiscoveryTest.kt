@@ -61,6 +61,7 @@ class RemoteOutputsDiscoveryTest {
     assertEquals(listOf(0), observedFlags)
   }
 
+  /** @canon spec-the-media-router-starts-in-a-message-of-its-own */
   @Test
   fun `the router starts in a main-thread message of its own after enabling`() {
     var started = 0

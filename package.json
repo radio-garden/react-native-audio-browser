@@ -137,7 +137,8 @@
       "canon/now-playing.md",
       "canon/restore.md",
       "canon/gate.md",
-      "canon/audio-tap.md"
+      "canon/audio-tap.md",
+      "canon/system-services.md"
     ],
     "suites": "canon/platforms",
     "sources": [

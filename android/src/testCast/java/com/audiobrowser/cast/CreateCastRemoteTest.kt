@@ -19,6 +19,7 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class CreateCastRemoteTest {
+  /** @canon spec-a-cast-that-fails-to-start-leaves-playback-on-the-phone */
   @Test
   fun `a Cast that fails to start leaves playback local`() {
     val availability = mock(GoogleApiAvailability::class.java)

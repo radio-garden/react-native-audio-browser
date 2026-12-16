@@ -11,6 +11,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/gate.md`](canon/gate.md): what a gate's resolver decides about what a Siri request plays.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
+- [`canon/system-services.md`](canon/system-services.md): how the library waits on the system services that route and shape audio without making the app wait.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 
@@ -26,6 +27,8 @@ The rest of the library has no units yet. The words the units use are the ones [
 - [`@axiom a-listener-gets-audio-while-it-can-be-had`](#axiom-a-listener-gets-audio-while-it-can-be-had) — While a stream can still deliver audio, the library keeps trying to play it. Once it cannot, the library says so and stops trying.
 - [`@axiom a-controller-gets-what-it-asked-for`](#axiom-a-controller-gets-what-it-asked-for) — A request from the app, a lock screen or a car plays what it asked for. A later request, from anyone, is never undone by an earlier one.
 - [`@axiom a-host-app-can-observe-the-playing-audio`](#axiom-a-host-app-can-observe-the-playing-audio) — A host app can observe the audio the library decodes without replacing the player or disturbing playback.
+- [`@axiom the-library-waits-on-the-system-off-the-main-thread`](#axiom-the-library-waits-on-the-system-off-the-main-thread) — The app answers its user while the library waits on the system. Work that may wait on a system service runs off the app's main thread, unless the platform requires the main thread, and then runs as a main-thread step of its own. Every such wait leaves a report of its start and its end, and a warning when it runs long.
+- [`@axiom the-library-asks-the-system-only-for-what-the-app-uses`](#axiom-the-library-asks-the-system-only-for-what-the-app-uses) — The library asks the system only for what the app uses.
 <!-- toc:end -->
   <!-- prettier-ignore-end -->
 
@@ -64,3 +67,15 @@ A controller the listener holds acts on what they see. If it played something el
 > A host app can observe the audio the library decodes without replacing the player or disturbing playback.
 
 Native audio consumers such as speech recognizers or visualizers need direct access to the decoded PCM stream while the library keeps owning decoding, buffering, interruptions and remote controls.
+
+## @axiom the-library-waits-on-the-system-off-the-main-thread
+
+> The app answers its user while the library waits on the system. Work that may wait on a system service runs off the app's main thread, unless the platform requires the main thread, and then runs as a main-thread step of its own. Every such wait leaves a report of its start and its end, and a warning when it runs long.
+
+A main thread that waits on another process stops answering input. On a busy device the wait grows to seconds, and Android reports the app as not responding. The library chooses to keep the app answering, at the cost of results that arrive a moment later: equalizer settings, and Cast as an output just after setup. A wait on another process is out of the library's hands, so when one runs long on a user's device, its report is how the library learns which wait it was.
+
+## @axiom the-library-asks-the-system-only-for-what-the-app-uses
+
+> The library asks the system only for what the app uses.
+
+Each request to a system service costs a wait on another process, and what it creates there costs that process's memory and work while it lives. A request the app does not use buys nothing for that cost.

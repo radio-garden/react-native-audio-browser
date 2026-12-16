@@ -203,6 +203,7 @@ class SonosRoutesTest {
     )
   }
 
+  /** @canon spec-the-sonos-provider-is-turned-on-and-off-on-its-own-thread */
   @Test
   fun `enabling and disabling reach the package manager on the component thread`() {
     val context = RuntimeEnvironment.getApplication()
@@ -226,6 +227,7 @@ class SonosRoutesTest {
     )
   }
 
+  /** @canon spec-the-sonos-provider-builds-its-discovery-at-its-first-scan */
   @Test
   fun `a provider builds its discoverer at its first scan, off the main thread`() {
     val built = CountDownLatch(1)
