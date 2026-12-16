@@ -811,6 +811,27 @@ android('TappedListQueueTest › a tap on an already-subscribed list queues its 
 android('TappedListQueueTest › tapping the second copy of a duplicate track with an id queues that copy\'s section and index', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/remote/RemoteOutputsControllerTest.kt
+ *
+ * @canon spec-a-refused-cast-setup-plays-without-cast
+ */
+android('RemoteOutputsControllerTest › a Cast remote the system refuses leaves Cast off and the other outputs on', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SystemRoutingControllerIdTest.kt
+ *
+ * @canon spec-a-refused-media-router-gives-no-routing-session
+ */
+android('SystemRoutingControllerIdTest › a router the system refuses gives no routing session, each time it is asked', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/CarConnectionStateTest.kt
+ *
+ * @canon spec-a-refused-car-connection-watch-counts-as-no-car
+ */
+android('CarConnectionStateTest › a car connection watch the system refuses counts as no car', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/util/GenerationMemoTest.kt
  *
  * @canon spec-requests-during-a-run-share-it
@@ -837,3 +858,52 @@ android('GenerationMemoTest › invalidate computes again', () => {})
  * @canon spec-a-failed-resolve-is-not-kept
  */
 android('GenerationMemoTest › a failure is not kept', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/NetworkConnectivityMonitorRefusedTest.kt
+ *
+ * @canon spec-a-refused-network-lookup-counts-as-online
+ */
+android('NetworkConnectivityMonitorRefusedTest › starts, and counts as online, when the default network\'s capabilities are refused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/NetworkConnectivityMonitorRefusedTest.kt
+ *
+ * @canon spec-a-refused-network-lookup-counts-as-online
+ */
+android('NetworkConnectivityMonitorRefusedTest › goes online when a new default network\'s capabilities are refused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/NetworkConnectivityMonitorRefusedTest.kt
+ *
+ * @canon spec-a-refused-network-lookup-counts-as-online
+ */
+android('NetworkConnectivityMonitorRefusedTest › counts as online with no default network when its callback registration is refused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/NetworkConnectivityMonitorRefusedTest.kt
+ *
+ * @canon spec-a-refused-registration-is-not-released
+ */
+android('NetworkConnectivityMonitorRefusedTest › stops without unregistering a callback whose registration was refused', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/SystemVolumeMonitorTest.kt
+ *
+ * @canon spec-a-refused-volume-receiver-reports-no-volume-changes
+ */
+android('SystemVolumeMonitorTest › a receiver the system refuses leaves volume events off, and destroy unregisters nothing', () => {})
+
+/**
+ * android/src/testCast/java/com/audiobrowser/cast/DefaultNetworkWatchTest.kt
+ *
+ * @canon spec-a-refused-registration-is-not-released
+ */
+android('DefaultNetworkWatchTest › starts no watch, and stops cleanly, when Android refuses the callback registration', () => {})
+
+/**
+ * android/src/testCast/java/com/audiobrowser/cast/DefaultNetworkWatchTest.kt
+ *
+ * @canon spec-a-refused-cast-network-watch-leaves-cast-without-it
+ */
+android('DefaultNetworkWatchTest › starts no watch, and stops cleanly, when the app holds too many network requests', () => {})

@@ -3,7 +3,9 @@ package com.audiobrowser.util
 import android.content.Context
 import androidx.annotation.MainThread
 import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.LiveData
 import java.util.concurrent.CopyOnWriteArraySet
+import timber.log.Timber
 
 /**
  * Whether Android Auto or Automotive is connected, from androidx.car.app's [CarConnection]: one
@@ -22,8 +24,15 @@ object CarConnectionState {
   fun start(context: Context) {
     if (started) return
     started = true
-    CarConnection(context.applicationContext).type.observeForever {
-      update(it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED)
+    observe { CarConnection(context.applicationContext).type }
+  }
+
+  @MainThread
+  internal fun observe(type: () -> LiveData<Int>) {
+    try {
+      type().observeForever { update(it != CarConnection.CONNECTION_TYPE_NOT_CONNECTED) }
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Car connection watch refused, counting no car")
     }
   }
 
