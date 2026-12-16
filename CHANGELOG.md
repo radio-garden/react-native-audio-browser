@@ -1,3 +1,25 @@
+## [1.0.0-next.42](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.41...v1.0.0-next.42) (2026-12-16)
+
+### Features
+
+* **android:** log the media service's lifecycle under a tag a host can keep ([b55fcdd](https://github.com/radio-garden/react-native-audio-browser/commit/b55fcdd37e65e827bc0f5681a73d59e4e08f5e2d)), closes [svc#n](https://github.com/radio-garden/svc/issues/n)
+
+### Bug Fixes
+
+* **android:** count a network as online when Android 11 refuses its capabilities ([aee3efe](https://github.com/radio-garden/react-native-audio-browser/commit/aee3efee323894946822f33f49b2a3a759f79d88))
+* **android:** follow the player owner instead of caching it, and bind again after a dead binding ([97d9b96](https://github.com/radio-garden/react-native-audio-browser/commit/97d9b96fdf15947b9af2e6882bdb5850ff66e7ee))
+* **android:** give the process one player owner instead of reading the service's binder ([7964a18](https://github.com/radio-garden/react-native-audio-browser/commit/7964a1837fb17558ecc7d054e9560cbc3c145819))
+* **android:** keep a replaced AudioBrowser off the player owner, and catch a refused rebind ([26e3187](https://github.com/radio-garden/react-native-audio-browser/commit/26e3187eca33f36a36cbe4514387453797377025))
+* **android:** keep playing when Android 11 refuses a network callback registration ([be4592b](https://github.com/radio-garden/react-native-audio-browser/commit/be4592b0c028a287461f3679c5132a60f330051f))
+* **android:** let a refused bind leave nothing bound, and end each owner's wiring with it ([5a05b7b](https://github.com/radio-garden/react-native-audio-browser/commit/5a05b7be7c33b8b214332411a3a22ac9fcd5ac95))
+* **android:** release a session left by an earlier service before building one ([093e9e4](https://github.com/radio-garden/react-native-audio-browser/commit/093e9e41a77502e22f2b3f7d2c68f89424ec5ee1))
+* **android:** start the media service when Android refuses its headless bind ([86183d6](https://github.com/radio-garden/react-native-audio-browser/commit/86183d6fba932cde2314595b0bcd4dbead705491))
+* **android:** stop the network monitor without unregistering a callback Android refused ([24e2df7](https://github.com/radio-garden/react-native-audio-browser/commit/24e2df7c5b734a6fa6835dd258d3f8744b69ac09))
+
+### Documentation
+
+* **android:** name wireIfNew's parameter in its KDoc ([896e9f0](https://github.com/radio-garden/react-native-audio-browser/commit/896e9f0fc6ef7ea6e5fdfb891cad0ec08338b269))
+
 ## [1.0.0-next.41](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.40...v1.0.0-next.41) (2026-12-10)
 
 ### Bug Fixes
