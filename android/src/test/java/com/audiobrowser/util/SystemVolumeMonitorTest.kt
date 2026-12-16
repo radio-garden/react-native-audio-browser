@@ -335,4 +335,21 @@ class SystemVolumeMonitorTest {
     idleMain()
     assertEquals(listOf(0.0), emitted)
   }
+
+  /** @canon spec-a-refused-volume-receiver-reports-no-volume-changes */
+  @Test
+  fun `a receiver the system refuses leaves volume events off, and destroy unregisters nothing`() {
+    val context = mock(Context::class.java)
+    `when`(context.getSystemService(Context.AUDIO_SERVICE))
+      .thenReturn(mock(AudioManager::class.java))
+    `when`(
+        context.registerReceiver(any(BroadcastReceiver::class.java), any(IntentFilter::class.java))
+      )
+      .thenThrow(IllegalStateException("Too many receivers, total of 1000, registered for pid"))
+
+    val monitor = SystemVolumeMonitor(context, Executor { it.run() })
+    monitor.destroy()
+
+    verify(context, never()).unregisterReceiver(any(BroadcastReceiver::class.java))
+  }
 }

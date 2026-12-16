@@ -107,8 +107,13 @@ internal constructor(private val context: Context, private val worker: Executor)
     }
 
   init {
-    // Hidden AudioManager broadcast: the SDK has no public constant for it or its stream extra.
-    context.registerReceiver(volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+    try {
+      // Hidden AudioManager broadcast: the SDK has no public constant for it or its stream extra.
+      context.registerReceiver(volumeReceiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"))
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Volume receiver refused, reporting no volume changes")
+      unregistered.set(true)
+    }
   }
 
   /**

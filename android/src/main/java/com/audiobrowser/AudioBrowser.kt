@@ -344,6 +344,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     object : DefaultLifecycleObserver {
       override fun onStart(owner: LifecycleOwner) {
         checkBatteryStatusChange()
+        bindService()
       }
     }
 
@@ -360,20 +361,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
     }
 
-    launchInScope {
-      try {
-        Timber.d("Attempting to auto-bind to existing AudioBrowserService from AudioBrowser")
-        val intent = Intent(context, Service::class.java)
-        val bound = serviceBinding.bind(intent, this@AudioBrowser)
-        Timber.d("Auto-bind result: $bound")
-
-        if (!bound) {
-          Timber.w("Failed to bind to AudioBrowserService - service may not be running")
-        }
-      } catch (e: Exception) {
-        Timber.e(e, "Failed to auto-bind to AudioBrowserService during initialization")
-      }
-    }
+    launchInScope { bindService() }
 
     // LifecycleRegistry.addObserver asserts the main thread.
     handler.post { ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver) }
@@ -846,10 +834,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       options.repeatMode?.let { pendingRepeatMode = it }
       options.playWhenReady?.let { pendingPlayWhenReady = it }
 
-      // Keeps the service, which holds playback in the foreground, running in this process.
-      if (!serviceBinding.bind(Intent(context, Service::class.java), this@AudioBrowser)) {
-        throw RuntimeException("Failed to bind to AudioBrowserService")
-      }
+      bindService()
 
       val obtained = PlayerOwner.obtain(context)
       if (!wireIfNew(obtained)) {
@@ -1297,12 +1282,20 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   // Android never reconnects a dead binding: bind afresh, which keeps the service in this process.
+  /**
+   * Keeps the service, which holds playback in the foreground, running in this process. Without the
+   * binding the player still plays; a refused bind is tried again on each play and each return to
+   * the foreground.
+   */
+  private fun bindService() {
+    if (!serviceBinding.ensureBound(Intent(context, Service::class.java), this)) {
+      Timber.w("AudioBrowserService not bound: playing without background protection")
+    }
+  }
+
   override fun onBindingDied(name: ComponentName) {
     serviceBinding.unbind(this)
-    // Android refuses the bind while the app is stopped or restricted, as a dead binding suggests.
-    runCatching { serviceBinding.bind(Intent(context, Service::class.java), this) }
-      .onSuccess { bound -> if (!bound) Timber.w("AudioBrowserService rebind refused") }
-      .onFailure { Timber.w(it, "AudioBrowserService rebind refused") }
+    bindService()
   }
 
   // The service handed no binder; binding again gets none either.
@@ -1376,6 +1369,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
 
       override fun onPlaybackPlayWhenReadyChanged(event: PlaybackPlayWhenReadyChangedEvent) {
+        if (event.playWhenReady) bindService()
         post { this@AudioBrowser.onPlaybackPlayWhenReadyChanged(event) }
       }
 
