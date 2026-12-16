@@ -37,6 +37,7 @@ import com.audiobrowser.player.PlaybackStateStore
 import com.audiobrowser.player.Player
 import com.audiobrowser.player.RegistrationTimeouts
 import com.audiobrowser.util.BatteryOptimizationHelper
+import com.audiobrowser.util.BatteryStatusMonitor
 import com.audiobrowser.util.BatteryWarningStore
 import com.audiobrowser.util.BrowserPathHelper
 import com.audiobrowser.util.CarConnectionState
@@ -201,6 +202,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private val context =
     NitroModules.applicationContext
       ?: throw IllegalStateException("NitroModules.applicationContext is null")
+  private val batteryStatusMonitor = BatteryStatusMonitor(context)
 
   // MARK: Browser state
   private var isConfigured = false
@@ -1143,8 +1145,6 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Battery Optimization (Android only)
   // ============================================================================
 
-  private var lastKnownBatteryStatus: BatteryOptimizationHelper.Status? = null
-
   override fun getBatteryWarningPending(): Boolean {
     val rawPending = BatteryWarningStore.isWarningPending(context)
     val status = BatteryOptimizationHelper.getStatus(context)
@@ -1172,23 +1172,17 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   private fun checkBatteryStatusChange() {
-    val currentStatus = BatteryOptimizationHelper.getStatus(context)
-    if (lastKnownBatteryStatus != null && lastKnownBatteryStatus != currentStatus) {
+    mainScope.launch {
+      val change = batteryStatusMonitor.check() ?: return@launch
       post {
         onBatteryOptimizationStatusChanged(
-          BatteryOptimizationStatusChangedEvent(currentStatus.toNitro())
+          BatteryOptimizationStatusChangedEvent(change.status.toNitro())
         )
-      }
-
-      if (
-        currentStatus == BatteryOptimizationHelper.Status.UNRESTRICTED &&
-          BatteryWarningStore.isWarningPending(context)
-      ) {
-        BatteryWarningStore.clearWarning(context)
-        post { onBatteryWarningPendingChanged(BatteryWarningPendingChangedEvent(false)) }
+        if (change.warningClearedAt == BatteryWarningStore.warningVersion) {
+          onBatteryWarningPendingChanged(BatteryWarningPendingChangedEvent(false))
+        }
       }
     }
-    lastKnownBatteryStatus = currentStatus
   }
 
   private fun BatteryOptimizationHelper.Status.toNitro(): BatteryOptimizationStatus {

@@ -38,6 +38,7 @@ How a request is built from its layers, and what the library does when one of th
 - [`@spec a-cancelled-callback-stays-a-cancellation`](#spec-a-cancelled-callback-stays-a-cancellation) — When the request a callback serves is cancelled, the cancellation passes through the callback, and no later layer runs.
   - [`@spec a-cancelled-transform-stays-a-cancellation`](#spec-a-cancelled-transform-stays-a-cancellation) — A cancellation while a transform runs reaches the caller as a cancellation, and the layers after it do not run.
   - [`@spec a-cancelled-media-resolve-stays-a-cancellation`](#spec-a-cancelled-media-resolve-stays-a-cancellation) — A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
+- [`@spec android-browse-json-decoding-and-validation-leave-main`](#spec-android-browse-json-decoding-and-validation-leave-main) — On Android, decoding and validating an HTTP browse payload run on a background CPU dispatcher. A slow decoder leaves the main thread free.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -254,3 +255,11 @@ This follows because a transform is one of the callbacks the cancellation passes
 > A cancellation while `media.resolve` runs reaches the caller as a cancellation, and the media request is not made.
 
 This follows because `media.resolve` is one of the callbacks the cancellation passes through.
+
+## @spec android-browse-json-decoding-and-validation-leave-main
+
+> On Android, decoding and validating an HTTP browse payload run on a background CPU dispatcher. A slow decoder leaves the main thread free.
+
+Derives from: [`axiom-the-apps-callbacks-cannot-stall-the-library`](../CANON.md#axiom-the-apps-callbacks-cannot-stall-the-library)
+
+Platforms: android

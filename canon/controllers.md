@@ -33,6 +33,7 @@ What a tap in a list, a controller's pick in the queue, next and previous, and a
 - [`@spec a-remote-command-on-its-way-reaches-the-app-through-an-options-update`](#spec-a-remote-command-on-its-way-reaches-the-app-through-an-options-update) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the app updates its options still reaches the app, for every [capability](../GLOSSARY.md#capability) the update leaves on.
 - [`@spec a-remote-command-on-its-way-reaches-the-app-through-a-reload`](#spec-a-remote-command-on-its-way-reaches-the-app-through-a-reload) — A [remote command](../GLOSSARY.md#remote-command) already on its way when the player reloads, after an error or after the player itself failed, still reaches the app.
   - [`@spec a-reload-keeps-the-now-playing-session`](#spec-a-reload-keeps-the-now-playing-session) — A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
+- [`@spec android-foreground-battery-checks-leave-main`](#spec-android-foreground-battery-checks-leave-main) — On Android, a foreground battery-status check reads system services and warning preferences off main. A changed status is published after the read; an unrestricted status clears a pending warning. A newer failure survives the check and invalidates its cleared notification.
 <!-- toc:end -->
     <!-- prettier-ignore-end -->
 
@@ -235,3 +236,11 @@ Platforms: ios
 > A reload keeps the now-playing session, and with it the command center that remote commands on their way arrive through.
 
 This follows because releasing that center would release the handler of the command still being delivered.
+
+## @spec android-foreground-battery-checks-leave-main
+
+> On Android, a foreground battery-status check reads system services and warning preferences off main. A changed status is published after the read; an unrestricted status clears a pending warning. A newer failure survives the check and invalidates its cleared notification.
+
+Derives from: [`axiom-a-controller-gets-what-it-asked-for`](../CANON.md#axiom-a-controller-gets-what-it-asked-for)
+
+Platforms: android
