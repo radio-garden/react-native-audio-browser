@@ -25,7 +25,7 @@ for brevity. Everything else comes from `react-native-audio-browser`.
 returns [`EqualizerSettings | undefined`](/api/features/equalizer/#equalizersettings).
 It's `undefined` whenever the equalizer isn't available: on iOS and web, and
 **on Android before `setupPlayer`** and for a short moment after it, until the
-player's audio session arrives. Use the reactive hook so a settings screen fills
+player's audio session and effect are ready. Use the reactive hook so a settings screen fills
 in when it does.
 
 On Android, a setter called after `setupPlayer` but before the equalizer exists
@@ -66,6 +66,10 @@ The [`EqualizerSettings`](/api/features/equalizer/#equalizersettings) object:
 
 See [the units note](#a-note-on-units) — both level and frequency values use
 "milli" units.
+
+Effect creation and writes run in the background. `getEqualizerSettings()`
+returns the last completed snapshot, so a read immediately after a setter can
+return the previous settings. Use `onEqualizerChanged` to observe completion.
 
 Outside React, read a snapshot with `getEqualizerSettings()` or subscribe with
 [`onEqualizerChanged`](/api/features/equalizer/#onequalizerchanged).

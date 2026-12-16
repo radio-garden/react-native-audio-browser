@@ -26,7 +26,9 @@ internal class SoapException(message: String, val httpCode: Int?, val fault: Soa
  * Posts UPnP SOAP actions to a control URL, blocking the calling thread. Returns the response body,
  * or throws [SoapException] on a non-2xx response.
  */
-internal class SoapClient(private val httpClient: OkHttpClient) {
+internal class SoapClient(private val client: () -> OkHttpClient = { sonosHttpClient }) {
+  constructor(httpClient: OkHttpClient) : this({ httpClient })
+
   fun execute(controlUrl: String, action: SoapAction): String {
     val body = action.body.toRequestBody(XML_MEDIA_TYPE)
     val request =
@@ -37,7 +39,7 @@ internal class SoapClient(private val httpClient: OkHttpClient) {
         .post(body)
         .build()
 
-    httpClient.newCall(request).execute().use { response ->
+    client().newCall(request).execute().use { response ->
       val responseBody = response.speakerBody()
       if (!response.isSuccessful) {
         val fault = SoapResponseParser.fault(responseBody)

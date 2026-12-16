@@ -121,11 +121,22 @@ internal class SonosPlayer(
   private val commands = Mutex()
   private var polling: Job? = null
   private var failedPolls = 0
+  private var released = false
+  private var systemControllerId: String? = null
+  private var routingLookup: Job? = null
 
   init {
+    routingLookup =
+      scope.launch {
+        val id = withContext(io) { readRoutingControllerId() }
+        if (!released) {
+          systemControllerId = id
+          invalidateState()
+        }
+      }
     command(fatal = false) {
       val read = control.getVolume() ?: return@command
-      scope.launch { if (volume == null) setVolumeRead(read) }
+      scope.launch { if (!released && volume == null) setVolumeRead(read) }
     }
   }
 
@@ -154,7 +165,7 @@ internal class SonosPlayer(
       .setDeviceInfo(
         DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE)
           .setMaxVolume(MAX_VOLUME)
-          .setRoutingControllerId(routingControllerId())
+          .setRoutingControllerId(systemControllerId)
           .build()
       )
       .setDeviceVolume(volume ?: 0)
@@ -228,6 +239,8 @@ internal class SonosPlayer(
   }
 
   override fun handleRelease(): ListenableFuture<*> {
+    released = true
+    routingLookup?.cancel()
     stopPolling()
     generation++
     return done()
@@ -338,6 +351,11 @@ internal class SonosPlayer(
     invalidateState()
   }
 
+  private fun readRoutingControllerId(): String? =
+    runCatching { routingControllerId() }
+      .onFailure { Timber.w(it, "Sonos: failed to read system routing session") }
+      .getOrNull()
+
   private fun startPolling() {
     if (polling?.isActive == true) return
     failedPolls = 0
@@ -365,6 +383,7 @@ internal class SonosPlayer(
               control.getPosition(),
               control.getMediaUri(),
               control.getVolume(),
+              readRoutingControllerId(),
             )
           }
         }
@@ -385,6 +404,8 @@ internal class SonosPlayer(
       }
     failedPolls = 0
     if (pendingCommands > 0 || !isPrepared) return
+    routingLookup?.cancel()
+    routingLookup = null
     apply(reading)
     invalidateState()
   }
@@ -394,9 +415,11 @@ internal class SonosPlayer(
     val position: SonosPosition?,
     val mediaUri: String?,
     val volume: Int?,
+    val routingControllerId: String?,
   )
 
   private fun apply(reading: Reading) {
+    systemControllerId = reading.routingControllerId
     reading.volume?.let(::setVolumeRead)
     val url = loadedUrl ?: return
     val sent = SonosStreamUri.forTransport(url, item?.isRemoteLive == true)

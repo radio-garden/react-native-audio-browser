@@ -39,13 +39,15 @@ class SonosRouteProviderService : MediaRouteProviderService() {
 @VisibleForTesting
 internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-  private val discoverer =
+  private val discoverer by lazy {
     SonosDiscoverer(sonosHttpClient, SsdpDiscovery(wifiMulticastLock(context.applicationContext)))
-  private val soap = SoapClient(sonosHttpClient)
+  }
+  private val soap = SoapClient()
 
   private var rooms: List<SonosRoom> = listOfNotNull(SonosOutputs.selected)
   private var lastScanMs = 0L
   private var scanJob: Job? = null
+  private var released = false
   private val onVolumeChanged: () -> Unit = ::publish
 
   init {
@@ -56,6 +58,7 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
   }
 
   override fun onDiscoveryRequestChanged(request: MediaRouteDiscoveryRequest?) {
+    if (released) return
     scanJob?.cancel()
     scanJob = null
     if (request == null || !request.selector.hasControlCategory(RemoteOutputs.CATEGORY)) return
@@ -80,6 +83,7 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
   }
 
   fun release() {
+    released = true
     SonosOutputs.removeVolumeListener(onVolumeChanged)
     scope.cancel()
   }
@@ -92,6 +96,7 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
     routeId: String,
     options: RouteControllerOptions,
   ): RouteController? {
+    if (released) return null
     if (options.clientPackageName != context.packageName) {
       Timber.d("Sonos: refusing a session for %s", options.clientPackageName)
       return null
@@ -101,6 +106,7 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
   }
 
   private fun publish() {
+    if (released) return
     descriptor = sonosRouteDescriptors(rooms, SonosOutputs.selected?.id, SonosOutputs::volumeOf)
     Timber.d("Sonos: %d room(s)", rooms.size)
   }
@@ -116,6 +122,7 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
   }
 
   private fun setVolume(room: SonosRoom, volume: Int) {
+    if (released) return
     if (SonosOutputs.setVolumeThroughSession(room.id, volume)) return
     SonosOutputs.reportVolume(room.id, volume)
     scope.launch(Dispatchers.IO) {
@@ -126,12 +133,14 @@ internal class SonosRouteProvider(context: Context) : MediaRouteProvider(context
 
   private inner class SonosRouteController(private val room: SonosRoom) : RouteController() {
     override fun onSelect() {
+      if (released || !SonosOutputs.selectionAllowed) return
       SonosOutputs.select(room)
       publish()
       if (!SonosOutputs.hasSession(room.id)) scope.launch { readVolume(room) }
     }
 
     override fun onUnselect(reason: Int) {
+      if (released) return
       SonosOutputs.unselect(room)
       publish()
     }

@@ -16,6 +16,7 @@ import com.audiobrowser.sonos.SonosRouteProviderService
 import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams as NowPlayingFormatter
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import java.io.File
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +41,7 @@ class ServiceEngineOptionsTest {
   @After
   fun tearDown() {
     RemoteOutputs.setEnabled(RuntimeEnvironment.getApplication(), false, emptyMap())
-    SonosOutputs.selected?.let(SonosOutputs::unselect)
+    SonosOutputs.setEnabled(RuntimeEnvironment.getApplication(), false).get(5, TimeUnit.SECONDS)
   }
 
   @Test
@@ -162,6 +163,10 @@ class ServiceEngineOptionsTest {
           RemoteOutputsOptions(cast = null, castReceiverApplicationId = null, sonos = true)
       )
     buildService().apply { get().player.setup(sonosOptions) }.destroy()
+    idleUntil("Sonos enabled") {
+      context.packageManager.getComponentEnabledSetting(component) ==
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    }
     assertEquals(
       PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
       context.packageManager.getComponentEnabledSetting(component),
@@ -182,6 +187,10 @@ class ServiceEngineOptionsTest {
       )
 
       player.setup(appOptions)
+      idleUntil("Sonos disabled") {
+        context.packageManager.getComponentEnabledSetting(component) ==
+          PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+      }
       assertEquals(
         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
         context.packageManager.getComponentEnabledSetting(component),
@@ -256,6 +265,10 @@ class ServiceEngineOptionsTest {
       assertNull(player.nowPlaying.formatter)
       assertSame(engine, player.exoPlayer)
       assertSame(sessionPlayer, player.sessionPlayer)
+      idleUntil("Sonos enabled") {
+        context.packageManager.getComponentEnabledSetting(component) ==
+          PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+      }
       assertEquals(
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
         context.packageManager.getComponentEnabledSetting(component),

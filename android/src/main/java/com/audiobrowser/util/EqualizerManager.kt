@@ -15,11 +15,12 @@ internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEff
 
   init {
     try {
-      equalizer = Equalizer(0, audioSessionId).apply { enabled = false }
+      equalizer = Equalizer(0, audioSessionId)
+      equalizer?.enabled = false
       Timber.d("Equalizer initialized with ${equalizer?.numberOfBands} bands")
     } catch (e: Exception) {
       Timber.e(e, "Failed to initialize equalizer")
-      equalizer = null
+      release()
     }
   }
 
@@ -79,9 +80,13 @@ internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEff
   override fun setEnabled(enabled: Boolean) {
     val eq = equalizer ?: return
 
-    if (eq.enabled != enabled) {
-      eq.enabled = enabled
-      notifySettingsChanged()
+    try {
+      if (eq.enabled != enabled) {
+        eq.enabled = enabled
+        notifySettingsChanged()
+      }
+    } catch (e: Exception) {
+      Timber.w(e, "Failed to change equalizer enabled state")
     }
   }
 
@@ -144,9 +149,10 @@ internal class EqualizerManager(override val audioSessionId: Int) : EqualizerEff
   }
 
   override fun release() {
+    val effect = equalizer
+    equalizer = null
     try {
-      equalizer?.release()
-      equalizer = null
+      effect?.release()
       Timber.d("Equalizer released")
     } catch (e: Exception) {
       Timber.e(e, "Failed to release equalizer")

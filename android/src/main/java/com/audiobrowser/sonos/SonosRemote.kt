@@ -85,12 +85,13 @@ internal class SonosRemote(
      */
     fun systemRoutingControllerId(context: Context): () -> String? {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return { null }
-      val router by lazy { MediaRouter2.getInstance(context) }
+      val application = context.applicationContext
+      val router by lazy { MediaRouter2.getInstance(application) }
       return { router.controllers.firstOrNull { it != router.systemController }?.id }
     }
 
     fun defaultControl(): (SonosRoom) -> SonosControl {
-      val soap = SoapClient(sonosHttpClient)
+      val soap = SoapClient()
       return { room -> SonosTransport(room.device, soap) }
     }
   }
