@@ -47,11 +47,11 @@ class NavigateTrackTest {
   }
 
   // AudioBrowser's constructor needs JNI: a mock running its real methods, with the fields
-  // navigateTrack reads written as the constructor and the service connection write them.
+  // navigateTrack reads written as the constructor and setup writes them.
   private val browser =
     mock(AudioBrowser::class.java, CALLS_REAL_METHODS).apply {
       set("mainScope", MainScope())
-      set("connectedService", service.get())
+      set("owner", checkNotNull(PlayerOwner.current.value))
       set("browserManager", this@NavigateTrackTest.browserManager)
       set(
         "_configuration",
