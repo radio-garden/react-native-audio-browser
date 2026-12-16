@@ -3,9 +3,11 @@ package com.audiobrowser.sonos
 import android.content.Context
 import android.media.MediaRouter2
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.audiobrowser.remote.RemotePlayback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import timber.log.Timber
 
 /**
  * Plays on the room selected in the Output Switcher ([SonosOutputs.selected]): a session with its
@@ -85,13 +87,27 @@ internal class SonosRemote(
      */
     fun systemRoutingControllerId(context: Context): () -> String? {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return { null }
-      val router by lazy { MediaRouter2.getInstance(context) }
-      return { router.controllers.firstOrNull { it != router.systemController }?.id }
+      return systemRoutingControllerId { MediaRouter2.getInstance(context) }
     }
 
     fun defaultControl(): (SonosRoom) -> SonosControl {
       val soap = SoapClient(sonosHttpClient)
       return { room -> SonosTransport(room.device, soap) }
     }
+  }
+}
+
+@RequiresApi(Build.VERSION_CODES.R)
+internal fun systemRoutingControllerId(router: () -> MediaRouter2): () -> String? {
+  val system by lazy {
+    try {
+      router()
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Sonos: media router refused, no routing session")
+      null
+    }
+  }
+  return {
+    system?.let { router -> router.controllers.firstOrNull { it != router.systemController }?.id }
   }
 }

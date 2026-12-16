@@ -65,11 +65,33 @@ class DefaultNetworkWatchTest {
     assertEquals(0, calls)
   }
 
+  /** @canon spec-a-refused-registration-is-not-released */
   @Test
   fun `starts no watch, and stops cleanly, when Android refuses the callback registration`() {
     val refusing =
       mock(ConnectivityManager::class.java).also {
         doThrow(SecurityException("Package android does not belong to 10258"))
+          .`when`(it)
+          .registerDefaultNetworkCallback(any())
+      }
+    val refusingContext =
+      object : ContextWrapper(context) {
+        override fun getSystemService(name: String): Any? =
+          if (name == Context.CONNECTIVITY_SERVICE) refusing else super.getSystemService(name)
+      }
+
+    val stop = defaultNetworkWatch(refusingContext).start {}
+    stop()
+
+    verify(refusing, never()).unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>())
+  }
+
+  /** @canon spec-a-refused-cast-network-watch-leaves-cast-without-it */
+  @Test
+  fun `starts no watch, and stops cleanly, when the app holds too many network requests`() {
+    val refusing =
+      mock(ConnectivityManager::class.java).also {
+        doThrow(RuntimeException("Too many NetworkRequests filed"))
           .`when`(it)
           .registerDefaultNetworkCallback(any())
       }

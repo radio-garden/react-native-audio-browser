@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /** What a receiver fetches for a track: its media URL, after the media transform, and artwork. */
 internal data class RemoteUrls(val url: String, val artworkUrl: String?)
@@ -42,6 +43,14 @@ internal class RemoteOutputsController(
   var player: RemoteSwitchingPlayer? = null
     private set
 
+  private fun startCast(receiver: String?): RemotePlayback? =
+    try {
+      castRemote(context, receiver)
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Cast: setup refused, playing without Cast")
+      null
+    }
+
   /**
    * Turns the outputs in [options] on and the rest off; null turns remote outputs off. An output
    * that stays on keeps its remote, session and what it plays, even if the receiver ID changes.
@@ -61,8 +70,7 @@ internal class RemoteOutputsController(
     val had = this.options
     this.options = options
     // A remote turned off is only dropped here; the switch releases it below.
-    if (wantCast != (had?.cast == true))
-      cast = if (wantCast) castRemote(context, receiver) else null
+    if (wantCast != (had?.cast == true)) cast = if (wantCast) startCast(receiver) else null
     if (wantSonos != (had?.sonos == true))
       sonos = if (wantSonos) sonosRemote(context, scope) else null
     val remotes = listOfNotNull(cast, sonos)

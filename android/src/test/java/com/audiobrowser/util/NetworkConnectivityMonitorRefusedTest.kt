@@ -38,6 +38,7 @@ class NetworkConnectivityMonitorRefusedTest {
         if (name == Context.CONNECTIVITY_SERVICE) connectivity else super.getSystemService(name)
     }
 
+  /** @canon spec-a-refused-network-lookup-counts-as-online */
   @Test
   fun `starts, and counts as online, when the default network's capabilities are refused`() {
     val monitor = NetworkConnectivityMonitor(context)
@@ -46,6 +47,7 @@ class NetworkConnectivityMonitorRefusedTest {
     monitor.destroy()
   }
 
+  /** @canon spec-a-refused-network-lookup-counts-as-online */
   @Test
   fun `goes online when a new default network's capabilities are refused`() {
     val monitor = NetworkConnectivityMonitor(context)
@@ -59,6 +61,7 @@ class NetworkConnectivityMonitorRefusedTest {
     monitor.destroy()
   }
 
+  /** @canon spec-a-refused-network-lookup-counts-as-online */
   @Test
   fun `counts as online with no default network when its callback registration is refused`() {
     val refusing =
@@ -73,6 +76,7 @@ class NetworkConnectivityMonitorRefusedTest {
     monitor.destroy()
   }
 
+  /** @canon spec-a-refused-registration-is-not-released */
   @Test
   fun `stops without unregistering a callback whose registration was refused`() {
     val refusing =

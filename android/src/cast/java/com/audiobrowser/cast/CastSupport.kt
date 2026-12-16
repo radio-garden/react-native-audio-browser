@@ -82,7 +82,7 @@ internal fun defaultNetworkWatch(context: Context): NetworkWatch = NetworkWatch 
     }
   try {
     connectivity.registerDefaultNetworkCallback(callback)
-  } catch (e: SecurityException) {
+  } catch (e: RuntimeException) {
     Timber.w(e, "Cast: default network callback refused, not watching the network")
     return@NetworkWatch {}
   }
