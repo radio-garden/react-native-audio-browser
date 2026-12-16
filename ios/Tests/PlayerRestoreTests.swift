@@ -162,7 +162,7 @@ struct PlayerRestoreTests {
 @Suite("Player persistence")
 struct PlayerPersistenceTests {
   @Test @MainActor
-  func anEditBeforeThePausedTrackKeepsItsStoredQueueAtItsNewIndex() throws {
+  func anEditBeforeThePausedTrackKeepsItsStoredQueueAtItsNewIndex() async throws {
     let suite = "PlayerPersistenceTests.edit"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defaults.removePersistentDomain(forName: suite)
@@ -172,7 +172,7 @@ struct PlayerPersistenceTests {
 
     try player.remove(0)
 
-    let stored = Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
+    let stored = await Player(engine: engine, audioSession: engine, persistenceDefaults: defaults)
       .persistence.loadSession()?.storedQueue
     #expect(stored?.tracks.map(\.id) == ["b", "c", "d"])
     #expect(stored?.selectedIndex == 2)
@@ -189,10 +189,11 @@ struct PlaybackRestoreTests {
     baseline: PlaybackRestore.Baseline? = nil,
     expand: @escaping @MainActor (String, Track, [Track]) async -> RestoreExpansion = { _, _, _ in .unavailable },
   ) async {
+    let captured: PlaybackRestore.Baseline = if let baseline { baseline } else { PlaybackRestore.Baseline.capture(from: player) }
     await PlaybackRestore.run(
       player,
       session: saved,
-      baseline: baseline ?? PlaybackRestore.Baseline.capture(from: player),
+      baseline: captured,
       expand: expand,
       isCurrent: { isCurrent },
     )
@@ -217,7 +218,7 @@ struct PlaybackRestoreTests {
     )
 
     #expect(player.tracks.isEmpty)
-    #expect(PlaybackPersistence(defaults: defaults) { nil }.load() == nil)
+    #expect(await PlaybackPersistence(defaults: defaults) { nil }.load() == nil)
     #expect(defaults.data(forKey: "playbackQueue.v1") == nil)
   }
 
@@ -259,13 +260,13 @@ struct PlaybackRestoreTests {
       currentPlayer: { player }, onRepeatModeChanged: { _ in }, onPlayWhenReadyChanged: { _ in },
     )
 
-    PlaybackRestore.beginSetup(
+    await PlaybackRestore.beginSetup(
       staged: staged,
       restore: true,
       repeatMode: .track,
       playWhenReady: false,
       persistence: PlaybackPersistence(defaults: defaults) { nil },
-    )
+    ).value
     await PlaybackRestore.finishSetup(
       staged: staged,
       player: player,
@@ -327,13 +328,13 @@ struct PlaybackRestoreTests {
     callbacks.onSettingChanged = { staged.announce() }
     player.callbacks = callbacks
 
-    PlaybackRestore.beginSetup(
+    await PlaybackRestore.beginSetup(
       staged: staged,
       restore: true,
       repeatMode: nil,
       playWhenReady: true,
       persistence: PlaybackPersistence(defaults: defaults) { nil },
-    )
+    ).value
     await PlaybackRestore.finishSetup(
       staged: staged,
       player: player,
@@ -366,13 +367,13 @@ struct PlaybackRestoreTests {
       onPlayWhenReadyChanged: { heardIntents.append($0) },
     )
 
-    PlaybackRestore.beginSetup(
+    await PlaybackRestore.beginSetup(
       staged: staged,
       restore: true,
       repeatMode: nil,
       playWhenReady: true,
       persistence: PlaybackPersistence(defaults: defaults) { nil },
-    )
+    ).value
     await PlaybackRestore.finishSetup(
       staged: staged,
       player: player,
@@ -402,12 +403,12 @@ struct PlaybackRestoreTests {
     )
     let persistence = PlaybackPersistence(defaults: defaults) { nil }
 
-    PlaybackRestore.beginSetup(
+    await PlaybackRestore.beginSetup(
       staged: staged, restore: true, repeatMode: nil, playWhenReady: false, persistence: persistence,
-    )
-    PlaybackRestore.beginSetup(
+    ).value
+    await PlaybackRestore.beginSetup(
       staged: staged, restore: false, repeatMode: nil, playWhenReady: false, persistence: persistence,
-    )
+    ).value
     let firstTask = PlaybackRestore.finishSetup(
       staged: staged, player: first, restore: true, expand: { _, _, _ in .unavailable }, isCurrent: { true },
     )

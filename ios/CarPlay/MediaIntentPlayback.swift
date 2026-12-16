@@ -61,8 +61,8 @@ enum MediaIntentPlayback {
         logger.info("resume: warm — playing current track")
         player.play()
       } else {
-        let clearGeneration = player.persistence.clearGeneration
-        guard let session = player.persistence.loadSession() else { return false }
+        let clearGeneration = await player.persistence.clearGeneration
+        guard let session = await player.persistence.loadSession() else { return false }
         let track = session.track.toNitro()
         // A resume plays the stored queue when the page now refuses the track, as Android's does.
         var expanded: (tracks: [Track], selectedIndex: Int, sourcePath: String)?
@@ -79,7 +79,8 @@ enum MediaIntentPlayback {
           logger.info("resume refused — the gate resolver withheld the persisted queue")
           return false
         }
-        guard !Task.isCancelled, isLive(), player.persistence.clearGeneration == clearGeneration else { return false }
+        let sessionIsCurrent = await player.persistence.isCurrent(generation: clearGeneration)
+        guard sessionIsCurrent, !Task.isCancelled, isLive() else { return false }
         if player.currentTrack == nil {
           player.restore(session, queue: expanded, playWhenReady: true)
         } else if !player.playWhenReady,

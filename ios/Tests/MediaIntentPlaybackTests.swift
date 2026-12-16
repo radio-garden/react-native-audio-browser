@@ -237,7 +237,7 @@ struct MediaIntentPlaybackTests {
     player.persistence.save()
     player.persistence.saveQueue(queue)
     player.clear()
-    let saved = try #require(player.persistence.loadSession())
+    let saved = try #require(await player.persistence.loadSession())
     let baseline = PlaybackRestore.Baseline.capture(from: player)
 
     var shownNowPlaying = 0

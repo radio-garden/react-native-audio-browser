@@ -14,9 +14,9 @@ enum RestoreExpansion {
 enum PlaybackRestore {
   /// What a launch restore captures before setup applies staged options so it won't undo a later
   /// write or restore a cleared session.
-  struct Baseline: Equatable {
+  struct Baseline {
     let queueVersion: Int
-    let clearGeneration: Int
+    let clearGeneration: Task<Int, Never>
     let repeatModeVersion: Int
     let shuffleVersion: Int
 
@@ -24,7 +24,7 @@ enum PlaybackRestore {
     static func capture(from player: Player) -> Baseline {
       Baseline(
         queueVersion: player.queueVersion,
-        clearGeneration: player.persistence.clearGeneration,
+        clearGeneration: player.persistence.captureClearGeneration(),
         repeatModeVersion: player.repeatModeVersion,
         shuffleVersion: player.shuffleVersion,
       )
@@ -40,18 +40,24 @@ enum PlaybackRestore {
   /// Stages setup options on `staged`, lowering `playWhenReady` when `restore` finds a resumable
   /// persisted session.
   @MainActor
+  @discardableResult
   static func beginSetup(
     staged: StagedPlayerState,
     restore: Bool,
     repeatMode: RepeatMode?,
     playWhenReady: Bool?,
     persistence: PlaybackPersistence = PlaybackPersistence(snapshot: { nil }),
-  ) {
-    let session = restore ? persistence.loadSession() : nil
-    staged.setupStarted(
-      repeatMode: repeatMode,
-      playWhenReady: setupIntent(requested: playWhenReady, session: session),
-    )
+  ) -> Task<Void, Never> {
+    staged.setupStarted(repeatMode: repeatMode, playWhenReady: restore ? nil : playWhenReady)
+    return staged.prepareSetupIntent {
+      guard restore else { return nil }
+      let generation = await persistence.clearGeneration
+      let session = await persistence.loadSession()
+      return await setupIntent(
+        requested: playWhenReady,
+        session: persistence.isCurrent(generation: generation) ? session : nil,
+      )
+    }
   }
 
   /// Closes `staged`'s setup window, capturing `player`'s baseline before staged options apply, and
@@ -67,10 +73,9 @@ enum PlaybackRestore {
   ) -> Task<Void, Never>? {
     let baseline = player.map { Baseline.capture(from: $0) }
     let closed = staged.setupFinished(player: player)
-    guard closed, let player, let baseline, shouldRestore,
-          let session = player.persistence.loadSession()
-    else { return nil }
+    guard closed, let player, let baseline, shouldRestore else { return nil }
     return Task { @MainActor in
+      guard let session = await player.persistence.loadSession() else { return }
       await run(player, session: session, baseline: baseline, expand: expand, isCurrent: isCurrent)
     }
   }
@@ -87,9 +92,9 @@ enum PlaybackRestore {
     expand: @MainActor (_ path: String, _ track: Track, _ stored: [Track]) async -> RestoreExpansion,
     isCurrent: @MainActor () -> Bool,
   ) async {
-    guard player.currentTrack == nil,
-          player.queueVersion == baseline.queueVersion,
-          player.persistence.clearGeneration == baseline.clearGeneration
+    let sessionIsCurrent = await player.persistence.isCurrent(generation: baseline.clearGeneration.value)
+    guard sessionIsCurrent, isCurrent(), player.currentTrack == nil,
+          player.queueVersion == baseline.queueVersion
     else { return }
     let track = session.track.toNitro()
     player.previewNowPlaying(track)
@@ -103,8 +108,9 @@ enum PlaybackRestore {
       case .unavailable: break
       }
     }
+    let stillCurrent = await player.persistence.isCurrent(generation: baseline.clearGeneration.value)
     guard isCurrent(), player.queueVersion == baseline.queueVersion else { return }
-    guard player.persistence.clearGeneration == baseline.clearGeneration else {
+    guard stillCurrent else {
       player.endNowPlayingPreview()
       return
     }

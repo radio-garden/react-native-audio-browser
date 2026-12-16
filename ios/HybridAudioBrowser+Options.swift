@@ -11,7 +11,7 @@ public extension HybridAudioBrowser {
   func setupPlayer(options: NativeSetupPlayerOptions) throws -> Promise<Void> {
     // Opened on the calling thread, not in the turn, so a setter called after this one stages for
     // its player.
-    onMainActor {
+    let preparation = onMainActor {
       PlaybackRestore.beginSetup(
         staged: stagedPlayerState,
         restore: options.restore == true,
@@ -23,6 +23,7 @@ public extension HybridAudioBrowser {
     // player last.
     let setup = setupTurns.enqueue { [weak self] in
       guard let self else { return }
+      await preparation.value
       await finishSetup(options)
     }
     return Promise.async { await setup.value }

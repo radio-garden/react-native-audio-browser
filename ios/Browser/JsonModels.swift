@@ -5,7 +5,7 @@ import Foundation
 
 /// A track's `artwork` on the wire: a URL string, or `{ light, dark }`. Encodes back to the
 /// shape it came from, so a persisted snapshot round-trips.
-enum JsonArtwork: Codable, Equatable {
+enum JsonArtwork: Sendable, Codable, Equatable {
   case single(String)
   case variants(light: String, dark: String)
 
@@ -55,7 +55,7 @@ extension JsonArtwork {
 /// Decoding never throws: a non-object value, a wrong-typed field or an unknown enum value
 /// degrades to no declaration, because the decoders above are strict and a throw here fails
 /// the whole page or the persisted playback state.
-struct JsonStyle: Codable, Equatable {
+struct JsonStyle: Sendable, Codable, Equatable {
   var display: String? = nil
   var gridWrap: Bool? = nil
   var gridTile: String? = nil
@@ -180,7 +180,7 @@ struct JsonSection: Codable {
   var children: [JsonTrack]
 }
 
-struct JsonTrackRequest: Codable {
+struct JsonTrackRequest: Sendable, Codable {
   let userAgent: String?
   let headers: [String: String]?
   let query: [String: String]?
@@ -229,7 +229,7 @@ struct JsonBrowsePage: Decodable {
   }
 }
 
-struct JsonTrack: Codable {
+struct JsonTrack: Sendable, Codable {
   var id: String? = nil
   var path: String? = nil
   var title: String

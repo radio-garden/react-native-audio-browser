@@ -1,7 +1,7 @@
 import Foundation
 
 /// Mirrors Android's `PlaybackStateStore.PersistedState`. `positionMs` is nil for live streams.
-struct PersistedPlaybackState: Codable {
+struct PersistedPlaybackState: Sendable, Codable {
   let track: JsonTrack
   let positionMs: Double?
   let repeatMode: String
