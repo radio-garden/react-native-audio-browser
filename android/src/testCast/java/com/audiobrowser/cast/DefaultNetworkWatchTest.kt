@@ -1,6 +1,7 @@
 package com.audiobrowser.cast
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.os.Looper
 import java.util.Collections
@@ -8,6 +9,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -57,5 +63,25 @@ class DefaultNetworkWatchTest {
 
     assertTrue(shadowOf(connectivity).networkCallbacks.isEmpty())
     assertEquals(0, calls)
+  }
+
+  @Test
+  fun `starts no watch, and stops cleanly, when Android refuses the callback registration`() {
+    val refusing =
+      mock(ConnectivityManager::class.java).also {
+        doThrow(SecurityException("Package android does not belong to 10258"))
+          .`when`(it)
+          .registerDefaultNetworkCallback(any())
+      }
+    val refusingContext =
+      object : ContextWrapper(context) {
+        override fun getSystemService(name: String): Any? =
+          if (name == Context.CONNECTIVITY_SERVICE) refusing else super.getSystemService(name)
+      }
+
+    val stop = defaultNetworkWatch(refusingContext).start {}
+    stop()
+
+    verify(refusing, never()).unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>())
   }
 }
