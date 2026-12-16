@@ -100,6 +100,13 @@ android('BrowserManagerCallbackErrorTest › a search callback whose JS promise 
 android('BrowserManagerCallbackErrorTest › a search callback whose bridge promise never settles fails with callback-error at FALLBACK_TIMEOUT', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/browser/BrowserManagerFetchJsonTest.kt
+ *
+ * @canon spec-android-browse-json-decoding-and-validation-leave-main
+ */
+android('BrowserManagerFetchJsonTest › a blocked decoder leaves the caller free and validation runs off main', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/browser/BrowserManagerLayerResolutionTest.kt
  *
  * @canon spec-a-layer-resolver-that-never-answers-fails-its-request-after-10-s
@@ -837,6 +844,20 @@ android('RemoteOutputsControllerTest › a Cast remote the system refuses leaves
  * @canon spec-a-refused-media-router-gives-no-routing-session
  */
 android('SystemRoutingControllerIdTest › a router the system refuses gives no routing session, each time it is asked', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/BatteryStatusMonitorTest.kt
+ *
+ * @canon spec-android-foreground-battery-checks-leave-main
+ */
+android('BatteryStatusMonitorTest › a blocked system lookup leaves main free and a changed status clears the warning off main', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/util/BatteryStatusMonitorTest.kt
+ *
+ * @canon spec-android-foreground-battery-checks-leave-main
+ */
+android('BatteryStatusMonitorTest › a failure during a status lookup survives an unrestricted result', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/util/CarConnectionStateTest.kt
