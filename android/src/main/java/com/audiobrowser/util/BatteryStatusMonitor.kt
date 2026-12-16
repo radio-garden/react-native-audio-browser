@@ -12,7 +12,7 @@ internal class BatteryStatusMonitor(private val context: Context) {
   private val mutex = Mutex()
   private var lastKnownStatus: BatteryOptimizationHelper.Status? = null
 
-  suspend fun check(): Change? =
+  suspend fun check(warningVersion: Long): Change? =
     mutex.withLock {
       withContext(Dispatchers.IO) {
         val current = BatteryOptimizationHelper.getStatus(context)
@@ -21,7 +21,7 @@ internal class BatteryStatusMonitor(private val context: Context) {
         if (previous == null || previous == current) return@withContext null
         val clearedAt =
           if (current == BatteryOptimizationHelper.Status.UNRESTRICTED) {
-            BatteryWarningStore.clearWarningIfPending(context)
+            BatteryWarningStore.clearWarningIfPending(context, warningVersion)
           } else null
         Change(current, clearedAt)
       }

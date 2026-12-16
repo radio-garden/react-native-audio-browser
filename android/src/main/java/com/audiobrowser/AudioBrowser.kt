@@ -1157,8 +1157,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   private fun checkBatteryStatusChange() {
+    val warningVersion = BatteryWarningStore.warningVersion
     mainScope.launch {
-      val change = batteryStatusMonitor.check() ?: return@launch
+      val change = batteryStatusMonitor.check(warningVersion) ?: return@launch
       post {
         onBatteryOptimizationStatusChanged(
           BatteryOptimizationStatusChangedEvent(change.status.toNitro())

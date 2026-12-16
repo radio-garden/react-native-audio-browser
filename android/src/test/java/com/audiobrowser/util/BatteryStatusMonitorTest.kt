@@ -69,7 +69,10 @@ class BatteryStatusMonitorTest {
     BatteryWarningStore.recordFailure(context)
 
     runBlocking {
-      val baseline = async(start = CoroutineStart.UNDISPATCHED) { monitor.check() }
+      val baseline =
+        async(start = CoroutineStart.UNDISPATCHED) {
+          monitor.check(BatteryWarningStore.warningVersion)
+        }
       try {
         withContext(Dispatchers.IO) {
           assertTrue("system lookup did not start", entered.await(5, TimeUnit.SECONDS))
@@ -80,12 +83,60 @@ class BatteryStatusMonitorTest {
       }
       assertNull(baseline.await())
       unrestricted = true
-      val change = monitor.check()
+      val change = monitor.check(BatteryWarningStore.warningVersion)
       assertEquals(BatteryOptimizationHelper.Status.UNRESTRICTED, change?.status)
       assertNotNull(change?.warningClearedAt)
       assertTrue(preferencesOpened)
       assertFalse(BatteryWarningStore.isWarningPending(context))
-      assertNull(monitor.check())
+      assertNull(monitor.check(BatteryWarningStore.warningVersion))
+    }
+  }
+
+  /** @canon spec-android-foreground-battery-checks-leave-main */
+  @Test(timeout = 15000)
+  fun `a failure during a status lookup survives an unrestricted result`() {
+    val context = RuntimeEnvironment.getApplication()
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val power = mock(PowerManager::class.java)
+    val activity = mock(ActivityManager::class.java)
+    var unrestricted = false
+    var blockLookup = false
+    `when`(power.isIgnoringBatteryOptimizations(context.packageName)).thenAnswer { unrestricted }
+    `when`(activity.isBackgroundRestricted).thenReturn(false)
+    val monitoredContext =
+      object : ContextWrapper(context) {
+        override fun getSystemService(name: String): Any? {
+          if (blockLookup && name == Context.POWER_SERVICE) {
+            entered.countDown()
+            assertTrue("status lookup was not released", release.await(5, TimeUnit.SECONDS))
+          }
+          return when (name) {
+            Context.POWER_SERVICE -> power
+            Context.ACTIVITY_SERVICE -> activity
+            else -> super.getSystemService(name)
+          }
+        }
+      }
+    val monitor = BatteryStatusMonitor(monitoredContext)
+    runBlocking {
+      assertNull(monitor.check(BatteryWarningStore.warningVersion))
+      unrestricted = true
+      blockLookup = true
+      val admittedVersion = BatteryWarningStore.warningVersion
+      val check = async(start = CoroutineStart.UNDISPATCHED) { monitor.check(admittedVersion) }
+      try {
+        withContext(Dispatchers.IO) {
+          assertTrue("status lookup did not start", entered.await(5, TimeUnit.SECONDS))
+        }
+        BatteryWarningStore.recordFailure(context)
+      } finally {
+        release.countDown()
+      }
+      val change = check.await()
+      assertEquals(BatteryOptimizationHelper.Status.UNRESTRICTED, change?.status)
+      assertNull(change?.warningClearedAt)
+      assertTrue(BatteryWarningStore.isWarningPending(context))
     }
   }
 }

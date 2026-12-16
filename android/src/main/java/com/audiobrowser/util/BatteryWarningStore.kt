@@ -38,8 +38,7 @@ object BatteryWarningStore {
     }
   }
 
-  internal fun clearWarningIfPending(context: Context): Long? {
-    val expectedVersion = warningVersion
+  internal fun clearWarningIfPending(context: Context, expectedVersion: Long): Long? {
     val prefs = getPrefs(context)
     if (!prefs.getBoolean(KEY_WARNING_PENDING, false)) return null
     val editor = prefs.edit().putBoolean(KEY_WARNING_PENDING, false)

@@ -853,6 +853,13 @@ android('SystemRoutingControllerIdTest › a router the system refuses gives no 
 android('BatteryStatusMonitorTest › a blocked system lookup leaves main free and a changed status clears the warning off main', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/util/BatteryStatusMonitorTest.kt
+ *
+ * @canon spec-android-foreground-battery-checks-leave-main
+ */
+android('BatteryStatusMonitorTest › a failure during a status lookup survives an unrestricted result', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/util/CarConnectionStateTest.kt
  *
  * @canon spec-a-refused-car-connection-watch-counts-as-no-car

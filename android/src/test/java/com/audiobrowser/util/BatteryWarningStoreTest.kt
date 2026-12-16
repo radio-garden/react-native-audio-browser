@@ -39,7 +39,11 @@ class BatteryWarningStoreTest {
         }
       }
     runBlocking {
-      val clear = async(Dispatchers.IO) { BatteryWarningStore.clearWarningIfPending(monitored) }
+      val expectedVersion = BatteryWarningStore.warningVersion
+      val clear =
+        async(Dispatchers.IO) {
+          BatteryWarningStore.clearWarningIfPending(monitored, expectedVersion)
+        }
       try {
         assertTrue("warning read did not start", entered.await(5, TimeUnit.SECONDS))
         BatteryWarningStore.recordFailure(context)
@@ -55,7 +59,8 @@ class BatteryWarningStoreTest {
   fun `a failure after a clear invalidates its notification version`() {
     val context = RuntimeEnvironment.getApplication()
     BatteryWarningStore.recordFailure(context)
-    val clearedAt = BatteryWarningStore.clearWarningIfPending(context)
+    val clearedAt =
+      BatteryWarningStore.clearWarningIfPending(context, BatteryWarningStore.warningVersion)
     assertNotNull(clearedAt)
 
     BatteryWarningStore.recordFailure(context)
