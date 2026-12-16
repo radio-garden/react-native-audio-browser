@@ -1,3 +1,10 @@
+## [1.0.0-next.43](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.42...v1.0.0-next.43) (2026-12-16)
+
+### Bug Fixes
+
+* **android:** set up and play when Android refuses the service bind ([d20dab1](https://github.com/radio-garden/react-native-audio-browser/commit/d20dab195c30161dc66b544aa5a924ee0f78e539))
+* **android:** turn off only the feature whose registration Android refuses ([672efab](https://github.com/radio-garden/react-native-audio-browser/commit/672efabd5916f1cbb8bbdf05e4881d0c6197d77c))
+
 ## [1.0.0-next.42](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.41...v1.0.0-next.42) (2026-12-16)
 
 ### Features
