@@ -14,6 +14,7 @@ What the library does when the system refuses something it registers with or ask
   - [`@spec a-refused-volume-receiver-reports-no-volume-changes`](#spec-a-refused-volume-receiver-reports-no-volume-changes) — When Android refuses the volume receiver, the library reports no volume changes, and the module builds.
   - [`@spec a-refused-media-router-gives-no-routing-session`](#spec-a-refused-media-router-gives-no-routing-session) — When Android refuses the media router, a Sonos session carries no system routing session.
   - [`@spec a-refused-car-connection-watch-counts-as-no-car`](#spec-a-refused-car-connection-watch-counts-as-no-car) — When the car connection watch is refused, the library counts no car as connected.
+  - [`@spec a-refused-service-bind-is-tried-again-until-one-holds`](#spec-a-refused-service-bind-is-tried-again-until-one-holds) — When Android refuses the bind to the media service, setup goes on without it and plays, and the bind is tried again on each play and each return to the foreground until one holds.
 - [`@spec every-registration-is-released`](#spec-every-registration-is-released) — Each registration the library makes has one release, in the teardown of what registered it. The release tolerates a registration that never happened.
   - [`@spec a-refused-registration-is-not-released`](#spec-a-refused-registration-is-not-released) — Teardown does not release a registration that Android refused.
 <!-- toc:end -->
@@ -65,6 +66,12 @@ This follows because the routing session only lets the notification's output chi
 > When the car connection watch is refused, the library counts no car as connected.
 
 This follows because without a car connection, the library behaves as it does on a phone, which every listener can use.
+
+### @spec a-refused-service-bind-is-tried-again-until-one-holds
+
+> When Android refuses the bind to the media service, setup goes on without it and plays, and the bind is tried again on each play and each return to the foreground until one holds.
+
+This follows because the player no longer lives inside the service: the bind only keeps playback going in the background, with its notification. Android gives no event for when it would allow the bind. What lifts a refusal is the app's own state, so the next play or return to the foreground is the first moment a bind can succeed.
 
 ## @spec every-registration-is-released
 
