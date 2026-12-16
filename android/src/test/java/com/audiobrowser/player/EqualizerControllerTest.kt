@@ -81,6 +81,7 @@ class EqualizerControllerTest {
     }
   }
 
+  /** @canon spec-the-launch-creates-no-equalizer-effect */
   @Test
   fun `with a stored description, the launch creates no effect and answers from it`() {
     val fixture = Fixture()
@@ -107,6 +108,7 @@ class EqualizerControllerTest {
     assertArrayEquals(arrayOf("Normal", "Rock"), fixture.emitted.single().presets)
   }
 
+  /** @canon spec-an-undescribed-device-is-described-once */
   @Test
   fun `without a stored description, one effect describes the device, then is released`() {
     val fixture = Fixture(stored = null)
@@ -130,6 +132,7 @@ class EqualizerControllerTest {
     assertNull("settings", fixture.controller.getSettings())
   }
 
+  /** @canon spec-the-launch-creates-no-equalizer-effect */
   @Test
   fun `a preset chosen while off reports its levels and creates nothing`() {
     val fixture = Fixture()
@@ -145,6 +148,7 @@ class EqualizerControllerTest {
     assertSame(settings, fixture.controller.getSettings())
   }
 
+  /** @canon spec-the-launch-creates-no-equalizer-effect */
   @Test
   fun `levels set while off report no preset and create nothing`() {
     val fixture = Fixture()
@@ -159,6 +163,7 @@ class EqualizerControllerTest {
     assertArrayEquals(doubleArrayOf(100.0, 200.0, 300.0), settings.bandLevels, 0.0)
   }
 
+  /** @canon spec-turning-the-equalizer-on-creates-its-effect-and-off-releases-it */
   @Test
   fun `enabling creates the effect with the values chosen while off`() {
     val fixture = Fixture()
@@ -173,6 +178,7 @@ class EqualizerControllerTest {
     assertEquals("enabled", listOf(true), effect.enabledCalls)
   }
 
+  /** @canon spec-turning-the-equalizer-on-creates-its-effect-and-off-releases-it */
   @Test
   fun `disabling releases the effect and keeps its values for the next one`() {
     val fixture = Fixture()
@@ -243,6 +249,7 @@ class EqualizerControllerTest {
     assertEquals("levels", 1, effect.levels.size)
   }
 
+  /** @canon spec-an-equalizer-effect-is-created-set-and-released-off-the-main-thread */
   @Test
   fun `effects are created, set and released on the worker, not the caller`() {
     val worker = QueuedExecutor()
@@ -264,6 +271,7 @@ class EqualizerControllerTest {
     assertTrue(effect.released)
   }
 
+  /** @canon spec-the-equalizer-description-loads-off-the-main-thread */
   @Test
   fun `the description is loaded on the worker`() {
     val worker = QueuedExecutor()
@@ -524,6 +532,7 @@ class EqualizerControllerTest {
     assertNull(controller.getSettings())
   }
 
+  /** @canon spec-an-undescribed-device-is-described-once */
   @Test
   fun `a device that cannot be described is asked once`() {
     val fixture = Fixture(stored = null, describes = false)

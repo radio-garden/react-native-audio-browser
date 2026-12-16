@@ -139,7 +139,8 @@
       "canon/gate.md",
       "canon/audio-tap.md",
       "canon/background-work.md",
-      "canon/platform.md"
+      "canon/platform.md",
+      "canon/system-services.md"
     ],
     "suites": "canon/platforms",
     "sources": [

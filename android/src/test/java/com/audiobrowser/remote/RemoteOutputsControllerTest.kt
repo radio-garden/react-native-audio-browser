@@ -88,6 +88,7 @@ class RemoteOutputsControllerTest {
     assertEquals(1, sonoses.size)
   }
 
+  /** @canon spec-cast-starts-in-a-message-of-its-own */
   @Test
   fun `Cast starts in a main-thread message of its own, and builds the switch there`() {
     assertUnchanged { controller.apply(options(cast = true, receiver = "ABCD1234")) }
