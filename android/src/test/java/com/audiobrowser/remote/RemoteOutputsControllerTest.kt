@@ -76,4 +76,25 @@ class RemoteOutputsControllerTest {
     assertTrue(casts.single().first.released)
     assertTrue(sonoses.single().released)
   }
+
+  /** @canon spec-a-refused-cast-setup-plays-without-cast */
+  @Test
+  fun `a Cast remote the system refuses leaves Cast off and the other outputs on`() {
+    val refusingCast =
+      RemoteOutputsController(
+        RuntimeEnvironment.getApplication(),
+        resolveUrls = { RemoteUrls(it.src ?: "", null) },
+        castRemote = { _, _ -> throw RuntimeException("Too many NetworkRequests filed") },
+        sonosRemote = { _, _ -> FakeRemote(looper).also { sonoses += it } },
+        resolveContext = EmptyCoroutineContext,
+      )
+    try {
+      assertTrue(refusingCast.apply(options(cast = true, sonos = true), local))
+
+      assertNotNull(refusingCast.player)
+      assertFalse(sonoses.single().released)
+    } finally {
+      refusingCast.release()
+    }
+  }
 }

@@ -11,6 +11,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/gate.md`](canon/gate.md): what a gate's resolver decides about what a Siri request plays.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.
+- [`canon/platform.md`](canon/platform.md): what the library does when the system refuses something it registers with or asks for.
 
 The rest of the library has no units yet. The words the units use are the ones [`GLOSSARY.md`](GLOSSARY.md) defines.
 

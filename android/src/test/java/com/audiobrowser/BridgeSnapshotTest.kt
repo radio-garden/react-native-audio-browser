@@ -41,6 +41,7 @@ class BridgeSnapshotTest {
         ),
       )
       set("browserManager", BrowserManager())
+      set("serviceBinding", mock(ServiceBinding::class.java))
       val options = PlayerUpdateOptions()
       set("updateOptions", options)
       set("optionsSnapshot", options.toNitro())
