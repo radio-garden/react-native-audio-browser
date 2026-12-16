@@ -35,8 +35,6 @@ The rest of the library has no units yet. The words the units use are the ones [
 
 A difference between platforms is a defect, or a fact of a platform that forces it. Either way, the canon names it. [ADR 0003](docs/adr/0003-players-converge-on-contracts-not-structure.md) states the same choice for the code: the platforms converge on contracts, not on structure.
 
-**Named gap — native audio tapping:** [`canon/audio-tap.md`](canon/audio-tap.md) is implemented on iOS only (`Platforms: ios`); Android (`TeeAudioProcessor` via ExoPlayer) is not implemented yet.
-
 **Named gap — gate play requests:** the gate's resolver is asked about the tracks a Siri request plays on iOS only ([`canon/gate.md`](canon/gate.md), `Platforms: ios`).
 
 Android does not ask a play request yet: Assistant play-from-search does not check resolved tracks, and resume paths (`COMMAND_PLAY_PAUSE`, `onPlaybackResumption`) are shared with Bluetooth and head units.
