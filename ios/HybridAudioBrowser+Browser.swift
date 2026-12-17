@@ -94,7 +94,7 @@ public extension HybridAudioBrowser {
   }
 
   func setFavorites(favorites: [String]) throws {
-    onMainActor { browserManager.setFavorites(favorites) }
+    dispatchOnMain { [self] in browserManager.setFavorites(favorites) }
   }
 
   // MARK: - Gate

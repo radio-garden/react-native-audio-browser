@@ -95,6 +95,7 @@ let package = Package(
         "Extension/UIImage+Adaptive.swift",
         "Util/SlotFit.swift",
         "Util/Guarded.swift",
+        "BridgePlayerState.swift",
         "Util/ScaledDownsamplingProcessor.swift",
         "Util/SlotCanvasProcessor.swift",
         "Extension/Capability+RemoteCommand.swift",

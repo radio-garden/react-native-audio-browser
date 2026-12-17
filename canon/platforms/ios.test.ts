@@ -72,6 +72,27 @@ ios('AudioTapHubTests › buffersDeliverOffTheAudioThreadInOrder', () => {})
 ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingWrites', () => {})
 
 /**
+ * ios/Tests/BridgePlayerStateTests.swift
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+ios('BridgePlayerStateTests › readsAndCommandsReturnWhileMainIsBusy', () => {})
+
+/**
+ * ios/Tests/BridgePlayerStateTests.swift
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+ios('BridgePlayerStateTests › samplesProgressWithoutProgressEvents', () => {})
+
+/**
+ * ios/Tests/BridgePlayerStateTests.swift
+ *
+ * @canon spec-native-bridge-reads-do-not-wait-for-main
+ */
+ios('BridgePlayerStateTests › refreshIncludesNativeQueueAndTransportChanges', () => {})
+
+/**
  * ios/Tests/BrowseGateTests.swift
  *
  * @canon spec-a-kind-the-resolver-does-not-resolve-never-reaches-it

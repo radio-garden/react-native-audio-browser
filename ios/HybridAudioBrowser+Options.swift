@@ -30,6 +30,7 @@ public extension HybridAudioBrowser {
 
   @MainActor
   private func finishSetup(_ options: NativeSetupPlayerOptions) async {
+    defer { refreshPlayerSnapshot() }
     let newPlayer = await runSetup(options)
     PlaybackRestore.finishSetup(
       staged: stagedPlayerState,
@@ -102,14 +103,15 @@ public extension HybridAudioBrowser {
   }
 
   func clearPersistedSession() throws {
-    onMainActor { PlaybackPersistence.clear() }
+    dispatchOnMain { PlaybackPersistence.clear() }
   }
 
   func updateOptions(options: NativeUpdateOptions) {
     onMainActor {
       playerOptions.update(from: options)
       applyOptions()
-      onOptionsChanged(playerOptions.toOptions())
+      optionsSnapshot = playerOptions.toOptions()
+      onOptionsChanged(optionsSnapshot)
       playerOptionsChangedEmitter.emit(())
     }
   }
@@ -130,7 +132,7 @@ public extension HybridAudioBrowser {
   }
 
   func getOptions() throws -> Options {
-    onMainActor { playerOptions.toOptions() }
+    optionsSnapshot
   }
 
   func setPlaybackIntervalEnabled(enabled: Bool) {

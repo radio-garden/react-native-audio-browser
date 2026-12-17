@@ -22,37 +22,37 @@ public extension HybridAudioBrowser {
   }
 
   func play() throws {
-    onMainActor { stagedPlayerState.setPlayWhenReady(true) }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(true) }
   }
 
   func pause() throws {
-    onMainActor { stagedPlayerState.setPlayWhenReady(false) }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(false) }
   }
 
   func togglePlayback() throws {
-    onMainActor { stagedPlayerState.togglePlayback() }
+    dispatchOnMain { [self] in stagedPlayerState.togglePlayback() }
   }
 
   func stop() throws {
-    onMainActor { stagedPlayerState.stop() }
+    dispatchOnMain { [self] in stagedPlayerState.stop() }
   }
 
   func setPlayWhenReady(playWhenReady: Bool) throws {
-    onMainActor { stagedPlayerState.setPlayWhenReady(playWhenReady) }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(playWhenReady) }
   }
 
   func getPlayWhenReady() throws -> Bool {
-    onMainActor { stagedPlayerState.playWhenReady() }
+    bridgePlayerState.snapshot.playWhenReady
   }
 
   func seekTo(position: Double) throws {
     guard let position = finite(position, "seekTo") else { return }
-    onMainActor { player?.seek(to: position) }
+    dispatchOnMain { [self] in player?.seek(to: position) }
   }
 
   func seekBy(offset: Double) throws {
     guard let offset = finite(offset, "seekBy") else { return }
-    onMainActor { player?.seek(by: offset) }
+    dispatchOnMain { [self] in player?.seek(by: offset) }
   }
 
   private func finite(_ seconds: Double, _ method: String) -> Double? {
@@ -64,7 +64,7 @@ public extension HybridAudioBrowser {
   }
 
   func seekToLiveEdge() throws {
-    onMainActor { player?.seekToLiveEdge() }
+    dispatchOnMain { [self] in player?.seekToLiveEdge() }
   }
 
   func setVolume(level: Double) throws {
@@ -72,43 +72,36 @@ public extension HybridAudioBrowser {
       logger.error("setVolume ignored a NaN level")
       return
     }
-    onMainActor { engine?.volume = volume }
+    dispatchOnMain { [self] in engine?.volume = volume }
   }
 
   func getVolume() throws -> Double {
-    onMainActor { Double(engine?.volume ?? 1.0) }
+    bridgePlayerState.snapshot.volume
   }
 
   func setRate(rate: Double) throws {
-    onMainActor { player?.rate = Float(rate) }
+    dispatchOnMain { [self] in player?.rate = Float(rate) }
   }
 
   func getRate() throws -> Double {
-    onMainActor { Double(player?.rate ?? 1.0) }
+    bridgePlayerState.snapshot.rate
   }
 
   func getProgress() throws -> Progress {
-    onMainActor {
-      Progress(
-        position: player?.currentTime ?? 0,
-        duration: player?.duration ?? 0,
-        buffered: player?.bufferedPosition ?? 0,
-      )
-    }
+    let state = bridgePlayerState.snapshot
+    return Progress(position: state.position, duration: state.duration, buffered: state.buffered)
   }
 
   func getPlayback() throws -> Playback {
-    onMainActor { player?.getPlayback() ?? Playback(state: .none, error: nil) }
+    bridgePlayerState.snapshot.playback
   }
 
   func getPlayingState() throws -> PlayingState {
-    onMainActor {
-      player?.playingState ?? PlayingState(playing: false, buffering: false)
-    }
+    bridgePlayerState.snapshot.playing
   }
 
   func getRepeatMode() throws -> RepeatMode {
-    onMainActor { stagedPlayerState.repeatMode() }
+    bridgePlayerState.snapshot.repeatMode
   }
 
   func setRepeatMode(mode: RepeatMode) throws {
@@ -116,7 +109,7 @@ public extension HybridAudioBrowser {
   }
 
   func getShuffleEnabled() throws -> Bool {
-    onMainActor { player?.shuffleEnabled ?? false }
+    bridgePlayerState.snapshot.shuffleEnabled
   }
 
   func setShuffleEnabled(enabled: Bool) throws {
@@ -261,26 +254,21 @@ public extension HybridAudioBrowser {
   }
 
   func getQueue() throws -> [Track] {
-    onMainActor { player?.tracks ?? [] }
+    bridgePlayerState.snapshot.tracks
   }
 
   func getQueueVersion() throws -> Double {
-    onMainActor { Double(player?.queueVersion ?? -1) }
+    Double(bridgePlayerState.snapshot.queueVersion)
   }
 
   func getTrack(index: Double) throws -> Track? {
-    onMainActor {
-      guard let tracks = player?.tracks, let i = try? Int(queueIndex: index) else { return nil }
-      guard i >= 0, i < tracks.count else { return nil }
-      return tracks[i]
-    }
+    let tracks = bridgePlayerState.snapshot.tracks
+    guard let i = try? Int(queueIndex: index), i >= 0, i < tracks.count else { return nil }
+    return tracks[i]
   }
 
   func getActiveTrackIndex() throws -> Double? {
-    onMainActor {
-      guard let index = player?.queue.currentIndex, index >= 0 else { return nil }
-      return Double(index)
-    }
+    bridgePlayerState.snapshot.activeIndex
   }
 
   func getActiveTrack() throws -> Track? {

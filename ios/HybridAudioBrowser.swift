@@ -51,6 +51,8 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   // `onMainActor` or `@MainActor`.
   var player: Player?
   var engine: AVPlayerEngine?
+  let bridgePlayerState = BridgePlayerState()
+  @Guarded var optionsSnapshot = PlayerUpdateOptions().toOptions()
   let networkMonitor = NetworkMonitor()
   let browserManager = BrowserManager()
   let browseGate = BrowseGate()
@@ -61,11 +63,13 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   @MainActor lazy var stagedPlayerState = StagedPlayerState(
     currentPlayer: { [weak self] in self?.player },
     onRepeatModeChanged: { [weak self] mode in
+      self?.refreshPlayerSnapshot()
       let event = RepeatModeChangedEvent(repeatMode: mode)
       self?.onPlaybackRepeatModeChanged(event)
       self?.repeatModeChangedEmitter.emit(event)
     },
     onPlayWhenReadyChanged: { [weak self] intent in
+      self?.refreshPlayerSnapshot()
       self?.onPlaybackPlayWhenReadyChanged(PlaybackPlayWhenReadyChangedEvent(playWhenReady: intent))
     },
   )
@@ -97,12 +101,36 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
   /// `DispatchQueue.main.sync`, which is what makes a non-Sendable result safe to return.
   func onMainActor<T>(_ work: @MainActor () throws -> T) rethrows -> T {
     if Thread.isMainThread {
-      try MainActor.assumeIsolated { try UncheckedSendableBox(value: work()) }.value
+      try MainActor.assumeIsolated {
+        defer { refreshPlayerSnapshot() }
+        return try UncheckedSendableBox(value: work())
+      }.value
     } else {
       try DispatchQueue.main.sync {
-        try MainActor.assumeIsolated { try UncheckedSendableBox(value: work()) }.value
+        try MainActor.assumeIsolated {
+          defer { refreshPlayerSnapshot() }
+          return try UncheckedSendableBox(value: work())
+        }.value
       }
     }
+  }
+
+  func dispatchOnMain(_ work: @escaping @MainActor @Sendable () -> Void) {
+    bridgePlayerState.enqueue { [self] in
+      guard !didDropJSCallbacks else { return }
+      work()
+      refreshPlayerSnapshot()
+    }
+  }
+
+  @MainActor
+  func refreshPlayerSnapshot() {
+    bridgePlayerState.refresh(
+      player: player,
+      repeatMode: stagedPlayerState.repeatMode(),
+      playWhenReady: stagedPlayerState.playWhenReady(),
+      volume: Double(engine?.volume ?? 1),
+    )
   }
 
   // MARK: - Browser Properties
@@ -280,6 +308,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
       // Unconditional: `shared` is weak, so after a reload the old instance may be gone while
       // CarPlay is still subscribed to its emitters.
       HybridAudioBrowser.instanceChangedEmitter.emit(())
+      bridgePlayerState.startSampling { [weak self] in self?.refreshPlayerSnapshot() }
     }
     forwardBrowserEventsToJS()
   }
@@ -301,6 +330,7 @@ public class HybridAudioBrowser: HybridAudioBrowserSpec, @unchecked Sendable {
     guard !didDropJSCallbacks else { return }
     didDropJSCallbacks = true
     audioSessionListeners = []
+    bridgePlayerState.stopSampling()
     // Assigning `config` marks the browser configured, and a never-configured browser must keep
     // CarPlay and Siri waiting on `playerAndConfiguredBrowser`, not serve them an empty config.
     if browserManager.isConfigured {
