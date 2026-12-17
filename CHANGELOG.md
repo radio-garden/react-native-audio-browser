@@ -1,3 +1,17 @@
+## [1.0.0-next.44](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.43...v1.0.0-next.44) (2026-12-16)
+
+### Bug Fixes
+
+* **android:** retain warnings recorded during battery checks ([bc5d1ab](https://github.com/radio-garden/react-native-audio-browser/commit/bc5d1ab1b604dc7bf167ce9b74645f13c0e852c8))
+
+### Performance Improvements
+
+* **android:** move browse decoding and battery checks off main ([72ee0ba](https://github.com/radio-garden/react-native-audio-browser/commit/72ee0ba4a4bffc9795ddd1becf34a59120f8b1a0))
+
+### Other changes
+
+* merge next for Android threading checks ([bc05755](https://github.com/radio-garden/react-native-audio-browser/commit/bc05755851c8400ed7ee52e39d8b141fcaf4d15f))
+
 ## [1.0.0-next.43](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.42...v1.0.0-next.43) (2026-12-16)
 
 ### Bug Fixes

@@ -50,8 +50,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 import timber.log.Timber
 
 class BrowserManager(
@@ -1345,6 +1347,13 @@ class BrowserManager(
   private suspend inline fun <reified T> fetchJson(
     httpRequest: HttpClient.HttpRequest,
     expected: String,
+    noinline validate: (T) -> Unit = {},
+  ): Fetched<T> = fetchJson(httpRequest, expected, serializer<T>(), validate)
+
+  internal suspend fun <T> fetchJson(
+    httpRequest: HttpClient.HttpRequest,
+    expected: String,
+    deserializer: DeserializationStrategy<T>,
     validate: (T) -> Unit = {},
   ): Fetched<T> {
     val httpResponse =
@@ -1360,9 +1369,13 @@ class BrowserManager(
     }
     return try {
       Fetched(
-        json.decodeFromString<T>(httpResponse.body).also(validate),
+        withContext(Dispatchers.Default) {
+          json.decodeFromString(deserializer, httpResponse.body).also(validate)
+        },
         HttpFreshness.of(httpResponse.headers),
       )
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       throw HttpStatusException(
         httpResponse.code,
