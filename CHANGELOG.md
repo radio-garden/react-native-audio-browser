@@ -1,3 +1,17 @@
+## [1.0.0-next.45](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.44...v1.0.0-next.45) (2026-12-18)
+
+### Bug Fixes
+
+* **ios:** move artwork and playback persistence work off the main actor ([4f47cb0](https://github.com/radio-garden/react-native-audio-browser/commit/4f47cb05af0a0c5de76282bfacb6ffea92986a83))
+
+### Performance Improvements
+
+* avoid main thread waits in the playback bridge ([db912ae](https://github.com/radio-garden/react-native-audio-browser/commit/db912aee3fcedc666baf65c0305ee0bc7d7fdd04))
+
+### Other changes
+
+* integrate next service binding fixes ([b9b126d](https://github.com/radio-garden/react-native-audio-browser/commit/b9b126d0f255eb7835e65ac02d8ff1cc514a160a))
+
 ## [1.0.0-next.44](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.0-next.43...v1.0.0-next.44) (2026-12-16)
 
 ### Bug Fixes
