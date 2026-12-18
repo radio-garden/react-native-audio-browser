@@ -130,7 +130,7 @@ final class Player {
     }
   }
 
-  private let persistenceDefaults: UserDefaults
+  private let persistenceDefaults: UserDefaults?
   private let persistenceSaveInterval: Duration
   lazy var persistence = PlaybackPersistence(
     defaults: persistenceDefaults, saveInterval: persistenceSaveInterval,
@@ -336,7 +336,7 @@ final class Player {
     callbacks: PlayerCallbacks? = nil,
     retry: RetryLoop = RetryLoop(),
     sleepTimerScheduler: any SleepTimerScheduling = MainQueueSleepTimerScheduler(),
-    persistenceDefaults: UserDefaults = PlaybackPersistence.standardDefaults,
+    persistenceDefaults: UserDefaults? = nil,
     persistenceSaveInterval: Duration = .seconds(5),
   ) {
     self.engine = engine

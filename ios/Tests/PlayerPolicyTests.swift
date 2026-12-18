@@ -1565,7 +1565,7 @@ struct PlayerRecoveringTests {
 @Suite("Player - review regressions", .serialized)
 @MainActor
 struct PlayerReviewRegressionTests {
-  @Test func aRestartFromAnErrorDuringTheStartSeekKeepsTheStart() throws {
+  @Test func aRestartFromAnErrorDuringTheStartSeekKeepsTheStart() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let engine = MockPlayerEngine()
     let player = makePlayer(engine: engine)
@@ -1576,7 +1576,7 @@ struct PlayerReviewRegressionTests {
     engine.resumePosition = 0
     engine.emit(.unplayable)
     #expect(player.state == .error)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 25000)
 
     player.play()
@@ -1616,7 +1616,7 @@ struct PlayerReviewRegressionTests {
     #expect(engine.seekCalls == [40])
   }
 
-  @Test func endingWithTheIntentAlreadyOffSavesPositionZero() throws {
+  @Test func endingWithTheIntentAlreadyOffSavesPositionZero() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     engine.currentTime = 300
@@ -1625,11 +1625,11 @@ struct PlayerReviewRegressionTests {
     // An end-of-track sleep timer drops the intent while still .playing; without the save on
     // entering .ended, a cold resume seeks to the end and re-ends.
     player.transition(.trackEndedNaturally)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 0)
   }
 
-  @Test func skippingWhilePausedSavesTheNewTrackAtItsStart() throws {
+  @Test func skippingWhilePausedSavesTheNewTrackAtItsStart() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     try player.add([Track(id: "t2", src: "https://example.com/b.mp3", title: "B")])
@@ -1637,12 +1637,12 @@ struct PlayerReviewRegressionTests {
     // The engine still reports the old item's position until the new item is prepared.
     engine.currentTime = 1800
     player.next()
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.track.id == "t2")
     #expect(saved?.positionMs == 0)
   }
 
-  @Test func aRetryWhilePausedSavesWhereItWas() throws {
+  @Test func aRetryWhilePausedSavesWhereItWas() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     player.pause()
@@ -1650,12 +1650,12 @@ struct PlayerReviewRegressionTests {
     engine.resumePosition = 120
     // The reload holds its resume position before the loading transition saves the snapshot.
     player.reloadResolving(startFromCurrentTime: true)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 120_000)
     #expect(player.deferredSeek.target == 120)
   }
 
-  @Test func aSeekWhilePausedSavesWhereItLands() throws {
+  @Test func aSeekWhilePausedSavesWhereItLands() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     engine.currentTime = 120
@@ -1665,11 +1665,11 @@ struct PlayerReviewRegressionTests {
     // A seek inside the buffer lands without any engine event.
     engine.currentTime = 30
     engine.completeSeeks(true)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 30000)
   }
 
-  @Test func aSeekInAnErrorSavesItsTarget() throws {
+  @Test func aSeekInAnErrorSavesItsTarget() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     engine.currentTime = 120
@@ -1678,11 +1678,11 @@ struct PlayerReviewRegressionTests {
     #expect(player.state == .error)
 
     player.seek(to: 30)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 30000)
   }
 
-  @Test func aFailedSkipKeepsTheNewTrackAtItsStart() throws {
+  @Test func aFailedSkipKeepsTheNewTrackAtItsStart() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     try player.add([Track(id: "t2", src: "https://example.com/b.mp3", title: "B")])
@@ -1692,7 +1692,7 @@ struct PlayerReviewRegressionTests {
     // The failed load leaves the previous item, and its position, in the engine.
     engine.emit(.unplayable)
     #expect(player.state == .error)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.track.id == "t2")
     #expect(saved?.positionMs == 0)
 
@@ -1701,11 +1701,11 @@ struct PlayerReviewRegressionTests {
     #expect(player.deferredSeek.target == nil)
   }
 
-  @Test func aStartPositionIsSavedWithTheTrackChange() throws {
+  @Test func aStartPositionIsSavedWithTheTrackChange() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let player = makePlayer()
     try player.setQueue([Track(id: "t1", src: "https://example.com/a.mp3", title: "A")], startPositionMs: 30000)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 30000)
     #expect(player.deferredSeek.target == 30)
   }
@@ -1724,7 +1724,7 @@ struct PlayerReviewRegressionTests {
     #expect(engine.resolveAndLoadCalls.count == resolves)
   }
 
-  @Test func anErrorWhilePausedSavesWhereItStopped() throws {
+  @Test func anErrorWhilePausedSavesWhereItStopped() async throws {
     UserDefaults(suiteName: "PlayerTests")!.removePersistentDomain(forName: "PlayerTests")
     let (player, engine, _) = try makePlaying()
     player.pause()
@@ -1732,7 +1732,7 @@ struct PlayerReviewRegressionTests {
     // Nothing plays, so no periodic save runs: the transition alone rewrites the snapshot.
     engine.emit(.failed(nil, httpStatusCode: nil))
     #expect(player.state == .error)
-    let saved = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
+    let saved = await PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }.load()
     #expect(saved?.positionMs == 42000)
   }
 
@@ -1745,14 +1745,14 @@ struct PlayerReviewRegressionTests {
     player.transition(.avPlayerPlaying)
     engine.currentTime = 7
     let persistence = PlaybackPersistence(defaults: UserDefaults(suiteName: "PlayerTests")!) { nil }
-    for _ in 0 ..< 100 where persistence.load()?.positionMs != 7000 {
+    for _ in 0 ..< 100 where await persistence.load()?.positionMs != 7000 {
       try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(persistence.load()?.positionMs == 7000)
+    #expect(await persistence.load()?.positionMs == 7000)
     player.pause()
   }
 
-  @Test func aPersistedSessionResumesWhereItWasSaved() throws {
+  @Test func aPersistedSessionResumesWhereItWasSaved() async throws {
     let defaults = UserDefaults(suiteName: "PlayerTests")!
     defaults.removePersistentDomain(forName: "PlayerTests")
     let saved = PersistedPlaybackState(
@@ -1763,7 +1763,7 @@ struct PlayerReviewRegressionTests {
     PlaybackPersistence(defaults: defaults) { saved }.save()
 
     let player = makePlayer()
-    let session = try #require(player.persistence.loadSession())
+    let session = try #require(await player.persistence.loadSession())
     player.restore(session, queue: nil, playWhenReady: true)
     #expect(player.currentTrack?.id == "t1")
     #expect(player.deferredSeek.target == 30)
@@ -1772,7 +1772,7 @@ struct PlayerReviewRegressionTests {
     #expect(player.playWhenReady)
   }
 
-  @Test func aDisabledPersistedTrackIsNotResumed() {
+  @Test func aDisabledPersistedTrackIsNotResumed() async {
     let defaults = UserDefaults(suiteName: "PlayerTests")!
     defaults.removePersistentDomain(forName: "PlayerTests")
     let saved = PersistedPlaybackState(
@@ -1781,7 +1781,7 @@ struct PlayerReviewRegressionTests {
       queue: nil, queueIndex: nil,
     )
     PlaybackPersistence(defaults: defaults) { saved }.save()
-    #expect(makePlayer().persistence.loadSession() == nil)
+    #expect(await makePlayer().persistence.loadSession() == nil)
   }
 
   @Test func aTrackChangeClearsTheRetryingErrorOfTheTrackItLeaves() async throws {

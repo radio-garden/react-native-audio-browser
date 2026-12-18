@@ -19,26 +19,11 @@ final class CarPlayImageLoader {
 
   /// Renders an `sf:` artwork string (e.g. "sf:heart.fill?bg=#000&fg=#fff"). With `fg` it is
   /// drawn in that color; without, black or white by appearance over a grey tile.
-  private func sfSymbolImage(forArtwork artwork: String, canvasSize: CGSize) -> UIImage? {
-    let (name, background, tint) = SFSymbolRenderer.parseArtwork(artwork)
-    let scale = carTraitCollection.displayScale
-    let lightTile = UIColor(white: 0.92, alpha: 1)
-    let darkTile = UIColor(white: 0.15, alpha: 1)
-    if let tint {
-      return SFSymbolRenderer.image(
-        name: name, canvasSize: canvasSize, scale: scale, tint: tint,
-        background: background ?? (tint == .white ? darkTile : lightTile),
-      )
+  private func sfSymbolImage(forArtwork artwork: String, canvasSize: CGSize) async -> UIImage? {
+    guard let pair = await CarPlayArtworkRenderer.shared.symbol(artwork, size: canvasSize, scale: carTraitCollection.displayScale) else {
+      return nil
     }
-    guard
-      let light = SFSymbolRenderer.image(
-        name: name, canvasSize: canvasSize, scale: scale, tint: .black, background: lightTile,
-      ),
-      let dark = SFSymbolRenderer.image(
-        name: name, canvasSize: canvasSize, scale: scale, tint: .white, background: darkTile,
-      )
-    else { return nil }
-    return .adaptive(light: light, dark: dark, for: carTraitCollection)
+    return .adaptive(light: pair.light, dark: pair.dark, for: carTraitCollection)
   }
 
   private var placeholders: [String: UIImage] = [:]
@@ -116,39 +101,18 @@ final class CarPlayImageLoader {
 
     switch action {
     case let .sfSymbol(artwork, width, height):
-      return sfSymbolImage(forArtwork: artwork, canvasSize: CGSize(width: width, height: height)).map { .success($0) }
+      return await sfSymbolImage(forArtwork: artwork, canvasSize: CGSize(width: width, height: height)).map { .success($0) }
     case let .fetch(uri, headers, shouldTint):
       let source = ImageSource(uri: uri, method: nil, headers: headers, body: nil)
       // A canvas of exactly `size` at the car's scale (CPListItem.h: "size them to the display
       // scale of the car screen"), whatever size the source arrives at.
       let slot = (size, carTraitCollection.displayScale)
       let result = await ArtworkImageFetcher.load(from: source, slot: slot, onCanvas: true)
-      return shouldTint ? result.map(tinted) : result
+      guard shouldTint, case let .success(image) = result else { return result }
+      let pair = await CarPlayArtworkRenderer.shared.tinted(image)
+      return .success(.adaptive(light: pair.light, dark: pair.dark, for: carTraitCollection))
     case .none:
       return nil
     }
-  }
-
-  // MARK: - Private
-
-  private nonisolated func renderImageToBitmap(_ image: UIImage, tintColor: UIColor) -> UIImage {
-    UIGraphicsBeginImageContextWithOptions(image.size, false, image.scale)
-    defer { UIGraphicsEndImageContext() }
-
-    tintColor.set()
-    image.withRenderingMode(.alwaysTemplate).draw(in: CGRect(origin: .zero, size: image.size))
-
-    guard let rendered = UIGraphicsGetImageFromCurrentImageContext() else {
-      return image
-    }
-    return rendered.withRenderingMode(.alwaysOriginal)
-  }
-
-  private func tinted(_ image: UIImage) -> UIImage {
-    .adaptive(
-      light: renderImageToBitmap(image, tintColor: .black),
-      dark: renderImageToBitmap(image, tintColor: .white),
-      for: carTraitCollection,
-    )
   }
 }

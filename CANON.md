@@ -8,6 +8,7 @@ This file holds the axioms. The specs they force sit in one file for each area, 
 - [`canon/retry.md`](canon/retry.md): how playback retries and recovers.
 - [`canon/controllers.md`](canon/controllers.md): what a controller's requests do.
 - [`canon/now-playing.md`](canon/now-playing.md): what the `nowPlaying` formatter receives and publishes, and how CarPlay's Now Playing button row updates.
+- [`canon/background-work.md`](canon/background-work.md): which iOS workloads yield the main actor.
 - [`canon/restore.md`](canon/restore.md): how launch restore loads the last persisted session.
 - [`canon/gate.md`](canon/gate.md): what a gate's resolver decides about what a Siri request plays.
 - [`canon/audio-tap.md`](canon/audio-tap.md): how native consumers subscribe to the playing audio as PCM.

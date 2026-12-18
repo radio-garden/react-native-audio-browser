@@ -72,6 +72,20 @@ ios('AudioTapHubTests › buffersDeliverOffTheAudioThreadInOrder', () => {})
 ios('AudioTapRingBufferTests › slowConsumerDropsOverflowFramesWithoutBlockingWrites', () => {})
 
 /**
+ * ios/Tests/BackgroundArtworkTests.swift
+ *
+ * @canon spec-ios-artwork-and-persistence-yield-the-main-actor
+ */
+ios('BackgroundArtworkTests › symbolDiskWorkYieldsAndCachesARealPNG', () => {})
+
+/**
+ * ios/Tests/BackgroundArtworkTests.swift
+ *
+ * @canon spec-ios-artwork-and-persistence-yield-the-main-actor
+ */
+ios('BackgroundArtworkTests › tintingYieldsAndKeepsPixelsScaleAndAdaptiveAppearance', () => {})
+
+/**
  * ios/Tests/BridgePlayerStateTests.swift
  *
  * @canon spec-native-bridge-reads-do-not-wait-for-main
@@ -287,6 +301,13 @@ ios('PageResolverCallbackTests › aSearchCallbackWhoseBridgePromiseNeverSettles
  * @canon spec-siris-voice-search-callback-has-no-timeout-of-its-own
  */
 ios('PageResolverCallbackTests › sirisVoiceSearchCallbackDoesNotTimeOutBeforeItsIntentDeadline', () => {})
+
+/**
+ * ios/Tests/PlaybackPersistenceTests.swift
+ *
+ * @canon spec-ios-artwork-and-persistence-yield-the-main-actor
+ */
+ios('PlaybackPersistenceTests › backgroundWritesKeepSnapshotsAndClearInCallOrder', () => {})
 
 /**
  * ios/Tests/PlayerPolicyTests.swift

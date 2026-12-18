@@ -7,6 +7,8 @@ final class StagedPlayerState {
   private let onRepeatModeChanged: (RepeatMode) -> Void
   private let onPlayWhenReadyChanged: (Bool) -> Void
   private var setupsInFlight = 0
+  private var playIntentVersion = 0
+  private let setupPreparations = SerialTurns()
   private var stagedRepeatMode: RepeatMode?
   private var stagedPlayWhenReady: Bool?
   private var heardRepeatMode = RepeatMode.off
@@ -73,7 +75,21 @@ final class StagedPlayerState {
     stagedRepeatMode ?? currentPlayer()?.repeatMode ?? .off
   }
 
+  func prepareSetupIntent(_ resolve: @escaping @MainActor () async -> Bool?) -> Task<Void, Never> {
+    let version = playIntentVersion
+    return setupPreparations.enqueue { [self] in
+      let intent = await resolve()
+      guard playIntentVersion == version, let intent else { return }
+      applyPlayWhenReady(intent)
+    }
+  }
+
   func setPlayWhenReady(_ intent: Bool) {
+    playIntentVersion += 1
+    applyPlayWhenReady(intent)
+  }
+
+  private func applyPlayWhenReady(_ intent: Bool) {
     let staging = isStaging
     if staging { stagedPlayWhenReady = intent }
     // A pause also reaches the outgoing player, audible until the rebuild; a play doesn't, as the
@@ -96,6 +112,7 @@ final class StagedPlayerState {
   }
 
   private func stop(_ stop: (Player) -> Void) {
+    playIntentVersion += 1
     if isStaging { stagedPlayWhenReady = false }
     currentPlayer().map(stop)
     announce()

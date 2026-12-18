@@ -217,7 +217,7 @@ final class RequestPipeline {
         } else {
           SFSymbolRenderer.defaultCanvasSize
         }
-        return SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
+        return await SFSymbolRenderer.shared.render(artworkUrl, canvasSize: canvasSize)
           .map { ImageSource(uri: $0, method: nil, headers: nil, body: nil) }
       #else
         // SwiftPM tests build without the renderer.
