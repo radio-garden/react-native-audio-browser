@@ -132,7 +132,8 @@ export const radioGardenRoutes: Record<string, BrowserSource> = {
       path: `/playlist/${id}`
     }))
   },
-  '/playlist/{id}': async ({ routeParams }) => playlists[routeParams!.id]!
+  '/playlist/{id}': async ({ routeParams }) =>
+    playlists[routeParams?.id ?? ''] ?? { error: 'Playlist not found' }
 }
 
 export const radioGardenLibrarySection: Section = {

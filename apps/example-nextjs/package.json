@@ -10,8 +10,8 @@
     "start": "next start -p ${EXAMPLE_API_PORT:-3003}",
     "e2e": "start-server-and-test http://localhost:${EXAMPLE_API_PORT:-3003} \"cypress open --e2e\"",
     "e2e:headless": "start-server-and-test http://localhost:${EXAMPLE_API_PORT:-3003} \"cypress run --e2e\"",
-    "lint": "eslint --fix components pages",
-    "lint:check": "eslint --max-warnings=0 components pages",
+    "lint": "oxlint -c ../../.oxlintrc.json --fix components pages",
+    "lint:check": "oxlint -c ../../.oxlintrc.json --deny-warnings components pages",
     "format": "prettier --write components pages",
     "format:check": "prettier --check components pages"
   },
@@ -31,8 +31,8 @@
     "@expo/next-adapter": "6.0.0",
     "@next/bundle-analyzer": "15.5.4",
     "cypress": "15.4.0",
-    "eslint": "9.37.0",
     "next-compose-plugins": "2.2.1",
+    "oxlint": "^1.42.0",
     "prettier": "3.6.2",
     "start-server-and-test": "2.1.2",
     "typescript": "5.8.3"

@@ -1,6 +1,7 @@
 {
   "extends": ["../../tsconfig.json", "expo/tsconfig.base"],
   "compilerOptions": {
+    "composite": false,
     "module": "esnext",
     "incremental": true,
     "isolatedModules": true,
