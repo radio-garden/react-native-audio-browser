@@ -6,8 +6,8 @@
 /// `extends`, so nothing in the types makes these merges read a new style key:
 /// `src/style-resolution.test.ts` does.
 enum StyleResolver {
-  /// A section's effective block: each key is the section's own value, else the page's,
-  /// `display` included.
+  /// Folds the page block into a section's block (scope override for container/positional
+  /// properties, inheritance seed for item properties), so item resolution only needs the section.
   static func sectionStyle(section: SectionStyle?, page: SectionStyle?) -> SectionStyle {
     SectionStyle(
       gridWrap: section?.gridWrap ?? page?.gridWrap,

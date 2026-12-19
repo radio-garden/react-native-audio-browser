@@ -121,7 +121,8 @@ describe('setupPlayer wire regrouping', () => {
     expect(
       sent.nowPlayingMetadataFormatter!({
         track: { title: 'Station' },
-        playWhenReady: true
+        playWhenReady: true,
+        state: 'playing'
       })
     ).toEqual({})
   })

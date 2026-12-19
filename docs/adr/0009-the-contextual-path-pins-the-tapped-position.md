@@ -21,8 +21,9 @@ step:
 - The child at the stamped index still carries the tapped identity
   (directly, or in its image row) → that position pins the section and the
   exact copy.
-- It doesn't (the list shifted) → fall back to the first identity match —
-  the pre-stamp behavior.
+- It doesn't (the list shifted) → fall back to the first section holding an
+  enabled copy of the identity, else the first holding it at all — the
+  pre-stamp behavior, preferring an enabled copy.
 - The identity is gone from the page entirely → abort expansion,
   single-track fallback (unchanged from ADR 0006).
 
@@ -64,17 +65,18 @@ state), which degrade to the old behavior, once.
 - If the page was reordered between stamping and resumption, "which copy's
   section was tapped" is unrecoverable — that information isn't in the
   new list; no stamping scheme fixes it. Resolution degrades to the
-  first identity match.
-- The car now-playing row indicator still matches by identity alone, so
-  duplicate copies of the playing track all light up. Android Auto's
-  indicator is mediaId-driven and the stable mediaId is context-free by
-  design (see `TrackFactory.buildMediaItem`) — pinning the indicator
-  would break the cross-tab match that design buys.
-- On Android Auto, a tap on an id-bearing duplicate round-trips only the
-  context-free stable mediaId, which resolves through the track cache to
-  the _last-browsed_ copy's contextual path — the tapped copy is not
-  recoverable from the wire. In-app taps, CarPlay, and id-less tracks
-  (contextual mediaIds) carry the exact stamp.
+  first enabled identity match.
+- _(Superseded for Android Auto by the ADR 0016 amendment below.)_ The car
+  now-playing row indicator still matches by identity alone on CarPlay, so
+  duplicate copies of the playing track all light up there. On Android,
+  `TrackFactory.queueMediaId` keeps queue items on the bare `id` while
+  `TrackFactory.browseMediaId` stamps playable browse rows with their
+  contextual path (ADR 0016).
+- _(Superseded for Android Auto by the ADR 0016 amendment below.)_ Previously,
+  an Android Auto tap on an id-bearing duplicate round-tripped only the
+  context-free stable mediaId through the track cache. Android browse rows now
+  carry their contextual path, so Android Auto round-trips the exact stamp
+  too, matching in-app taps, CarPlay, and id-less tracks.
 
 _Amended by ADR 0010: with structural sections, `__index` is the flat
 position over the page's flattened sections (children concatenated in
@@ -83,4 +85,19 @@ within-row residual described above (an image-row item sharing its row's
 position)._
 
 _The old image-row/run precedence survives only as the index-less fallback
-(first section containing the identity)._
+(first section holding an enabled copy of the identity, else the first
+holding it)._
+
+_Amended by ADR 0015: a `'path'`-queued section's child is stamped against
+the linked page without `__index`, and carries `__from` and `__fromIndex`,
+the page it sits on and its position there. Its queue falls back to that
+page's section._
+
+_Amended: an index-stamped tap with no exact match still matches the playing
+track by identity, since a page that reorders on play (a recency list) moves
+it. A tap on the playing track's copy in another section therefore keeps the
+current queue; every other stale stamp re-expands as above._
+
+_Amended by ADR 0016: Android playable browse rows now carry their contextual
+path as `mediaId` (while queue items keep the stable `id`), so duplicates
+on Android Auto round-trip their exact stamp too._

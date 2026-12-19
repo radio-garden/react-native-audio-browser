@@ -46,8 +46,14 @@ namespace margelo::nitro::audiobrowser { enum class CardImage; }
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `EqualizerSettings` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct EqualizerSettings; }
+// Forward declaration of `FailedRequestCount` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FailedRequestCount; }
+// Forward declaration of `FailedRequestKind` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class FailedRequestKind; }
 // Forward declaration of `FavoriteChangedEvent` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct FavoriteChangedEvent; }
+// Forward declaration of `FindTrackParams` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FindTrackParams; }
 // Forward declaration of `FormatNavigationErrorParams` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct FormatNavigationErrorParams; }
 // Forward declaration of `FormatNowPlayingParams` to properly resolve imports.
@@ -96,6 +102,8 @@ namespace margelo::nitro::audiobrowser { struct MediaTransformParams; }
 namespace margelo::nitro::audiobrowser { struct NativeAndroidSetupOptions; }
 // Forward declaration of `NativeBrowserConfiguration` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeBrowserConfiguration; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `NativeGateRequest` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `NativeIOSSetupOptions` to properly resolve imports.
@@ -184,6 +192,8 @@ namespace margelo::nitro::audiobrowser { struct RetryConfig; }
 namespace margelo::nitro::audiobrowser { enum class SearchMode; }
 // Forward declaration of `SearchParams` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SearchParams; }
+// Forward declaration of `SectionQueue` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class SectionQueue; }
 // Forward declaration of `SectionStyle` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SectionStyle; }
 // Forward declaration of `Section` to properly resolve imports.
@@ -231,7 +241,10 @@ namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
 #include "CardImage.hpp"
 #include "ChapterMetadata.hpp"
 #include "EqualizerSettings.hpp"
+#include "FailedRequestCount.hpp"
+#include "FailedRequestKind.hpp"
 #include "FavoriteChangedEvent.hpp"
+#include "FindTrackParams.hpp"
 #include "FormatNavigationErrorParams.hpp"
 #include "FormatNowPlayingParams.hpp"
 #include "FormattedNavigationError.hpp"
@@ -256,6 +269,7 @@ namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
 #include "MediaTransformParams.hpp"
 #include "NativeAndroidSetupOptions.hpp"
 #include "NativeBrowserConfiguration.hpp"
+#include "NativeGateReason.hpp"
 #include "NativeGateRequest.hpp"
 #include "NativeIOSSetupOptions.hpp"
 #include "NativeRouteEntry.hpp"
@@ -301,6 +315,7 @@ namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
 #include "SearchMode.hpp"
 #include "SearchParams.hpp"
 #include "Section.hpp"
+#include "SectionQueue.hpp"
 #include "SectionStyle.hpp"
 #include "SleepTimerEndOfTrack.hpp"
 #include "SleepTimerTime.hpp"
@@ -318,8 +333,10 @@ namespace margelo::nitro::audiobrowser { struct TransformableRequestConfig; }
 #include <NitroModules/Result.hpp>
 #include <exception>
 #include <functional>
+#include <jsi/jsi.h>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <variant>

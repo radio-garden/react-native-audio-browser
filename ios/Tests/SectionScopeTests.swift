@@ -27,6 +27,7 @@ struct SectionScopeTests {
     #expect(scoped?.tappedOffset == nil)
   }
 
+  /// @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
   @Test func flatIndexPinsTheTappedSection() {
     // Flat index 3 is the second section's offset 1.
     let scoped = SectionScope.scoped(in: sections, containing: "dup", tappedIndex: 3)
@@ -40,6 +41,7 @@ struct SectionScopeTests {
     #expect(scoped?.tappedOffset == 2)
   }
 
+  /// @canon spec-a-stale-position-starts-at-the-first-copy
   @Test func staleIndexFallsBackToTheFirstIdentityMatch() {
     // Flat index 1 holds "x", not "dup".
     let scoped = SectionScope.scoped(in: sections, containing: "dup", tappedIndex: 1)
@@ -108,12 +110,85 @@ struct SectionScopeTests {
     #expect(ResolvedTrack(path: "/p", title: "P").normalizedSections == nil)
   }
 
+  // MARK: - Restore
+
+  private func restore(
+    _ sections: [Section], _ path: String, _ restored: Track, stored: [Track] = [], insertGone: Bool = true,
+  ) -> SectionScope.RestoreQueue {
+    SectionScope.restoreQueue(
+      in: sections, path: path, track: restored, stored: stored, insertGone: insertGone, singleTrack: false,
+    )
+  }
+
+  /// The case a restore gives, by name: the type is not `Equatable`, since the Nitro `Track` is not.
+  private func outcome(_ result: SectionScope.RestoreQueue) -> String {
+    switch result {
+    case .queue: "queue"
+    case .refused: "refused"
+    case .unavailable: "unavailable"
+    }
+  }
+
+  private func restoreQueue(
+    _ sections: [Section], _ path: String, _ restored: Track, stored: [Track] = [],
+  ) -> ([String?], Int)? {
+    guard case let .queue(tracks, selectedIndex) = restore(sections, path, restored, stored: stored) else { return nil }
+    return (tracks.map(\.src), selectedIndex)
+  }
+
+  @Test func aRestoreInsertsAGoneTrackIntoTheSectionSharingMostOfItsStoredQueue() {
+    // Tapped as [A: a0 a1 gone] [B: b0 b1]: its stamped index 2 is b0's on the page without it.
+    let page = [section("A", [track("a0"), track("a1")]), section("B", [track("b0"), track("b1")])]
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "gone", index: 2)
+    let stored = [track("a0"), track("a1"), track("gone")]
+    #expect(restoreQueue(page, path, track("gone"), stored: stored)?.0 == ["gone", "a0", "a1"])
+  }
+
+  @Test func aRestoreOfAGoneTrackThatWasLastOnThePageUsesTheLastSection() {
+    let page = [section("A", [track("a0")]), section("B", [track("b0"), track("b1")])]
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "gone", index: 3)
+    #expect(restoreQueue(page, path, track("gone"))?.0 == ["gone", "b0", "b1"])
+  }
+
+  @Test func aRestoreOfATrackThePageNowDisablesIsRefused() {
+    let page = [section("First", [track("a"), Track(id: "off", src: "off", disabled: true)])]
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "off", index: 1)
+    #expect(outcome(restore(page, path, track("off", id: "off"))) == "refused")
+  }
+
+  @Test func aRestoreOfATrackThePageHoldsEnabledButUnplayableFallsBack() {
+    let page = [section("First", [track("a"), Track(id: "nosrc", path: "/nosrc")])]
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "nosrc", index: 1)
+    #expect(outcome(restore(page, path, track("nosrc", id: "nosrc"))) == "unavailable")
+  }
+
+  @Test func aLinkedPageWithoutTheTrackLeavesItToTheOrigin() {
+    let page = [section("A", [track("a0")])]
+    let path = BrowserPathHelper.build(parentPath: "/linked", trackId: "gone", index: 0)
+    #expect(outcome(restore(page, path, track("gone"), insertGone: false)) == "unavailable")
+  }
+
+  @Test func aRestoreOfATrackStillOnThePageQueuesItAsATapWould() {
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "x", index: 1)
+    let restored = restoreQueue(sections, path, track("x"))
+    #expect(restored?.0 == ["dup", "x"])
+    #expect(restored?.1 == 1)
+  }
+
+  @Test func withoutAStoredQueueARestoreInsertsAGoneTrackIntoTheSectionItsIndexFallsIn() {
+    let path = BrowserPathHelper.build(parentPath: "/p", trackId: "gone", index: 3)
+    let restored = restoreQueue(sections, path, track("gone"))
+    #expect(restored?.0 == ["gone", "y", "dup", "z"])
+    #expect(restored?.1 == 0)
+  }
+
   // MARK: - Queue
 
   private func queue(_ sections: [Section], _ path: String, singleTrack: Bool = false) -> ([String?], Int)? {
-    SectionScope.queue(in: sections, path: path, singleTrack: singleTrack).map { ($0.tracks.map(\.src), $0.selectedIndex) }
+    (try? SectionScope.queue(in: sections, path: path, singleTrack: singleTrack))?.map { ($0.tracks.map(\.src), $0.selectedIndex) }
   }
 
+  /// @canon spec-a-tap-queues-the-playable-tracks-of-its-section
   @Test func queuesThePlayableTracksOfTheTappedSection() {
     let page = [
       section("First", [track("a"), Track(id: "off", src: "off", disabled: true), Track(path: "/browse"), track("b")]),
@@ -125,6 +200,14 @@ struct SectionScopeTests {
     #expect(result?.1 == 1)
   }
 
+  @Test func aStaleStampQueuesTheSectionHoldingTheTrackEnabled() {
+    let page = [section(nil, [Track(src: "x", disabled: true)]), section(nil, [track("x"), track("y")])]
+    let result = queue(page, "/p?__trackId=x&__index=2")
+    #expect(result?.0 == ["x", "y"])
+    #expect(result?.1 == 0)
+  }
+
+  /// @canon spec-the-tapped-position-picks-the-copy-of-a-duplicate
   @Test func thePinnedCopyIsTheSelectedOne() {
     let page = [section(nil, [track("a"), track("b"), track("a")])]
     #expect(queue(page, "/p?__trackId=a&__index=2")?.1 == 2)

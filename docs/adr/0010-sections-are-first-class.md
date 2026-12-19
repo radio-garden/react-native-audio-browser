@@ -82,7 +82,7 @@ Decisions, each with its reason:
   path. Rendering may truncate what is _visible_ (CarPlay fits a
   width-dependent number of tiles per row and exposes no way to query it);
   it never changes what _plays_.
-- **The per-section queue policy stays deferred.** It is additive — an
+- **The per-section queue policy stays deferred.** _(Its `'path'` value landed in ADR 0015.)_ It is additive — an
   optional field lands compatibly at any time, even post-ship — so it does
   not spend this migration's breaking-change window. ADR 0006's discipline
   holds: the knob arrives when a surface actually varies.
@@ -206,8 +206,10 @@ in either wrap mode — and on `'condensed'` (see
 never adds words to the section.
 
 On Android Auto, the browsable row appended to a section with a `path` takes
-its title from the global `viewMoreTitle` browser option ("View more" by
-default), not from anything on the section. See the `Section.path` docs in
+the section's title, which the car uses to head the page the row opens, and
+the global `viewMoreTitle` browser option ("View more" by default) as its
+subtitle; an untitled section's row takes `viewMoreTitle` as its title. See
+the `Section.path` docs in
 [`src/types/browser-nodes.ts`](../../src/types/browser-nodes.ts) and the
 Sections entry in the
 [Android Auto guide](../../website/guide/android-auto.md).

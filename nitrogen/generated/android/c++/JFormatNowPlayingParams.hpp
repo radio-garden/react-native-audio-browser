@@ -24,6 +24,7 @@
 #include "JImageSource.hpp"
 #include "JPlaybackError.hpp"
 #include "JPlaybackErrorKind.hpp"
+#include "JPlaybackState.hpp"
 #include "JStallReason.hpp"
 #include "JStyleDisplay.hpp"
 #include "JTimedMetadata.hpp"
@@ -33,6 +34,7 @@
 #include "JVariant_String_ArtworkVariants.hpp"
 #include "PlaybackError.hpp"
 #include "PlaybackErrorKind.hpp"
+#include "PlaybackState.hpp"
 #include "StallReason.hpp"
 #include "StyleDisplay.hpp"
 #include "TimedMetadata.hpp"
@@ -69,6 +71,8 @@ namespace margelo::nitro::audiobrowser {
       jni::local_ref<JTimedMetadata> timedMetadata = this->getFieldValue(fieldTimedMetadata);
       static const auto fieldPlayWhenReady = clazz->getField<jboolean>("playWhenReady");
       jboolean playWhenReady = this->getFieldValue(fieldPlayWhenReady);
+      static const auto fieldState = clazz->getField<JPlaybackState>("state");
+      jni::local_ref<JPlaybackState> state = this->getFieldValue(fieldState);
       static const auto fieldStalled = clazz->getField<JStallReason>("stalled");
       jni::local_ref<JStallReason> stalled = this->getFieldValue(fieldStalled);
       static const auto fieldError = clazz->getField<JPlaybackError>("error");
@@ -77,6 +81,7 @@ namespace margelo::nitro::audiobrowser {
         track->toCpp(),
         timedMetadata != nullptr ? std::make_optional(timedMetadata->toCpp()) : std::nullopt,
         static_cast<bool>(playWhenReady),
+        state->toCpp(),
         stalled != nullptr ? std::make_optional(stalled->toCpp()) : std::nullopt,
         error != nullptr ? std::make_optional(error->toCpp()) : std::nullopt
       );
@@ -88,7 +93,7 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JFormatNowPlayingParams::javaobject> fromCpp(const FormatNowPlayingParams& value) {
-      using JSignature = JFormatNowPlayingParams(jni::alias_ref<JTrack>, jni::alias_ref<JTimedMetadata>, jboolean, jni::alias_ref<JStallReason>, jni::alias_ref<JPlaybackError>);
+      using JSignature = JFormatNowPlayingParams(jni::alias_ref<JTrack>, jni::alias_ref<JTimedMetadata>, jboolean, jni::alias_ref<JPlaybackState>, jni::alias_ref<JStallReason>, jni::alias_ref<JPlaybackError>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -96,6 +101,7 @@ namespace margelo::nitro::audiobrowser {
         JTrack::fromCpp(value.track),
         value.timedMetadata.has_value() ? JTimedMetadata::fromCpp(value.timedMetadata.value()) : nullptr,
         value.playWhenReady,
+        JPlaybackState::fromCpp(value.state),
         value.stalled.has_value() ? JStallReason::fromCpp(value.stalled.value()) : nullptr,
         value.error.has_value() ? JPlaybackError::fromCpp(value.error.value()) : nullptr
       );

@@ -29,6 +29,9 @@ data class FormatNowPlayingParams(
   val playWhenReady: Boolean,
   @DoNotStrip
   @Keep
+  val state: PlaybackState,
+  @DoNotStrip
+  @Keep
   val stalled: StallReason?,
   @DoNotStrip
   @Keep
@@ -42,6 +45,7 @@ data class FormatNowPlayingParams(
     return Objects.deepEquals(this.track, other.track)
       && Objects.deepEquals(this.timedMetadata, other.timedMetadata)
       && Objects.deepEquals(this.playWhenReady, other.playWhenReady)
+      && Objects.deepEquals(this.state, other.state)
       && Objects.deepEquals(this.stalled, other.stalled)
       && Objects.deepEquals(this.error, other.error)
   }
@@ -51,6 +55,7 @@ data class FormatNowPlayingParams(
       track,
       timedMetadata,
       playWhenReady,
+      state,
       stalled,
       error
     ).contentDeepHashCode()
@@ -64,8 +69,8 @@ data class FormatNowPlayingParams(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(track: Track, timedMetadata: TimedMetadata?, playWhenReady: Boolean, stalled: StallReason?, error: PlaybackError?): FormatNowPlayingParams {
-      return FormatNowPlayingParams(track, timedMetadata, playWhenReady, stalled, error)
+    private fun fromCpp(track: Track, timedMetadata: TimedMetadata?, playWhenReady: Boolean, state: PlaybackState, stalled: StallReason?, error: PlaybackError?): FormatNowPlayingParams {
+      return FormatNowPlayingParams(track, timedMetadata, playWhenReady, state, stalled, error)
     }
   }
 }

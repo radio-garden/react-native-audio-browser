@@ -35,6 +35,8 @@ namespace margelo::nitro::audiobrowser { struct SectionStyle; }
 namespace margelo::nitro::audiobrowser { enum class GridTile; }
 // Forward declaration of `Section` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Section; }
+// Forward declaration of `SectionQueue` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class SectionQueue; }
 // Forward declaration of `CarPlaySiriListButtonPosition` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class CarPlaySiriListButtonPosition; }
 // Forward declaration of `NavigationErrorEvent` to properly resolve imports.
@@ -79,16 +81,20 @@ namespace margelo::nitro::audiobrowser { struct TrackLoadEvent; }
 namespace margelo::nitro::audiobrowser { struct FormatNavigationErrorParams; }
 // Forward declaration of `NavigationErrorKind` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class NavigationErrorKind; }
+// Forward declaration of `FindTrackParams` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FindTrackParams; }
 // Forward declaration of `GateDecision` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct GateDecision; }
 // Forward declaration of `NativeGateRequest` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `Gate` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Gate; }
-// Forward declaration of `GateReason` to properly resolve imports.
-namespace margelo::nitro::audiobrowser { enum class GateReason; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `GateEvent` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct GateEvent; }
+// Forward declaration of `GateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class GateReason; }
 // Forward declaration of `ChapterMetadata` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `TrackMetadata` to properly resolve imports.
@@ -169,6 +175,10 @@ namespace margelo::nitro::audiobrowser { struct BatteryWarningPendingChangedEven
 namespace margelo::nitro::audiobrowser { struct BatteryOptimizationStatusChangedEvent; }
 // Forward declaration of `BatteryOptimizationStatus` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class BatteryOptimizationStatus; }
+// Forward declaration of `FailedRequestCount` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FailedRequestCount; }
+// Forward declaration of `FailedRequestKind` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class FailedRequestKind; }
 // Forward declaration of `Progress` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Progress; }
 // Forward declaration of `NativeSetupPlayerOptions` to properly resolve imports.
@@ -246,6 +256,8 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JGridTile.hpp"
 #include "Section.hpp"
 #include "JSection.hpp"
+#include "SectionQueue.hpp"
+#include "JSectionQueue.hpp"
 #include "CarPlaySiriListButtonPosition.hpp"
 #include "JCarPlaySiriListButtonPosition.hpp"
 #include "JFunc_void_std__vector_Track_.hpp"
@@ -267,6 +279,10 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include <NitroModules/Promise.hpp>
 #include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_RequestConfig_____RequestConfig_std__optional_std__unordered_map_std__string__std__string__.hpp"
 #include <NitroModules/JPromise.hpp>
+#include <exception>
+#include <stdexcept>
+#include <jsi/jsi.h>
+#include "JavaError.hpp"
 #include "JRequestConfig.hpp"
 #include "JFunc_std__shared_ptr_Promise_RequestConfig___RequestConfig_std__optional_std__unordered_map_std__string__std__string__.hpp"
 #include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_TransformableRequestConfig____.hpp"
@@ -311,6 +327,9 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JFormatNavigationErrorParams.hpp"
 #include "NavigationErrorKind.hpp"
 #include "JNavigationErrorKind.hpp"
+#include "FindTrackParams.hpp"
+#include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams.hpp"
+#include "JFindTrackParams.hpp"
 #include "GateDecision.hpp"
 #include "NativeGateRequest.hpp"
 #include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_GateDecision_____NativeGateRequest.hpp"
@@ -318,11 +337,13 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "Gate.hpp"
 #include "JGate.hpp"
 #include "JNativeGateRequest.hpp"
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "NativeGateReason.hpp"
+#include "JNativeGateReason.hpp"
 #include "GateEvent.hpp"
 #include "JFunc_void_GateEvent.hpp"
 #include "JGateEvent.hpp"
+#include "GateReason.hpp"
+#include "JGateReason.hpp"
 #include "JFunc_void_bool.hpp"
 #include "ChapterMetadata.hpp"
 #include "JFunc_void_std__vector_ChapterMetadata_.hpp"
@@ -436,6 +457,10 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JBatteryOptimizationStatusChangedEvent.hpp"
 #include "BatteryOptimizationStatus.hpp"
 #include "JBatteryOptimizationStatus.hpp"
+#include "FailedRequestCount.hpp"
+#include "JFailedRequestCount.hpp"
+#include "FailedRequestKind.hpp"
+#include "JFailedRequestKind.hpp"
 #include "Progress.hpp"
 #include "JProgress.hpp"
 #include "NativeSetupPlayerOptions.hpp"
@@ -467,7 +492,7 @@ namespace margelo::nitro::audiobrowser { struct RemoteOutputsOptions; }
 #include "JNitroIOSUpdateOptions.hpp"
 #include "NowPlayingUpdate.hpp"
 #include "FormatNowPlayingParams.hpp"
-#include "JFunc_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams.hpp"
+#include "JFunc_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams.hpp"
 #include "JNowPlayingUpdate.hpp"
 #include "JFormatNowPlayingParams.hpp"
 #include "StallReason.hpp"
@@ -1500,8 +1525,7 @@ namespace margelo::nitro::audiobrowser {
         }(__result));
       });
       __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-        jni::JniException __jniError(__throwable);
-        __promise->reject(std::make_exception_ptr(__jniError));
+        __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
       });
       return __promise;
     }();
@@ -1542,9 +1566,32 @@ namespace margelo::nitro::audiobrowser {
       return __array;
     }(favorites));
   }
-  void JHybridAudioBrowserSpec::setGate(const std::optional<Gate>& gate, bool hasResolver) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JGate> /* gate */, jboolean /* hasResolver */)>("setGate");
-    method(_javaPart, gate.has_value() ? JGate::fromCpp(gate.value()) : nullptr, hasResolver);
+  std::vector<FailedRequestCount> JHybridAudioBrowserSpec::takeRequestsFailedBeforeRegistration() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JArrayClass<JFailedRequestCount>>()>("takeRequestsFailedBeforeRegistration");
+    auto __result = method(_javaPart);
+    return [&](auto&& __input) {
+      size_t __size = __input->size();
+      std::vector<FailedRequestCount> __vector;
+      __vector.reserve(__size);
+      for (size_t __i = 0; __i < __size; __i++) {
+        auto __element = __input->getElement(__i);
+        __vector.push_back(__element->toCpp());
+      }
+      return __vector;
+    }(__result);
+  }
+  void JHybridAudioBrowserSpec::setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JGate> /* gate */, jni::alias_ref<jni::JArrayClass<JNativeGateReason>> /* resolves */)>("setGate");
+    method(_javaPart, gate.has_value() ? JGate::fromCpp(gate.value()) : nullptr, [&](auto&& __input) {
+      size_t __size = __input.size();
+      jni::local_ref<jni::JArrayClass<JNativeGateReason>> __array = jni::JArrayClass<JNativeGateReason>::newArray(__size);
+      for (size_t __i = 0; __i < __size; __i++) {
+        const auto& __element = __input[__i];
+        auto __elementJni = JNativeGateReason::fromCpp(__element);
+        __array->setElement(__i, *__elementJni);
+      }
+      return __array;
+    }(resolves));
   }
   void JHybridAudioBrowserSpec::clearGate() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("clearGate");
@@ -1564,11 +1611,14 @@ namespace margelo::nitro::audiobrowser {
         __promise->resolve();
       });
       __result->cthis()->addOnRejectedListener([=](const jni::alias_ref<jni::JThrowable>& __throwable) {
-        jni::JniException __jniError(__throwable);
-        __promise->reject(std::make_exception_ptr(__jniError));
+        __promise->reject(std::make_exception_ptr(JavaError(__throwable)));
       });
       return __promise;
     }();
+  }
+  void JHybridAudioBrowserSpec::clearPersistedSession() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void()>("clearPersistedSession");
+    method(_javaPart);
   }
   void JHybridAudioBrowserSpec::updateOptions(const NativeUpdateOptions& options) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JNativeUpdateOptions> /* options */)>("updateOptions");

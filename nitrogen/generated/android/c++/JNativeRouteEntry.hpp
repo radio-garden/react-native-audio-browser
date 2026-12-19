@@ -53,6 +53,7 @@
 #include "JSearchMode.hpp"
 #include "JSearchParams.hpp"
 #include "JSection.hpp"
+#include "JSectionQueue.hpp"
 #include "JSectionStyle.hpp"
 #include "JStyleDisplay.hpp"
 #include "JTrack.hpp"
@@ -61,6 +62,7 @@
 #include "JTransformableRequestConfig.hpp"
 #include "JVariant_ResolvedTrack_BrowseError_Promise_BrowseResult_.hpp"
 #include "JVariant_String_ArtworkVariants.hpp"
+#include "JavaError.hpp"
 #include "MediaReference.hpp"
 #include "MediaRequestConfig.hpp"
 #include "MediaTransformParams.hpp"
@@ -69,6 +71,7 @@
 #include "SearchMode.hpp"
 #include "SearchParams.hpp"
 #include "Section.hpp"
+#include "SectionQueue.hpp"
 #include "SectionStyle.hpp"
 #include "StyleDisplay.hpp"
 #include "Track.hpp"
@@ -78,8 +81,11 @@
 #include <NitroModules/JNICallable.hpp>
 #include <NitroModules/JPromise.hpp>
 #include <NitroModules/Promise.hpp>
+#include <exception>
 #include <functional>
+#include <jsi/jsi.h>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <variant>

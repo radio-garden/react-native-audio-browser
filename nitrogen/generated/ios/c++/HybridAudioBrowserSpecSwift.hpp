@@ -40,6 +40,8 @@ namespace margelo::nitro::audiobrowser { struct SectionStyle; }
 namespace margelo::nitro::audiobrowser { enum class GridTile; }
 // Forward declaration of `Section` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Section; }
+// Forward declaration of `SectionQueue` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class SectionQueue; }
 // Forward declaration of `CarPlaySiriListButtonPosition` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class CarPlaySiriListButtonPosition; }
 // Forward declaration of `NavigationErrorEvent` to properly resolve imports.
@@ -84,16 +86,20 @@ namespace margelo::nitro::audiobrowser { struct TrackLoadEvent; }
 namespace margelo::nitro::audiobrowser { struct FormatNavigationErrorParams; }
 // Forward declaration of `NavigationErrorKind` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class NavigationErrorKind; }
+// Forward declaration of `FindTrackParams` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FindTrackParams; }
 // Forward declaration of `GateDecision` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct GateDecision; }
 // Forward declaration of `NativeGateRequest` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `Gate` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct Gate; }
-// Forward declaration of `GateReason` to properly resolve imports.
-namespace margelo::nitro::audiobrowser { enum class GateReason; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `GateEvent` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct GateEvent; }
+// Forward declaration of `GateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class GateReason; }
 // Forward declaration of `ChapterMetadata` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `TrackMetadata` to properly resolve imports.
@@ -174,6 +180,10 @@ namespace margelo::nitro::audiobrowser { struct BatteryWarningPendingChangedEven
 namespace margelo::nitro::audiobrowser { struct BatteryOptimizationStatusChangedEvent; }
 // Forward declaration of `BatteryOptimizationStatus` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { enum class BatteryOptimizationStatus; }
+// Forward declaration of `FailedRequestCount` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FailedRequestCount; }
+// Forward declaration of `FailedRequestKind` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class FailedRequestKind; }
 // Forward declaration of `NativeSetupPlayerOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeSetupPlayerOptions; }
 // Forward declaration of `NativeAndroidSetupOptions` to properly resolve imports.
@@ -233,6 +243,7 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include "SectionStyle.hpp"
 #include "GridTile.hpp"
 #include "Section.hpp"
+#include "SectionQueue.hpp"
 #include "CarPlaySiriListButtonPosition.hpp"
 #include "NavigationErrorEvent.hpp"
 #include "NavigationError.hpp"
@@ -256,11 +267,13 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include "TrackLoadEvent.hpp"
 #include "FormatNavigationErrorParams.hpp"
 #include "NavigationErrorKind.hpp"
+#include "FindTrackParams.hpp"
 #include "GateDecision.hpp"
 #include "NativeGateRequest.hpp"
 #include "Gate.hpp"
-#include "GateReason.hpp"
+#include "NativeGateReason.hpp"
 #include "GateEvent.hpp"
+#include "GateReason.hpp"
 #include "ChapterMetadata.hpp"
 #include "TrackMetadata.hpp"
 #include "TimedMetadata.hpp"
@@ -302,6 +315,8 @@ namespace margelo::nitro::audiobrowser { struct Progress; }
 #include "BatteryWarningPendingChangedEvent.hpp"
 #include "BatteryOptimizationStatusChangedEvent.hpp"
 #include "BatteryOptimizationStatus.hpp"
+#include "FailedRequestCount.hpp"
+#include "FailedRequestKind.hpp"
 #include "NativeSetupPlayerOptions.hpp"
 #include "NativeAndroidSetupOptions.hpp"
 #include "AndroidAudioOffloadSettings.hpp"
@@ -831,8 +846,16 @@ namespace margelo::nitro::audiobrowser {
         std::rethrow_exception(__result.error());
       }
     }
-    inline void setGate(const std::optional<Gate>& gate, bool hasResolver) override {
-      auto __result = _swiftPart.setGate(gate, std::forward<decltype(hasResolver)>(hasResolver));
+    inline std::vector<FailedRequestCount> takeRequestsFailedBeforeRegistration() override {
+      auto __result = _swiftPart.takeRequestsFailedBeforeRegistration();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+      auto __value = std::move(__result.value());
+      return __value;
+    }
+    inline void setGate(const std::optional<Gate>& gate, const std::vector<NativeGateReason>& resolves) override {
+      auto __result = _swiftPart.setGate(gate, resolves);
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }
@@ -858,6 +881,12 @@ namespace margelo::nitro::audiobrowser {
       }
       auto __value = std::move(__result.value());
       return __value;
+    }
+    inline void clearPersistedSession() override {
+      auto __result = _swiftPart.clearPersistedSession();
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
     }
     inline void updateOptions(const NativeUpdateOptions& options) override {
       auto __result = _swiftPart.updateOptions(std::forward<decltype(options)>(options));

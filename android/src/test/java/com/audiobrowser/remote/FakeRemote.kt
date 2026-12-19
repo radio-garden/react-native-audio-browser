@@ -142,6 +142,9 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
   var item: MediaItem? = null
   var positionMs = 0L
   var durationMs = C.TIME_UNSET
+  var speed = 1f
+  /** Overrides the position of every state, earlier ones too, until a load or a seek. */
+  private var quietPositionMs: Long? = null
   var intent = false
   var readiness = STATE_IDLE
   var volume = 10
@@ -150,6 +153,12 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
   val loads = mutableListOf<SentLoad>()
   val seeks = mutableListOf<Long>()
   val intents = mutableListOf<Boolean>()
+
+  /**
+   * While set, loads, play intents and stops are dropped, as a suspended session's player drops
+   * them.
+   */
+  var unreachable = false
 
   /** While set, a load is held back from the reported state until [catchUp], as a receiver lags. */
   var lagging = false
@@ -171,6 +180,11 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
 
   fun update() = invalidateState()
 
+  /** Moves the position without an event, as a speaker's poll finds a seek made elsewhere. */
+  fun positionQuietly(positionMs: Long) {
+    quietPositionMs = positionMs
+  }
+
   /** Reports a stream title for whatever it plays, as a receiver's poll does; a load clears it. */
   fun title(title: String) {
     metadata = Metadata(0, IcyInfo(title.toByteArray(), title, null))
@@ -186,9 +200,10 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
         }
       )
       .setCurrentMediaItemIndex(if (item == null) C.INDEX_UNSET else 0)
-      .setContentPositionMs(positionMs)
+      .setContentPositionMs(positionMs.let { at -> PositionSupplier { quietPositionMs ?: at } })
       .setPlayWhenReady(intent, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
       .setPlaybackState(if (item == null) STATE_IDLE else readiness)
+      .setPlaybackParameters(PlaybackParameters(speed))
       .setDeviceInfo(DEVICE_INFO)
       .setDeviceVolume(volume)
       .apply { metadata?.let(::setTimedMetadata) }
@@ -200,17 +215,20 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
     startPositionMs: Long,
   ): ListenableFuture<*> {
     val loaded = mediaItems.single()
+    if (unreachable) return done()
     loads += SentLoad(loaded, startPositionMs, intent)
     // A fresh uid makes a reload of the same item a new playlist entry to listeners.
     uid = Any()
     metadata = null
     positionMs = if (startPositionMs == C.TIME_UNSET) 0 else startPositionMs
+    quietPositionMs = null
     readiness = STATE_READY
     if (lagging) held = loaded else item = loaded
     return done()
   }
 
   override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+    if (unreachable) return done()
     intent = playWhenReady
     intents += playWhenReady
     return done()
@@ -219,6 +237,7 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
   override fun handlePrepare(): ListenableFuture<*> = done()
 
   override fun handleStop(): ListenableFuture<*> {
+    if (unreachable) return done()
     readiness = STATE_IDLE
     stops++
     return done()
@@ -231,6 +250,7 @@ internal class FakeReceiver(looper: Looper) : SimpleBasePlayer(looper) {
   ): ListenableFuture<*> {
     seeks += positionMs
     this.positionMs = positionMs
+    quietPositionMs = null
     return done()
   }
 
@@ -262,6 +282,11 @@ internal class FakeRemote(private val looper: Looper) : RemotePlayback {
   override val isSessionAvailable: Boolean
     get() = receiver != null
 
+  private var suspended = false
+
+  override val isSuspended: Boolean
+    get() = suspended
+
   override fun setListener(listener: RemotePlayback.Listener?) {
     this.listener = listener
   }
@@ -284,6 +309,20 @@ internal class FakeRemote(private val looper: Looper) : RemotePlayback {
 
   fun endSession() {
     receiver = null
+    suspended = false
+    listener?.onSessionChanged()
+  }
+
+  /** Keeps the session out of reach: [player] drops what is sent to it and plays on. */
+  fun suspendSession() {
+    suspended = true
+    player.unreachable = true
+    listener?.onSessionChanged()
+  }
+
+  fun resumeSession() {
+    suspended = false
+    player.unreachable = false
     listener?.onSessionChanged()
   }
 

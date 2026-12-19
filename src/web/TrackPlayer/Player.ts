@@ -76,7 +76,7 @@ interface ShakaBufferingEvent extends CustomEvent {
 }
 
 export class Player {
-  protected hasInitialized = false
+  private setup?: Promise<void>
   protected element?: HTMLMediaElement
   protected player?: shaka.Player
   protected _current?: Track = undefined
@@ -84,7 +84,6 @@ export class Player {
   protected _state: Playback = { state: State.None }
   protected _isStopped = false
   protected _loadInProgress = false
-  protected _pendingSeek: number | undefined
   /**
    * Headers for the track currently loaded, applied by the request filter
    * installed in `setupPlayer`. On the instance rather than per request so the
@@ -138,8 +137,15 @@ export class Player {
     if (typeof window === 'undefined') return
     // Re-setup reconfigures: web has no construction-bound engine options, so
     // there's nothing to rebuild — the caller re-applies options/state on top.
-    if (this.hasInitialized === true) return
+    // Overlapping calls share the one build; a failed build can be retried.
+    this.setup ??= this.buildPlayer().catch((error: unknown) => {
+      this.setup = undefined
+      throw error
+    })
+    await this.setup
+  }
 
+  private async buildPlayer(): Promise<void> {
     const shaka = (await import('shaka-player/dist/shaka-player.compiled'))
       .default
     // Install built-in polyfills to patch browser incompatibilities.
@@ -158,14 +164,16 @@ export class Player {
       throw new Error('Browser not supported.')
     }
 
-    // build dom element and attach shaka-player
+    // build dom element and attach shaka-player before appending so a failed
+    // attach() does not leak an orphaned <audio> element into the DOM.
     const element = document.createElement('audio')
     element.setAttribute('id', 'react-native-audio-browser')
-    document.body.appendChild(element)
-    this.element = element
 
     const player = new shaka.Player()
     await player.attach(element)
+
+    document.body.appendChild(element)
+    this.element = element
     this.player = player
 
     // Apply the media config's headers to Shaka's requests, as native does to
@@ -196,8 +204,19 @@ export class Player {
       // is meaningful — reporting `paused` first flashes a state Android never
       // reports, mid-queue or at the true end.
       if (element.ended) return
+      // A `play()` that overtook this event owns the intent.
+      if (element.paused) this.followElement(false)
       this.dispatch({ type: 'paused', hasAsset: this.current !== undefined })
     })
+    element.addEventListener('play', () => {
+      // A `pause()` that overtook this event owns the intent.
+      if (!element.paused) this.followElement(true)
+    })
+    // `emptied` stands in for the duration going back to NaN on a new load,
+    // which fires no `durationchange`.
+    for (const type of ['durationchange', 'ratechange', 'seeked', 'emptied']) {
+      element.addEventListener(type, () => this.onPlaybackClockChanged())
+    }
 
     player.addEventListener('loading', () => {
       this.dispatch({ type: 'trackLoading' })
@@ -230,9 +249,13 @@ export class Player {
     if (__DEV__) {
       window.rnab = this.player
     }
-
-    this.hasInitialized = true
   }
+
+  /**
+   * The element's duration or rate changed, or its position jumped: whatever
+   * extrapolates the position from an earlier reading is now wrong.
+   */
+  protected onPlaybackClockChanged(): void {}
 
   /**
    * Routes a racy element/Shaka observation through the state machine. The
@@ -378,7 +401,6 @@ export class Player {
 
     if (!playbackSrc) {
       this._loadInProgress = false
-      this._pendingSeek = undefined
       const error: PlaybackError = {
         kind: 'unplayable',
         code: 'invalid_track',
@@ -399,9 +421,11 @@ export class Player {
         onLoaded?.(track)
 
         // Execute any pending seek that arrived during loading
-        if (this._pendingSeek !== undefined) {
-          this.requireElement().currentTime = this._pendingSeek
-          this._pendingSeek = undefined
+        if (attempt.pendingSeek !== undefined) {
+          const element = this.requireElement()
+          const { position = element.currentTime, offset } = attempt.pendingSeek
+          element.currentTime = position + offset
+          attempt.pendingSeek = undefined
         }
 
         // Auto-play if playWhenReady is true
@@ -412,12 +436,14 @@ export class Player {
       .catch((err: unknown) => {
         if (!attempt.isCurrent) return
         this._loadInProgress = false
-        this._pendingSeek = undefined
         this.onError(this.toNormalizedError(err))
       })
   }
 
-  public stop(onComplete?: () => void): void {
+  protected halt(
+    state: typeof State.Stopped | typeof State.None,
+    onComplete?: () => void
+  ): void {
     const player = this.requirePlayer()
 
     // Whatever was loading no longer owns the player: its continuations, at
@@ -430,9 +456,8 @@ export class Player {
     this.rememberResumePosition()
     this._isStopped = true
     this._loadInProgress = false
-    this._pendingSeek = undefined
     this.playWhenReady = false
-    this.state = { state: State.Stopped }
+    this.state = { state }
 
     player
       .unload()
@@ -441,6 +466,10 @@ export class Player {
         console.error('Error unloading player:', err)
         onComplete?.() // Still call onComplete so callers aren't left hanging
       })
+  }
+
+  public stop(onComplete?: () => void): void {
+    this.halt(State.Stopped, onComplete)
   }
 
   /**
@@ -478,11 +507,30 @@ export class Player {
   }
 
   /**
+   * Web's equivalent of ExoPlayer's STATE_IDLE: stopped or failed, so no
+   * playable source is attached.
+   */
+  protected get isIdle(): boolean {
+    return this._isStopped || this.state.state === State.Error
+  }
+
+  /**
+   * Swaps the current track for an updated copy of itself. Not a transition:
+   * the remembered resume position moves to the copy.
+   */
+  protected replaceCurrent(track: Track): void {
+    if (this._resume && this._resume.track === this.current) {
+      this._resume = { ...this._resume, track }
+    }
+    this.current = track
+  }
+
+  /**
    * Android's `prepare()`, which both `play()` and `retry()` call.
    *
-   * It early-returns unless ExoPlayer is STATE_IDLE, so it reconnects after an
-   * error or a stop and never re-buffers a healthy stream; `error`/`_isStopped`
-   * is web's equivalent of idle. Re-preparing re-resolves the URL, which is the
+   * It early-returns unless ExoPlayer is STATE_IDLE ({@link isIdle}), so it
+   * reconnects after an error or a stop and never re-buffers a healthy stream.
+   * Re-preparing re-resolves the URL, which is the
    * whole point — a signed URL or token may have expired since the failure, and
    * replaying the cached one just fails again. iOS says the same thing in its
    * own `retry()`: "Re-resolve rather than replay the cached URL".
@@ -492,7 +540,7 @@ export class Player {
    */
   protected reprepare(): boolean {
     if (!this.current) return false
-    if (this.state.state !== State.Error && !this._isStopped) return false
+    if (!this.isIdle) return false
 
     // Not for live: `currentTime` there is elapsed time on a connection that no
     // longer exists, and a fresh connection already *is* the live edge. Seeking
@@ -543,6 +591,27 @@ export class Player {
 
     this.playWhenReady = false
     this.dispatch({ type: 'paused', hasAsset: this.current !== undefined })
+  }
+
+  /**
+   * Sets the intent to what the element did, so a pause or resume that
+   * something else made (the browser, page code) is followed, as an
+   * interruption is on iOS. `play()` and `pause()` set the intent before they
+   * touch the element, so their own events change nothing.
+   *
+   * The intent stands, in both directions, while a load is in flight, after an
+   * error and after `stop()`: there the element is being emptied, and nothing
+   * it does is a pause or resume of the track.
+   */
+  private followElement(playing: boolean): void {
+    if (
+      this._loadInProgress ||
+      this._isStopped ||
+      this.state.state === State.Error
+    ) {
+      return
+    }
+    this.playWhenReady = playing
   }
 
   /**
@@ -617,8 +686,11 @@ export class Player {
   }
 
   public seekBy(offset: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = (this._pendingSeek ?? 0) + offset
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = {
+        position: this._attempt.pendingSeek?.position,
+        offset: (this._attempt.pendingSeek?.offset ?? 0) + offset
+      }
       return
     }
     const element = this.requireElement()
@@ -626,8 +698,8 @@ export class Player {
   }
 
   public seekTo(seconds: number): void {
-    if (this._loadInProgress) {
-      this._pendingSeek = seconds
+    if (this._loadInProgress && this._attempt) {
+      this._attempt.pendingSeek = { position: seconds, offset: 0 }
       return
     }
     const element = this.requireElement()
@@ -650,7 +722,11 @@ export class Player {
 
   public setVolume(volume: number): void {
     const element = this.requireElement()
-    element.volume = volume
+    if (Number.isNaN(volume)) {
+      console.error('setVolume ignored a NaN level')
+      return
+    }
+    element.volume = Math.min(1, Math.max(0, volume))
   }
 
   public getVolume(): number {

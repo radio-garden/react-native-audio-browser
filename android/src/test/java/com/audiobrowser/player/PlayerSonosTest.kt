@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.media3.common.Player as MediaPlayer
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.sonos.SonosControl
 import com.audiobrowser.sonos.SonosDevice
@@ -17,10 +18,10 @@ import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.TimedMetadata
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,7 +29,6 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** A Sonos room selected in the Output Switcher, played through the player's remote switch. */
@@ -91,6 +91,7 @@ class PlayerSonosTest {
       RuntimeEnvironment.getApplication(),
       castRemote = { _, _ -> null },
       sonosRemote = { context, scope -> SonosRemote(context, scope, controlOf = { room }) },
+      remoteResolveContext = EmptyCoroutineContext,
     )
   private val callbacks = mock(Callbacks::class.java)
 
@@ -131,7 +132,9 @@ class PlayerSonosTest {
     player.playWhenReady = true
 
     // Past the switch's 30 s start timeout.
-    idleUntil("the start timed out", steps = 500) { player.playbackState == PlaybackState.ERROR }
+    idleUntil("the start timed out", timeout = Duration.ofSeconds(10)) {
+      player.playbackState == PlaybackState.ERROR
+    }
   }
 
   @Test
@@ -144,7 +147,10 @@ class PlayerSonosTest {
 
     SonosOutputs.unselect(ROOM)
 
-    idleUntil("the phone playing") { player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE }
+    idleUntil("the phone playing") {
+      player.exoPlayer.playbackState != MediaPlayer.STATE_IDLE &&
+        player.playbackState != PlaybackState.ERROR
+    }
     assertEquals(true, player.exoPlayer.playWhenReady)
     assertNotEquals(PlaybackState.ERROR, player.playbackState)
   }
@@ -206,14 +212,17 @@ class PlayerSonosTest {
    * Advances the main looper 100 ms a step, and sleeps so the background thread the speaker's
    * commands run on can catch up; the speaker is polled every two seconds.
    */
-  private fun idleUntil(what: String, steps: Int = 300, condition: () -> Boolean) {
-    repeat(steps) {
-      shadowOf(looper).idleFor(Duration.ofMillis(100))
-      if (condition()) return
-      Thread.sleep(10)
-    }
-    fail("never $what")
-  }
+  private fun idleUntil(
+    what: String,
+    timeout: Duration = Duration.ofSeconds(5),
+    condition: () -> Boolean,
+  ) =
+    sharedIdleUntil(
+      what,
+      clockStep = Duration.ofMillis(100),
+      timeout = timeout,
+      condition = condition,
+    )
 
   private companion object {
     val ROOM =

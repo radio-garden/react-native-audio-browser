@@ -93,6 +93,7 @@ class RetryLoopCaseTest(private val name: String, private val case: JsonObject) 
       else -> (deadline as JsonPrimitive).long("deadline")
     }
 
+  /** @canon-cases spec/retry-cases.json */
   @Test
   fun runs() {
     for (element in case.getValue("steps").jsonArray) {

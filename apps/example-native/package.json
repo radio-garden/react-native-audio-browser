@@ -13,6 +13,7 @@
     "android:gradle-stop": "cd android && ./gradlew --stop && (pkill -f GradleDaemon || true) && (pkill -f KotlinCompileDaemon || true)",
     "android:ide": "sed -i '' '/^NODE_BINARY=/d' android/local.properties && echo \"NODE_BINARY=$(mise which node 2>/dev/null || command -v node)\" >> android/local.properties && open -a /Applications/Android\\ Studio.app android",
     "android:install-release": "RD=android/app/build/outputs/bundle/release && (rm $RD/app.apks || true) && bundletool build-apks --bundle=$RD/app-release.aab --output=$RD/app.apks && (adb uninstall com.example || true) && bundletool install-apks --apks=$RD/app.apks",
+    "android:lint": "cd android && ./gradlew :react-native-audio-browser:lintDebug",
     "android:logs": "react-native log-android",
     "android:release": "cd android && ./gradlew clean && ./gradlew bundleRelease && cd app/build/outputs/bundle/release && pwd && ls",
     "android:search": "adb -s \"$(scripts/adb-device)\" shell \"am start-foreground-service -a android.media.action.MEDIA_PLAY_FROM_SEARCH -n com.audiobrowserexample/com.audiobrowser.Service --es query '$@'\"",

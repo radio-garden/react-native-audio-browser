@@ -61,6 +61,26 @@ def kotlin_version = getExtOrDefault("kotlinVersion") ?: "1.9.0"
 // Play Services' Cast framework.
 def castEnabled = (getExtOrDefault("castEnabled") ?: "false").toString().toBoolean()
 
+def castSourceDirs = ["src/cast/java", "src/nocast/java", "src/testCast/java"]
+
+tasks.register("ktfmtFormatCast", com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask) {
+  source = files(castSourceDirs)
+  include("**/*.kt")
+}
+
+tasks.register("ktfmtCheckCast", com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask) {
+  source = files(castSourceDirs)
+  include("**/*.kt")
+}
+
+tasks.named("ktfmtFormat") {
+  dependsOn("ktfmtFormatCast")
+}
+
+tasks.named("ktfmtCheck") {
+  dependsOn("ktfmtCheckCast")
+}
+
 android {
   namespace "com.audiobrowser"
 

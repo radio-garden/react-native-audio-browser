@@ -35,6 +35,26 @@ import Testing
   #expect(result == "http://example.com/api/search")
 }
 
+@Test func buildUrlKeepsPathWithColonAfterFirstSlashRelative() {
+  #expect(BrowserPathHelper.buildUrl(baseUrl: "https://api.example.com", path: "/shows/a:b")
+    == "https://api.example.com/shows/a:b")
+  #expect(BrowserPathHelper.buildUrl(baseUrl: "https://api.example.com", path: "shows/a:b")
+    == "https://api.example.com/shows/a:b")
+}
+
+@Test(arguments: [
+  "HTTPS://other.example.com/a.mp3",
+  "content://media/external/audio/media/42",
+  "file:///var/mobile/Containers/Data/Application/x/Documents/a.mp3",
+  "android.resource://com.example.app/raw/chime",
+  "data:image/png;base64,iVBORw0KGgo=",
+  "blob:https://app.example.com/0b1c2d3e",
+  "//cdn.example.com/a.mp3",
+])
+func buildUrlReturnsUrlWithSchemeWithoutBase(url: String) {
+  #expect(BrowserPathHelper.buildUrl(baseUrl: "https://api.example.com", path: url) == url)
+}
+
 // MARK: - appendQuery
 
 @Test func appendQueryAddsParamsWithQuestionMark() {
@@ -107,6 +127,24 @@ import Testing
   #expect(BrowserPathHelper.stripTrackId(url) == "/library")
 }
 
+@Test(arguments: [
+  "/genres/Hip Hop",
+  "/genres/Électro",
+  "/list?tag=c%2B%2B",
+  "/list?sort=a%2Fb",
+  "/list?ids=[1]",
+  "/sale/50%",
+  "/list?x=%E9",
+  "/page#top",
+])
+func buildRoundTripsAParentThatIsNotACanonicalUrl(parent: String) {
+  let identity = "id 1/é"
+  let url = BrowserPathHelper.build(parentPath: parent, trackId: identity, index: 2)
+  #expect(BrowserPathHelper.stripTrackId(url) == parent)
+  #expect(BrowserPathHelper.extractTrackId(url) == identity)
+  #expect(BrowserPathHelper.extractIndex(url) == 2)
+}
+
 // MARK: - extractIndex
 
 @Test func extractIndexReturnsNilWithoutAStampedIndex() {
@@ -174,6 +212,13 @@ import Testing
   #expect(BrowserPathHelper.isSearchPath("/__searchable") == false)
 }
 
+// MARK: - createSearchPath
+
+@Test(arguments: [("rock & roll", "rock%20%26%20roll"), ("a=b", "a%3Db"), ("1+1", "1%2B1")])
+func createSearchPathEscapesQuerySeparators(query: String, encoded: String) {
+  #expect(BrowserPathHelper.createSearchPath(query) == "/__search?q=\(encoded)")
+}
+
 // MARK: - stampingContextualPaths
 
 @Test func stampsPlayableOnlyTracksWithTheirFlatPagePosition() throws {
@@ -199,6 +244,72 @@ import Testing
   let sections = [Section(children: [Track(src: "s.mp3", title: "S")])]
   let stamped = try BrowserPathHelper.stampingContextualPaths(sections, parentPath: "/search?q=jazz")
   #expect(stamped[0].children[0].path == "/search?q=jazz&__trackId=s.mp3&__index=0")
+}
+
+@Test func stampsAPathQueuedPreviewAgainstItsLinkedPage() throws {
+  // Identity alone: an index counted on this page would mean nothing on the linked one.
+  let sections = [
+    Section(children: [Track(src: "top.mp3", title: "Top")]),
+    Section(path: "/recent", queue: .path, children: [Track(src: "a.mp3", title: "A")]),
+  ]
+  let stamped = try BrowserPathHelper.stampingContextualPaths(sections, parentPath: "/home")
+  #expect(stamped.map { $0.children.map(\.path) } == [
+    ["/home?__trackId=top.mp3&__index=0"],
+    ["/recent?__trackId=a.mp3&__from=/home&__fromIndex=1"],
+  ])
+}
+
+@Test(arguments: [nil, ""])
+func stampsAPathQueuedSectionWithoutAPathAgainstThePage(path: String?) throws {
+  let sections = [Section(path: path, queue: .path, children: [Track(src: "a.mp3", title: "A")])]
+  let stamped = try BrowserPathHelper.stampingContextualPaths(sections, parentPath: "/home")
+  #expect(stamped[0].children[0].path == "/home?__trackId=a.mp3&__index=0")
+}
+
+@Test func aPathQueuedPreviewQueuesTheWholeLinkedPageFromTheTappedTrack() throws {
+  let preview = [Section(path: "/recent", queue: .path, children: [
+    Track(src: "a.mp3", title: "A"), Track(src: "b.mp3", title: "B"),
+  ])]
+  let tapped = try BrowserPathHelper.stampingContextualPaths(preview, parentPath: "/home")[0].children[1]
+  let linked = try BrowserPathHelper.stampingContextualPaths(
+    [Section(children: ["a", "b", "c"].map { Track(src: "\($0).mp3", title: $0) })],
+    parentPath: "/recent",
+  )
+  let tappedPath = try #require(tapped.path)
+  let queue = try #require(try SectionScope.queue(in: linked, path: tappedPath, singleTrack: false))
+  #expect(queue.tracks.map(\.src) == ["a.mp3", "b.mp3", "c.mp3"])
+  #expect(queue.selectedIndex == 1)
+  // The same source as a tap on the linked page itself, so a tap there skips in place.
+  let linkedPath = try #require(linked[0].children[1].path)
+  #expect(BrowserPathHelper.stripTrackId(tappedPath) == BrowserPathHelper.stripTrackId(linkedPath))
+}
+
+@Test func aLinkedPageThatDisablesTheTappedTrackRefusesIt() {
+  let tapped = BrowserPathHelper.buildLinked(linkedPath: "/recent", trackId: "b.mp3", originPath: "/home", originIndex: 1)
+  let linked = [Section(children: [Track(src: "a.mp3", title: "A"), Track(src: "b.mp3", title: "B", disabled: true)])]
+  #expect(throws: SectionScope.DisabledOnLinkedPage.self) {
+    try SectionScope.queue(in: linked, path: tapped, singleTrack: false)
+  }
+}
+
+@Test func aLinkedPageQueuesTheSectionHoldingTheTrackEnabled() throws {
+  let tapped = BrowserPathHelper.buildLinked(linkedPath: "/recent", trackId: "b.mp3", originPath: "/home", originIndex: 1)
+  let linked = [
+    Section(children: [Track(src: "b.mp3", title: "B", disabled: true)]),
+    Section(children: [Track(src: "b.mp3", title: "B"), Track(src: "c.mp3", title: "C")]),
+  ]
+  let queue = try #require(try SectionScope.queue(in: linked, path: tapped, singleTrack: false))
+  #expect(queue.tracks.map(\.src) == ["b.mp3", "c.mp3"])
+  #expect(queue.selectedIndex == 0)
+}
+
+@Test func aLinkedPathStripsToItsLinkedPageAndNamesItsOrigin() {
+  let linked = BrowserPathHelper.buildLinked(linkedPath: "/recent", trackId: "a b", originPath: "/home?x=1", originIndex: 2)
+  #expect(BrowserPathHelper.stripTrackId(linked) == "/recent")
+  #expect(BrowserPathHelper.extractTrackId(linked) == "a b")
+  #expect(BrowserPathHelper.extractIndex(linked) == nil)
+  #expect(BrowserPathHelper.extractOrigin(linked) == BrowserPathHelper.build(parentPath: "/home?x=1", trackId: "a b", index: 2))
+  #expect(BrowserPathHelper.extractOrigin(BrowserPathHelper.build(parentPath: "/home", trackId: "a", index: 2)) == nil)
 }
 
 @Test func rejectsATrackWithNeitherPathNorSrc() {

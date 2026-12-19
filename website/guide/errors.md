@@ -251,6 +251,8 @@ if (error?.retrying) {
 _both_ edges of the `'error'` state — entering it (with the error) and leaving
 it (with `error: undefined`; the hook returns `undefined` again). Advisory
 errors never pass through them.
+`getPlaybackError()` is the same snapshot: `undefined` while
+the error is still advisory.
 
 The same advisory error also reaches the
 [Now Playing formatter](/guide/now-playing#the-formatter-derived-continuous), so
@@ -275,15 +277,15 @@ with `onNavigationError` / snapshot with `getNavigationError()`.
 `NavigationError` is `{ code, message, statusCode?, statusCodeSuccess? }`, where
 `code` is one of:
 
-| `code`                | Meaning                                                                                       |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| `'content-not-found'` | No route for the path, or the route returned no content (a config issue, not an HTTP 404).    |
-| `'network-error'`     | The request failed (connection error, timeout, no internet).                                  |
-| `'http-error'`        | Server returned non-2xx (or 2xx but parsing failed) — see `statusCode` / `statusCodeSuccess`. |
-| `'callback-error'`    | Your browse callback returned an error (e.g. auth/subscription required).                     |
-| `'empty-content'`     | The page has no tracks (empty Favorites, no search results). CarPlay / Android Auto only.     |
-| `'timeout'`           | Resolution didn't finish in time. CarPlay only.                                               |
-| `'unknown-error'`     | An unexpected error (e.g. invalid configuration).                                             |
+| `code`                | Meaning                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| `'content-not-found'` | No route for the path, or the route returned no content (a config issue, not an HTTP 404).     |
+| `'network-error'`     | The request failed (connection error, timeout, no internet).                                   |
+| `'http-error'`        | Server returned non-2xx (or 2xx but parsing failed) — see `statusCode` / `statusCodeSuccess`.  |
+| `'callback-error'`    | Your browse callback returned an error (e.g. auth/subscription required), or a callback threw. |
+| `'empty-content'`     | The page has no tracks (empty Favorites, no search results). CarPlay / Android Auto only.      |
+| `'timeout'`           | Resolution didn't finish in time. CarPlay only.                                                |
+| `'unknown-error'`     | An unexpected error (e.g. invalid configuration).                                              |
 
 `'empty-content'` and `'timeout'` never reach `useNavigationError()` or
 `onNavigationError`: the library raises them only for the in-car screens, where
@@ -348,7 +350,7 @@ message to render.
 
 | API                                                               | Purpose                                                                                                                                             |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `usePlaybackError()` / `getPlaybackError()`                       | The current playback error (`{ kind, code, message, statusCode?, retrying? }`) — branch on `kind`.                                                  |
+| `usePlaybackError()` / `getPlaybackError()`                       | The current terminal playback error (`{ kind, code, message, statusCode? }`) — branch on `kind`.                                                    |
 | `onPlaybackError`                                                 | Subscribe to terminal playback errors outside React (fires on entering/leaving `'error'`; advisory retrying errors arrive via `onPlaybackChanged`). |
 | `retry()`                                                         | Re-attempt the current item; meant for the `'error'` state (on iOS it reloads from any state).                                                      |
 | `setupPlayer({ retry })`                                          | Automatic retry with two [duration budgets](#two-duration-budgets): first-connect and recovery. Off by default.                                     |

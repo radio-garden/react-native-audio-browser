@@ -10,11 +10,12 @@ import com.audiobrowser.sonos.SonosOutputs
 import com.margelo.nitro.audiobrowser.OutputType
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
 import com.margelo.nitro.audiobrowser.Track
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /** What a receiver fetches for a track: its media URL, after the media transform, and artwork. */
 internal data class RemoteUrls(val url: String, val artworkUrl: String?)
@@ -29,6 +30,7 @@ internal class RemoteOutputsController(
   private val resolveUrls: suspend (Track) -> RemoteUrls,
   private val castRemote: (Context, String?) -> RemotePlayback?,
   private val sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
+  private val resolveContext: CoroutineContext,
   /** Whether the phone's idle engine is the retry loop's, between connections of a load. */
   private val localHeld: () -> Boolean = { false },
 ) {
@@ -40,6 +42,14 @@ internal class RemoteOutputsController(
   /** Plays while any output is on; null when none is. */
   var player: RemoteSwitchingPlayer? = null
     private set
+
+  private fun startCast(receiver: String?): RemotePlayback? =
+    try {
+      castRemote(context, receiver)
+    } catch (e: RuntimeException) {
+      Timber.w(e, "Cast: setup refused, playing without Cast")
+      null
+    }
 
   /**
    * Turns the outputs in [options] on and the rest off; null turns remote outputs off. An output
@@ -60,8 +70,7 @@ internal class RemoteOutputsController(
     val had = this.options
     this.options = options
     // A remote turned off is only dropped here; the switch releases it below.
-    if (wantCast != (had?.cast == true))
-      cast = if (wantCast) castRemote(context, receiver) else null
+    if (wantCast != (had?.cast == true)) cast = if (wantCast) startCast(receiver) else null
     if (wantSonos != (had?.sonos == true))
       sonos = if (wantSonos) sonosRemote(context, scope) else null
     val remotes = listOfNotNull(cast, sonos)
@@ -97,7 +106,7 @@ internal class RemoteOutputsController(
   private suspend fun resolve(item: MediaItem): MediaItem {
     val track = item.localConfiguration?.tag as? Track
     val urls =
-      if (track != null) withContext(Dispatchers.IO) { resolveUrls(track) }
+      if (track != null) withContext(resolveContext) { resolveUrls(track) }
       else RemoteUrls(checkNotNull(item.localConfiguration?.uri) { "No URL" }.toString(), null)
     return remoteItemOf(item, urls.url, urls.artworkUrl, live = track?.live == true)
   }

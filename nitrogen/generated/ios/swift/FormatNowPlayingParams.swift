@@ -18,14 +18,14 @@ public extension FormatNowPlayingParams {
   /**
    * Create a new instance of `FormatNowPlayingParams`.
    */
-  init(track: Track, timedMetadata: TimedMetadata?, playWhenReady: Bool, stalled: StallReason?, error: PlaybackError?) {
+  init(track: Track, timedMetadata: TimedMetadata?, playWhenReady: Bool, state: PlaybackState, stalled: StallReason?, error: PlaybackError?) {
     self.init(track, { () -> bridge.std__optional_TimedMetadata_ in
       if let __unwrappedValue = timedMetadata {
         return bridge.create_std__optional_TimedMetadata_(__unwrappedValue)
       } else {
         return .init()
       }
-    }(), playWhenReady, { () -> bridge.std__optional_StallReason_ in
+    }(), playWhenReady, state, { () -> bridge.std__optional_StallReason_ in
       if let __unwrappedValue = stalled {
         return bridge.create_std__optional_StallReason_(__unwrappedValue)
       } else {
@@ -53,6 +53,11 @@ public extension FormatNowPlayingParams {
   @inline(__always)
   var playWhenReady: Bool {
     return self.__playWhenReady
+  }
+  
+  @inline(__always)
+  var state: PlaybackState {
+    return self.__state
   }
   
   @inline(__always)

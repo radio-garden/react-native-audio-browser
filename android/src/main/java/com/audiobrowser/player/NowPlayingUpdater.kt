@@ -34,7 +34,11 @@ interface NowPlayingSurface {
    * formatter gets this, so the masked value breaks its output in exactly that error case.
    */
   val playWhenReady: Boolean
-  val isRebuffering: Boolean
+
+  /**
+   * Playback that had started waits for data, as opposed to a connect, a seek or a track change.
+   */
+  val isStalled: Boolean
 
   val isOnline: Boolean
 
@@ -65,8 +69,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
    */
   var enabled = true
 
-  /** Customizes the lines asynchronously; a null result or a throw leaves the default lines. */
-  var formatter: (suspend (FormatNowPlayingParams) -> NowPlayingUpdate?)? = null
+  /** Customizes the lines asynchronously; a throw leaves the default lines. */
+  var formatter: (suspend (FormatNowPlayingParams) -> NowPlayingUpdate)? = null
 
   @Volatile
   var timedMetadata: TimedMetadata? = null
@@ -96,6 +100,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
   // While this is the rendering track's identity, [render] skips its interim default stamp, which
   // would flash the track's own line over the formatter's until the async result lands.
   private var formattedTrackId: String? = null
+
+  private var lastFormattedPlayWhenReady: Boolean? = null
 
   private var artworkResolvedForTrack: String? = null
 
@@ -203,6 +209,13 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
     }
   }
 
+  /** Re-renders when [NowPlayingSurface.playWhenReady] changed since the last render. */
+  fun renderIfPlayWhenReadyChanged() {
+    if (enabled && formatter != null && surface.playWhenReady != lastFormattedPlayWhenReady) {
+      render()
+    }
+  }
+
   /**
    * Stamps the default lines at once, then the formatter's when its result lands, unless a newer
    * render or a track change came first.
@@ -210,6 +223,8 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
   fun render() {
     val index = surface.currentIndex ?: return
     val track = surface.currentTrack ?: return
+    val playWhenReady = surface.playWhenReady
+    lastFormattedPlayWhenReady = playWhenReady
     renderGeneration += 1
     val generation = renderGeneration
 
@@ -240,22 +255,20 @@ class NowPlayingUpdater(private val surface: NowPlayingSurface, private val scop
 
     if (activeFormatter != null) {
       val capturedId = track.src ?: track.path
-      // ExoPlayer's rebuffering flag is polled on its own cadence and can linger true into PLAYING
-      // as a rebuffer recovers, so only BUFFERING counts as a stall.
-      val isStalled = surface.playbackState == PlaybackState.BUFFERING && surface.isRebuffering
       val stalled =
-        if (isStalled) {
+        if (surface.isStalled) {
           if (surface.isOnline) StallReason.BUFFERING else StallReason.OFFLINE
         } else {
           null
         }
       val params =
         FormatNowPlayingParams(
-          track,
-          timedMetadata,
-          surface.playWhenReady,
-          stalled,
-          surface.playbackError,
+          track = track,
+          timedMetadata = timedMetadata,
+          playWhenReady = playWhenReady,
+          state = surface.playbackState,
+          stalled = stalled,
+          error = surface.playbackError,
         )
       scope.launch {
         val formatted =

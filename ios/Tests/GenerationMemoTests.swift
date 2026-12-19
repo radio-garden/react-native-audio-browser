@@ -42,6 +42,7 @@ struct GenerationMemoTests {
     }
   }
 
+  /// @canon spec-requests-during-a-run-share-it
   @Test func concurrentCallersShareOneComputation() async throws {
     let memo = GenerationMemo<Int>()
     let gate = Gate()
@@ -55,12 +56,14 @@ struct GenerationMemoTests {
     #expect(gate.runs == 1)
   }
 
+  /// @canon spec-a-resolver-is-reused-within-a-generation
   @Test func keepsTheValueWithinAGeneration() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
     #expect(try await memo.value { 2 } == 1)
   }
 
+  /// @canon spec-a-new-generation-runs-the-resolver-again
   @Test func invalidateComputesAgain() async throws {
     let memo = GenerationMemo<Int>()
     _ = try await memo.value { 1 }
@@ -82,6 +85,7 @@ struct GenerationMemoTests {
     #expect(try await result.value == 2)
   }
 
+  /// @canon spec-a-failed-resolve-is-not-kept
   @Test func aFailureIsNotKept() async throws {
     let memo = GenerationMemo<Int>()
     await #expect(throws: Failure.self) { try await memo.value { throw Failure() } }
@@ -174,5 +178,48 @@ struct GenerationMemoTests {
     await gate.waitForRuns(2)
     gate.release()
     #expect(try await withinTimeLimit { try await later.value } == 7)
+  }
+
+  /// Runs that each suspend until released on their own, numbered from 0 in start order.
+  @MainActor
+  final class Runs {
+    private var waiters: [CheckedContinuation<Result<Int, Error>, Never>?] = []
+    var count: Int { waiters.count }
+
+    func run() async throws -> Int {
+      try await withCheckedContinuation { waiters.append($0) }.get()
+    }
+
+    func release(_ index: Int, _ result: Result<Int, Error>) {
+      guard waiters.indices.contains(index) else {
+        Issue.record("no run \(index)")
+        return
+      }
+      waiters[index]?.resume(returning: result)
+      waiters[index] = nil
+    }
+
+    func waitForRuns(_ count: Int, sourceLocation: SourceLocation = #_sourceLocation) async {
+      for _ in 0 ..< 1000 where self.count < count {
+        await Task.yield()
+      }
+      if self.count < count {
+        Issue.record("expected \(count) runs, saw \(self.count)", sourceLocation: sourceLocation)
+      }
+    }
+  }
+
+  @Test func aNewGenerationsValueReleasesTheCallersOfAnEarlierSilentRun() async throws {
+    let memo = GenerationMemo<Int>()
+    let runs = Runs()
+    let early = Task { try await memo.value { try await runs.run() } }
+    await runs.waitForRuns(1)
+    memo.invalidate()
+    let late = Task { try await memo.value { try await runs.run() } }
+    await runs.waitForRuns(2)
+    runs.release(1, .success(2))
+    #expect(try await withinTimeLimit { try await late.value } == 2)
+    #expect(try await withinTimeLimit { try await early.value } == 2)
+    runs.release(0, .success(1))
   }
 }

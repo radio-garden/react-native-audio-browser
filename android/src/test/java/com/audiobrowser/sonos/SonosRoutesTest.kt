@@ -2,6 +2,7 @@ package com.audiobrowser.sonos
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import androidx.mediarouter.media.MediaRouteProvider
 import androidx.mediarouter.media.MediaRouter
@@ -13,6 +14,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyInt
+import org.mockito.Mockito.never
+import org.mockito.Mockito.spy
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -195,5 +202,34 @@ class SonosRoutesTest {
     shadowOf(context).grantPermissions(Manifest.permission.CHANGE_WIFI_MULTICAST_STATE)
 
     assertTrue(wifiMulticastLock(context) != null)
+  }
+
+  @Test
+  fun `disabling at manifest default and re-enabling when already enabled skip setComponentEnabledSetting`() {
+    val context = RuntimeEnvironment.getApplication()
+    val component = ComponentName(context, SonosRouteProviderService::class.java)
+    val spiedPm = spy(context.packageManager)
+    val wrappedContext =
+      object : ContextWrapper(context) {
+        override fun getApplicationContext() = this
+
+        override fun getPackageManager() = spiedPm
+      }
+
+    SonosOutputs.setEnabled(wrappedContext, false)
+    assertEquals(
+      PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+      context.packageManager.getComponentEnabledSetting(component),
+    )
+    verify(spiedPm, never()).setComponentEnabledSetting(any(), anyInt(), anyInt())
+
+    SonosOutputs.setEnabled(wrappedContext, true)
+    SonosOutputs.setEnabled(wrappedContext, true)
+    verify(spiedPm, times(1))
+      .setComponentEnabledSetting(
+        component,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        PackageManager.DONT_KILL_APP,
+      )
   }
 }

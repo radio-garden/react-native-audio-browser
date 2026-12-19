@@ -6,9 +6,12 @@ import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.util.Util
 import com.audiobrowser.Callbacks
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.TestFixtures.endlessRetry
 import com.audiobrowser.goOnline
+import com.audiobrowser.idleUntil as sharedIdleUntil
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.RetryPolicy
+import com.audiobrowser.refusedUrl
 import com.audiobrowser.silentWavUri
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.Playback
@@ -17,7 +20,6 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -50,6 +52,7 @@ class SessionPlayTest {
     player.exoPlayer.release()
   }
 
+  /** @canon spec-an-apps-handler-replaces-the-default-action */
   @Test
   fun `an app's play handler takes a session play once and nothing plays`() {
     load(folder.silentWavUri(Duration.ofMillis(500)))
@@ -90,7 +93,7 @@ class SessionPlayTest {
 
   @Test
   fun `setPlayWhenReady(true) after a cancelled retry reloads`() {
-    load("https://127.0.0.1:9/stream", RetryPolicy.Infinite())
+    load(refusedUrl(), endlessRetry)
     player.play()
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
@@ -119,7 +122,7 @@ class SessionPlayTest {
 
   @Test
   fun `a setup's raised intent over a terminal error loads nothing`() {
-    load("https://127.0.0.1:9/stream", RetryPolicy.Limited(maxRetries = 0))
+    load(refusedUrl(), RetryPolicy.Limited(maxRetries = 0))
     val beforePlay = states().size
     player.play()
     idleUntil("the play's load to fail") { PlaybackState.ERROR in states().drop(beforePlay) }
@@ -137,7 +140,7 @@ class SessionPlayTest {
 
   @Test
   fun `a setup's raised intent over a cancelled retry loads nothing`() {
-    load("https://127.0.0.1:9/stream", RetryPolicy.Infinite())
+    load(refusedUrl(), endlessRetry)
     player.play()
     idleUntil("a pending retry") { player.playbackError?.retrying == true }
     player.pause()
@@ -197,16 +200,10 @@ class SessionPlayTest {
       shadowOf(Looper.getMainLooper()).idle()
     }
 
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    val deadline = System.currentTimeMillis() + 5_000
-    while (!condition()) {
-      if (System.currentTimeMillis() > deadline)
-        fail(
-          "timed out waiting for $what: ${player.playbackState}, exo ${player.exoPlayer.playbackState}"
-        )
-      ShadowSystemClock.advanceBy(Duration.ofMillis(100))
-      Thread.sleep(10)
-      shadowOf(Looper.getMainLooper()).idle()
-    }
-  }
+  private fun idleUntil(what: String, condition: () -> Boolean) =
+    sharedIdleUntil(
+      what,
+      describe = { "${player.playbackState}, exo ${player.exoPlayer.playbackState}" },
+      condition = condition,
+    )
 }

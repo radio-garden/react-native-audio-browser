@@ -105,14 +105,19 @@ describe('nextPlaybackState', () => {
       ).toBeNull()
     })
 
-    it('from error with an asset → suppressed (preserves the error)', () => {
+    it('from error → suppressed (preserves the error)', () => {
       expect(
         nextPlaybackState('error', { type: 'paused', hasAsset: true })
       ).toBeNull()
+      expect(
+        nextPlaybackState('error', { type: 'paused', hasAsset: false })
+      ).toBeNull()
     })
 
-    it('without an asset → none from any non-stopped state', () => {
-      for (const state of ALL_STATES.filter((s) => s !== 'stopped')) {
+    it('without an asset → none from states other than stopped/error', () => {
+      for (const state of ALL_STATES.filter(
+        (s) => s !== 'stopped' && s !== 'error'
+      )) {
         expect(
           nextPlaybackState(state, { type: 'paused', hasAsset: false })
         ).toBe('none')

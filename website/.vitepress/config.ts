@@ -75,6 +75,7 @@ const guideSidebar: DefaultTheme.SidebarItem[] = [
     text: 'Extras',
     items: [
       { text: 'Audio Output', link: '/guide/audio-output' },
+      { text: 'Audio Tap (iOS)', link: '/guide/audio-tap' },
       { text: 'Battery', link: '/guide/battery' },
       { text: 'Equalizer', link: '/guide/equalizer' },
       { text: 'Network', link: '/guide/network' },

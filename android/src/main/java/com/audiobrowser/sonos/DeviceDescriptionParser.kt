@@ -15,9 +15,6 @@ internal data class SonosDevice(
 
 internal object DeviceDescriptionParser {
   private const val SONOS_MANUFACTURER = "Sonos, Inc."
-  private const val AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1"
-  private const val GROUP_RENDERING_CONTROL = "urn:schemas-upnp-org:service:GroupRenderingControl:1"
-  private const val ZONE_GROUP_TOPOLOGY = "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
 
   /**
    * Parses a UPnP device description fetched from an SSDP `LOCATION` header, which is [location].
@@ -42,8 +39,9 @@ internal object DeviceDescriptionParser {
     val baseUrl =
       childText(docElement, "URLBase").ifBlank { "" }.trimEnd('/').ifBlank { baseUrlOf(location) }
         ?: return null
-    val avControl = findControlUrl(doc, AV_TRANSPORT, baseUrl) ?: return null
-    val groupRcControl = findControlUrl(doc, GROUP_RENDERING_CONTROL, baseUrl) ?: return null
+    val avControl = findControlUrl(doc, SoapEnvelopes.AV_TRANSPORT, baseUrl) ?: return null
+    val groupRcControl =
+      findControlUrl(doc, SoapEnvelopes.GROUP_RENDERING_CONTROL, baseUrl) ?: return null
 
     return SonosDevice(
       udn = udn,
@@ -51,7 +49,7 @@ internal object DeviceDescriptionParser {
       baseUrl = baseUrl,
       avTransportControlUrl = avControl,
       groupRenderingControlUrl = groupRcControl,
-      zoneGroupTopologyControlUrl = findControlUrl(doc, ZONE_GROUP_TOPOLOGY, baseUrl),
+      zoneGroupTopologyControlUrl = findControlUrl(doc, SoapEnvelopes.ZONE_GROUP_TOPOLOGY, baseUrl),
     )
   }
 

@@ -1,15 +1,15 @@
 package com.audiobrowser.util
 
 import com.audiobrowser.TestFixtures
+import com.audiobrowser.browser.BrowseArtworkRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * Android Auto marks the "now playing" browse row by exact mediaId equality with the player's
- * current item, so a playable track with a stable `id` uses it on both: a consumer-loaded track's
- * `src` can differ textually from the browse row's.
+ * Queue items carry the stable `id` (ADR 0008), while playable browse rows carry their contextual
+ * path (ADR 0016) so a tap names the list it came from.
  */
 @RunWith(RobolectricTestRunner::class)
 class TrackFactoryMediaIdTest {
@@ -57,5 +57,27 @@ class TrackFactoryMediaIdTest {
       "https://s/a.mp3",
       TrackFactory.toMedia3(track).requestMetadata.mediaUri.toString(),
     )
+  }
+
+  @Test
+  fun `browse row with contextual path uses the contextual path as mediaId even with an id`() {
+    val routes = ArtworkRoutes(BrowseArtworkRegistry(), "com.test")
+    val track =
+      TestFixtures.track(id = "abc123", src = "/listen/abc123/channel.mp3")
+        .copy(path = "/recent?__trackId=abc123&__index=0")
+    assertEquals(
+      "/recent?__trackId=abc123&__index=0",
+      TrackFactory.toBrowseMediaItem(track, routes).mediaId,
+    )
+  }
+
+  @Test
+  fun `browse row without a contextual path keeps the stable id as mediaId`() {
+    val routes = ArtworkRoutes(BrowseArtworkRegistry(), "com.test")
+    val searchHit = TestFixtures.track(id = "abc123", src = "/listen/abc123/channel.mp3")
+    assertEquals("abc123", TrackFactory.toBrowseMediaItem(searchHit, routes).mediaId)
+
+    val withPlainPath = searchHit.copy(path = "/stations/abc123")
+    assertEquals("abc123", TrackFactory.toBrowseMediaItem(withPlainPath, routes).mediaId)
   }
 }

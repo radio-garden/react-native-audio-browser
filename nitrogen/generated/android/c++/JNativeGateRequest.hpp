@@ -10,16 +10,40 @@
 #include <fbjni/fbjni.h>
 #include "NativeGateRequest.hpp"
 
-#include "GateReason.hpp"
-#include "JGateReason.hpp"
+#include "ArtworkRendering.hpp"
+#include "ArtworkVariants.hpp"
+#include "CardImage.hpp"
+#include "HttpMethod.hpp"
+#include "ImageShape.hpp"
+#include "ImageSource.hpp"
+#include "JArtworkRendering.hpp"
+#include "JArtworkVariants.hpp"
+#include "JCardImage.hpp"
+#include "JHttpMethod.hpp"
+#include "JImageShape.hpp"
+#include "JImageSource.hpp"
 #include "JMediaReference.hpp"
+#include "JNativeGateReason.hpp"
 #include "JSearchMode.hpp"
 #include "JSearchParams.hpp"
+#include "JStyleDisplay.hpp"
+#include "JTrack.hpp"
+#include "JTrackRequest.hpp"
+#include "JTrackStyle.hpp"
+#include "JVariant_String_ArtworkVariants.hpp"
 #include "MediaReference.hpp"
+#include "NativeGateReason.hpp"
 #include "SearchMode.hpp"
 #include "SearchParams.hpp"
+#include "StyleDisplay.hpp"
+#include "Track.hpp"
+#include "TrackRequest.hpp"
+#include "TrackStyle.hpp"
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <variant>
+#include <vector>
 
 namespace margelo::nitro::audiobrowser {
 
@@ -40,16 +64,28 @@ namespace margelo::nitro::audiobrowser {
     [[nodiscard]]
     NativeGateRequest toCpp() const {
       static const auto clazz = javaClassStatic();
-      static const auto fieldReason = clazz->getField<JGateReason>("reason");
-      jni::local_ref<JGateReason> reason = this->getFieldValue(fieldReason);
+      static const auto fieldReason = clazz->getField<JNativeGateReason>("reason");
+      jni::local_ref<JNativeGateReason> reason = this->getFieldValue(fieldReason);
       static const auto fieldPath = clazz->getField<jni::JString>("path");
       jni::local_ref<jni::JString> path = this->getFieldValue(fieldPath);
       static const auto fieldSearch = clazz->getField<JSearchParams>("search");
       jni::local_ref<JSearchParams> search = this->getFieldValue(fieldSearch);
+      static const auto fieldTracks = clazz->getField<jni::JArrayClass<JTrack>>("tracks");
+      jni::local_ref<jni::JArrayClass<JTrack>> tracks = this->getFieldValue(fieldTracks);
       return NativeGateRequest(
         reason->toCpp(),
         path != nullptr ? std::make_optional(path->toStdString()) : std::nullopt,
-        search != nullptr ? std::make_optional(search->toCpp()) : std::nullopt
+        search != nullptr ? std::make_optional(search->toCpp()) : std::nullopt,
+        tracks != nullptr ? std::make_optional([&](auto&& __input) {
+          size_t __size = __input->size();
+          std::vector<Track> __vector;
+          __vector.reserve(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            auto __element = __input->getElement(__i);
+            __vector.push_back(__element->toCpp());
+          }
+          return __vector;
+        }(tracks)) : std::nullopt
       );
     }
 
@@ -59,14 +95,24 @@ namespace margelo::nitro::audiobrowser {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeGateRequest::javaobject> fromCpp(const NativeGateRequest& value) {
-      using JSignature = JNativeGateRequest(jni::alias_ref<JGateReason>, jni::alias_ref<jni::JString>, jni::alias_ref<JSearchParams>);
+      using JSignature = JNativeGateRequest(jni::alias_ref<JNativeGateReason>, jni::alias_ref<jni::JString>, jni::alias_ref<JSearchParams>, jni::alias_ref<jni::JArrayClass<JTrack>>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
-        JGateReason::fromCpp(value.reason),
+        JNativeGateReason::fromCpp(value.reason),
         value.path.has_value() ? jni::make_jstring(value.path.value()) : nullptr,
-        value.search.has_value() ? JSearchParams::fromCpp(value.search.value()) : nullptr
+        value.search.has_value() ? JSearchParams::fromCpp(value.search.value()) : nullptr,
+        value.tracks.has_value() ? [&](auto&& __input) {
+          size_t __size = __input.size();
+          jni::local_ref<jni::JArrayClass<JTrack>> __array = jni::JArrayClass<JTrack>::newArray(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            const auto& __element = __input[__i];
+            auto __elementJni = JTrack::fromCpp(__element);
+            __array->setElement(__i, *__elementJni);
+          }
+          return __array;
+        }(value.tracks.value()) : nullptr
       );
     }
   };

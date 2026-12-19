@@ -3,6 +3,7 @@ import type {
   BatteryOptimizationStatus,
   BatteryOptimizationStatusChangedEvent,
   BatteryWarningPendingChangedEvent,
+  FailedRequestCount,
   FavoriteChangedEvent
 } from '../features'
 import type {
@@ -14,6 +15,7 @@ import type {
 } from '../features/errors'
 import type {
   NativeGate,
+  NativeGateReason,
   NativeGateRequest,
   GateDecision,
   GateEvent
@@ -131,15 +133,22 @@ export interface AudioBrowser extends HybridObject<{
   invalidateAllContent(): void
   setFavorites(favorites: string[]): void
   configuration: NativeBrowserConfiguration
+  /**
+   * Returns and clears the requests that timed out waiting for the browser to
+   * register, by kind. Android only; always empty on iOS and web.
+   */
+  takeRequestsFailedBeforeRegistration(): FailedRequestCount[]
 
   // MARK: gate
   /**
-   * Records the gate's default chrome (undefined for resolver-only) and whether
-   * a per-request resolver is active. While a gate is set, the four car
-   * enforcement sites consult `resolveGate` per request (skipping the JS hop
-   * when `hasResolver` is false — every request is gated with the default).
+   * Records the gate's default chrome (undefined for resolver-only) and the
+   * request kinds `resolveGate` is asked about (empty for no resolver).
+   * While a gate is set, a browse or search of a listed kind asks
+   * `resolveGate`; one that is not is gated with the default. A Siri play
+   * request on iOS asks `resolveGate` only when `play` is listed, and is
+   * allowed otherwise.
    */
-  setGate(gate: NativeGate | undefined, hasResolver: boolean): void
+  setGate(gate: NativeGate | undefined, resolves: NativeGateReason[]): void
   /** Clears the gate, restoring tab content and keeping selection. */
   clearGate(): void
   /** Per-request decision, set by JS; native awaits it at a serve site. */
@@ -161,6 +170,7 @@ export interface AudioBrowser extends HybridObject<{
 
   // MARK: player init and config
   setupPlayer(options: NativeSetupPlayerOptions): Promise<void>
+  clearPersistedSession(): void
   updateOptions(options: NativeUpdateOptions): void
   getOptions(): Options
 

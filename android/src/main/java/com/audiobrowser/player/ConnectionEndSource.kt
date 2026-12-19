@@ -1,7 +1,9 @@
 package com.audiobrowser.player
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.StreamKey
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.LoadingInfo
@@ -102,6 +104,7 @@ class ConnectionEndSource(source: MediaSource) : WrappingMediaSource(source) {
 
     override fun readDiscontinuity(): Long = period.readDiscontinuity()
 
+    @OptIn(ExperimentalApi::class)
     override fun setUsesStreamPrerollFlags() = period.setUsesStreamPrerollFlags()
 
     override fun seekToUs(positionUs: Long): Long = period.seekToUs(positionUs)

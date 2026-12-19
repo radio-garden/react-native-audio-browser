@@ -340,6 +340,9 @@ export type MediaRequestConfigTransformerSync = (
  * below it, and its return value replaces that config entirely. Spread the
  * incoming request (`{ ...request, ... }`) to keep its fields.
  *
+ * An async `transform` that has not settled within 10 seconds fails as a
+ * throw would.
+ *
  * @example
  * ```typescript
  * const config: TransformableRequestConfig = {
@@ -473,6 +476,8 @@ export interface MediaRequestConfig extends TransformableRequestConfig {
    * {@link MediaRequestConfig}). When `resolveSync` is also set, both run and
    * the `resolveSync` result merges over this one.
    *
+   * One that has not settled within 10 seconds fails as a throw would.
+   *
    * @param track - The track being requested
    *
    * @example
@@ -538,7 +543,8 @@ export interface ArtworkRequestConfig extends RequestConfig {
    *
    * The returned config is merged with base configs, then passed to
    * `transform` if provided. When `resolveSync` is also set, both run and the
-   * `resolveSync` result merges over this one.
+   * `resolveSync` result merges over this one. One that has not settled within
+   * 10 seconds fails as a throw would.
    *
    * @param track - The track being requested
    * @returns Request configuration for this specific track
@@ -563,6 +569,7 @@ export interface ArtworkRequestConfig extends RequestConfig {
    * Called after `resolve` (if provided) with the merged request config.
    * Receives optional ImageContext with size hints from Android Auto/CarPlay.
    * When `transformSync` is also set, it runs after this one on its result.
+   * One that has not settled within 10 seconds fails as a throw would.
    *
    * Use this for:
    * - Adding size query params dynamically
@@ -721,11 +728,18 @@ export type BrowserConfiguration = {
    * defaults.
    *
    * Either a static {@link TransformableRequestConfig} (its optional `transform`
-   * runs per request), or a {@link RequestConfigResolver} thunk resolved once per
-   * content generation and re-resolved on `invalidateAllContent()`. Reach for the
-   * resolver when a value changes rarely (a base URL, an auth host) so it is read
-   * once per generation and merged natively — rather than recomputed on every
-   * browse/search/media/artwork request via a `transform`.
+   * runs per request), or a {@link RequestConfigResolver} thunk whose answer is
+   * kept per content generation and re-resolved on `invalidateAllContent()`.
+   * Reach for the resolver when a value changes rarely (a base URL, an auth
+   * host) so its answer is kept for the generation and merged natively —
+   * rather than recomputed on every browse/search/media/artwork request via a
+   * `transform`.
+   *
+   * The resolver can be called more than once at a time. On Android each
+   * request that finds no kept answer calls it; on iOS and web concurrent
+   * requests share the call already running. A call that has not settled
+   * within 10 seconds fails as a throw would, nothing is kept, and the next
+   * request calls it again.
    */
   request?: TransformableRequestConfig | RequestConfigResolver
 
@@ -744,7 +758,8 @@ export type BrowserConfiguration = {
    * default with a callback / static / bespoke config.
    *
    * Like `request`, this may be a static {@link TransformableRequestConfig} or a
-   * {@link RequestConfigResolver} thunk (resolved once per content generation) —
+   * {@link RequestConfigResolver} thunk (kept per content generation, and
+   * called as `request`'s is) —
    * e.g. a locale query param that only changes when `invalidateAllContent()` is
    * called. A resolver's `query` is merged additively into each browse request's
    * query, exactly as a static `query` would be.
@@ -805,8 +820,7 @@ export type BrowserConfiguration = {
    * prepended). For logic that can't be expressed as a template, use `resolve(track)`.
    *
    * The same `{id}` templating applies to every artwork config (`artwork`,
-   * a route's `artwork`, `nowPlayingArtwork`) on iOS and Android. Neither
-   * `{id}` nor `nowPlayingArtwork` is implemented by the web implementation.
+   * a route's `artwork`, `nowPlayingArtwork`).
    *
    * @example
    * // 302-redirect endpoint keyed by the track id:
@@ -990,8 +1004,10 @@ export type BrowserConfiguration = {
   androidControllerOfflineError?: boolean
 
   /**
-   * Titles the "view more" row Android Auto appends to a `Section` that
-   * carries a `Section.path`, one string for every section.
+   * Subtitles the "view more" row Android Auto appends to a `Section` that
+   * carries a `Section.path`, one string for every section. The row is titled
+   * by the section, since the car heads the page it opens with the row's
+   * title; an untitled section's row takes this as its title.
    *
    * It is re-resolved once per content generation, so
    * `invalidateAllContent()` after an in-app language switch picks up the new
@@ -1011,6 +1027,19 @@ export type BrowserConfiguration = {
    * @platform android
    */
   viewMoreTitle?: ViewMoreTitleCallback
+
+  /**
+   * Artwork for the "view more" tile of a `grid` section: an `http(s)` URL or a
+   * base64 `data:` URL, SVG included. The library's artwork provider serves it
+   * to the car, fetched as given (the `artwork` request config does not apply).
+   *
+   * Unset, or any other URL, and the tile draws the library's white arrow icon
+   * (`audio_browser_view_more`). The car tints neither. See
+   * [Android Auto](https://audiobrowser.dev/guide/android-auto).
+   *
+   * @platform android
+   */
+  viewMoreArtwork?: string
 
   /**
    * Title shown (as the list's centered empty state) on CarPlay screens whose
@@ -1070,6 +1099,38 @@ export type BrowserConfiguration = {
    * ```
    */
   formatNavigationError?: FormatNavigationErrorCallback
+
+  /**
+   * Finds the playable track for an `id` the library has not browsed in this
+   * process. A car plays a row's `id` after the app's process died, as when it
+   * resumes the last track or acts on a voice pick; only browsing remembers
+   * which track an `id` names, so without this such a play fails.
+   *
+   * Called for an `id` that is neither browsed, a path, nor an http(s) URL,
+   * for a play and for an item lookup. Return a {@link Track} with a `src`, or
+   * `undefined` when the `id` names nothing playable. The answer plays under
+   * the `id` asked about, whatever `id` it carries, and is remembered for the
+   * process. A track without `src`, a throw, or no answer within 10 seconds
+   * fails the play, and the car is told. Once this is set, such an `id` is
+   * never browsed as a path. A queue the app sets, loads, skips or clears
+   * while this answers wins, and the car's play is dropped, so don't restore
+   * a queue at startup while a car may be playing.
+   *
+   * The Gate doesn't apply: a play by `id` is hearing, not finding, so the
+   * resolver isn't asked and `onGate` doesn't fire. To refuse one, return
+   * `undefined`; the play fails as for an unknown `id`.
+   *
+   * @example
+   * ```typescript
+   * findTrack: async ({ id }) => {
+   *   const item = await api.item(id)
+   *   return item && { id, title: item.name, src: item.audioUrl }
+   * }
+   * ```
+   *
+   * @platform android
+   */
+  findTrack?: FindTrackCallback
 }
 
 /**
@@ -1119,8 +1180,9 @@ export type FormattedNavigationError = {
    * - `'network-error'`: "Network Error" (English)
    * - `'http-error'`: the status text, system-localized on iOS (e.g. "Not
    *   Found", "Service Unavailable"); on Android an English name for common
-   *   codes. "Server Error" when there is no status code, for codes Android
-   *   does not name, and always on web
+   *   codes. "Server Error" when there is no status code, for a 2xx (a
+   *   response that did not parse), for codes Android does not name, and
+   *   always on web
    * - `'callback-error'`: "Error" (English)
    * - `'empty-content'`: "Nothing here" (English)
    * - `'timeout'`: "Couldn't load" (English)
@@ -1189,5 +1251,19 @@ export type FormatNavigationErrorCallback = (
  */
 export type ResolveAlbumPathCallback = (track: Track) => string | undefined
 
-/** Supplies the title of the appended "view more" row. See `viewMoreTitle`. */
+/** The id a {@link FindTrackCallback} is asked about. */
+export interface FindTrackParams {
+  /** The `id` of the row the car plays. */
+  id: string
+}
+
+/**
+ * Finds the playable track for an id the library has not browsed. See
+ * {@link BrowserConfiguration.findTrack | findTrack}.
+ */
+export type FindTrackCallback = (
+  params: FindTrackParams
+) => Promise<Track | undefined>
+
+/** Supplies the subtitle of the appended "view more" row. See `viewMoreTitle`. */
 export type ViewMoreTitleCallback = () => string

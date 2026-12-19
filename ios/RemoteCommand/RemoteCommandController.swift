@@ -27,8 +27,29 @@ extension Bool {
   }
 }
 
+extension RemoteCommand {
+  func mpCommand(in center: MPRemoteCommandCenter) -> MPRemoteCommand {
+    switch self {
+    case .play: center.playCommand
+    case .pause: center.pauseCommand
+    case .togglePlayPause: center.togglePlayPauseCommand
+    case .stop: center.stopCommand
+    case .next: center.nextTrackCommand
+    case .previous: center.previousTrackCommand
+    case .changePlaybackPosition: center.changePlaybackPositionCommand
+    case .skipForward: center.skipForwardCommand
+    case .skipBackward: center.skipBackwardCommand
+    case .changeRepeatMode: center.changeRepeatModeCommand
+    case .changeShuffleMode: center.changeShuffleModeCommand
+    case .changePlaybackRate: center.changePlaybackRateCommand
+    }
+  }
+}
+
 /// Enables the remote commands (lock screen, Control Center, CarPlay, headset) and routes
-/// each event to `RemoteCommandCallbacks`.
+/// each event to `RemoteCommandCallbacks`. A command gets one target the first time it is enabled
+/// on a center, and keeps it: MediaPlayer may be dispatching an event to a target on its own
+/// queue, so disabling only sets `isEnabled`.
 @MainActor
 final class RemoteCommandController {
   private let logger = Logger(subsystem: "com.audiobrowser", category: "RemoteCommandController")
@@ -36,7 +57,10 @@ final class RemoteCommandController {
 
   weak var callbacks: RemoteCommandCallbacks?
 
+  private(set) var isHandlingEvent = false
+
   private var enabledCommands: Set<RemoteCommand> = []
+  private var targetedCommands: Set<RemoteCommand> = []
   private var forwardJumpInterval: Double = 15
   private var backwardJumpInterval: Double = 15
   private var playbackRates: [Double] = []
@@ -49,21 +73,21 @@ final class RemoteCommandController {
   private var shuffleEnabled = false
   private var repeatMode: RepeatMode = .off
 
-  init(
-    remoteCommandCenter: MPRemoteCommandCenter = MPRemoteCommandCenter.shared(),
-    callbacks: RemoteCommandCallbacks? = nil,
-  ) {
+  /// - Parameter remoteCommandCenter: A linked `MPNowPlayingSession`'s center, never the shared
+  ///   one, whose targets belong to the host app.
+  init(remoteCommandCenter: MPRemoteCommandCenter, callbacks: RemoteCommandCallbacks?) {
     center = remoteCommandCenter
     self.callbacks = callbacks
   }
 
-  /// Moves the enabled commands and shuffle/repeat state to `newCenter`. A linked
-  /// `MPNowPlayingSession` has its own command center, which replaces the shared one.
+  /// Moves the enabled commands and shuffle/repeat state to `newCenter`, the center of a newly
+  /// linked `MPNowPlayingSession`. The old center's commands are disabled.
   func switchCommandCenter(_ newCenter: MPRemoteCommandCenter) {
     guard newCenter !== center else { return }
     let commands = enabledCommands
     commands.forEach(disable)
     center = newCenter
+    targetedCommands = []
     commands.forEach(enable)
     center.changeShuffleModeCommand.currentShuffleType = shuffleEnabled.mpShuffleType
     center.changeRepeatModeCommand.currentRepeatType = repeatMode.mpRepeatType
@@ -93,37 +117,33 @@ final class RemoteCommandController {
 
   func updateRepeatMode(_ mode: RepeatMode) {
     repeatMode = mode
-    center.changeRepeatModeCommand.currentRepeatType = mode.mpRepeatType
+    if center.changeRepeatModeCommand.currentRepeatType != mode.mpRepeatType {
+      center.changeRepeatModeCommand.currentRepeatType = mode.mpRepeatType
+    }
   }
 
   func updateShuffleMode(_ enabled: Bool) {
     shuffleEnabled = enabled
-    center.changeShuffleModeCommand.currentShuffleType = enabled.mpShuffleType
+    if center.changeShuffleModeCommand.currentShuffleType != enabled.mpShuffleType {
+      center.changeShuffleModeCommand.currentShuffleType = enabled.mpShuffleType
+    }
   }
 
   /// Re-reads `skipAvailability`; call it when the queue changes.
   func refreshSkipAvailability() {
     let (canNext, canPrevious) = skipAvailability()
-    if enabledCommands.contains(.next) { center.nextTrackCommand.isEnabled = canNext }
-    if enabledCommands.contains(.previous) { center.previousTrackCommand.isEnabled = canPrevious }
+    if enabledCommands.contains(.next), center.nextTrackCommand.isEnabled != canNext {
+      center.nextTrackCommand.isEnabled = canNext
+    }
+    if enabledCommands.contains(.previous), center.previousTrackCommand.isEnabled != canPrevious {
+      center.previousTrackCommand.isEnabled = canPrevious
+    }
   }
 
   // MARK: - Private
 
   private func mpCommand(for command: RemoteCommand) -> MPRemoteCommand {
-    switch command {
-    case .play: center.playCommand
-    case .pause: center.pauseCommand
-    case .stop: center.stopCommand
-    case .next: center.nextTrackCommand
-    case .previous: center.previousTrackCommand
-    case .changePlaybackPosition: center.changePlaybackPositionCommand
-    case .skipForward: center.skipForwardCommand
-    case .skipBackward: center.skipBackwardCommand
-    case .changeRepeatMode: center.changeRepeatModeCommand
-    case .changeShuffleMode: center.changeShuffleModeCommand
-    case .changePlaybackRate: center.changePlaybackRateCommand
-    }
+    command.mpCommand(in: center)
   }
 
   private func enable(_ command: RemoteCommand) {
@@ -135,28 +155,36 @@ final class RemoteCommandController {
     default: break
     }
     let mpCommand = mpCommand(for: command)
-    // `nil` removes every target, so re-enabling an enabled command does not stack handlers.
-    mpCommand.removeTarget(nil)
-    mpCommand.addTarget { [weak self] event in
-      self?.handle(event, for: command) ?? .commandFailed
+    if targetedCommands.insert(command).inserted {
+      mpCommand.addTarget { [weak self] event in
+        self?.handle(event, for: command) ?? .commandFailed
+      }
     }
-    mpCommand.isEnabled = switch command {
+    let mpEnabled = switch command {
     case .next: skipAvailability().canNext
     case .previous: skipAvailability().canPrevious
     default: true
     }
+    if mpCommand.isEnabled != mpEnabled {
+      mpCommand.isEnabled = mpEnabled
+    }
   }
 
   private func disable(_ command: RemoteCommand) {
-    let mpCommand = mpCommand(for: command)
-    mpCommand.isEnabled = false
-    mpCommand.removeTarget(nil)
+    mpCommand(for: command).isEnabled = false
   }
 
   private func handle(_ event: MPRemoteCommandEvent, for command: RemoteCommand) -> MPRemoteCommandHandlerStatus {
+    let wasHandlingEvent = isHandlingEvent
+    isHandlingEvent = true
+    defer { isHandlingEvent = wasHandlingEvent }
+    // Drops events for commands the app has turned off, which keep their targets. A press on a
+    // center the commands moved off still reaches the app.
+    guard enabledCommands.contains(command) else { return .commandFailed }
     switch command {
     case .play: callbacks?.remotePlay()
     case .pause: callbacks?.remotePause()
+    case .togglePlayPause: callbacks?.remoteTogglePlayPause()
     case .stop: callbacks?.remoteStop()
     case .next: callbacks?.remoteNext()
     case .previous: callbacks?.remotePrevious()
@@ -165,13 +193,13 @@ final class RemoteCommandController {
         return .commandFailed
       }
       if command == .skipForward {
-        callbacks?.remoteJumpForward(interval: interval.doubleValue)
+        callbacks?.remoteJumpForward(intervalSeconds: interval.doubleValue)
       } else {
-        callbacks?.remoteJumpBackward(interval: interval.doubleValue)
+        callbacks?.remoteJumpBackward(intervalSeconds: interval.doubleValue)
       }
     case .changePlaybackPosition:
       guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-      callbacks?.remoteSeek(position: event.positionTime)
+      callbacks?.remoteSeek(positionSeconds: event.positionTime)
     case .changeRepeatMode:
       guard let event = event as? MPChangeRepeatModeCommandEvent else { return .commandFailed }
       callbacks?.remoteChangeRepeatMode(mode: RepeatMode(from: event.repeatType))

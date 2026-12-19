@@ -28,6 +28,11 @@ enum EngineEvent {
   case timedMetadata(TimedMetadata)
 }
 
+/// `level` clamped to the engine's 0–1 volume; nil for NaN, which is nearer neither end.
+func clampedVolume(_ level: Double) -> Float? {
+  level.isNaN ? nil : Float(min(max(level, 0), 1))
+}
+
 /// The media stack under the Player: the AVPlayer and its items, loading, now playing, remote
 /// commands and the audio session. It carries out what the Player decides and reports what it
 /// observes through `onEvent`; it holds no playback policy (ADR 0012). Tests use a mock.
@@ -48,7 +53,12 @@ enum EngineEvent {
   var liveEdge: Double? { get }
   /// How far back a live item can seek from its live edge; nil for an on-demand item or none.
   var liveWindowSeconds: Double? { get }
+  /// How far behind the seekable window's end a live item plays at its live position; nil when
+  /// AVPlayer recommends none.
+  var offsetFromLive: Double? { get }
   var isPlaybackLikelyToKeepUp: Bool { get }
+  /// AVPlayer's own `timeControlStatus` is `.playing` now, ahead of the event that reports it.
+  var isPlaying: Bool { get }
   var isAirPlayRoute: Bool { get }
   /// 0–1.
   var volume: Float { get set }
@@ -61,8 +71,6 @@ enum EngineEvent {
   ///   seconds AVPlayer otherwise waits for, then buffers as configured.
   func resolveAndLoad(src: String, track: Track, shortStartBuffer: Bool)
   func cancelLoading()
-  /// Drops the asset and stops observing the item, leaving the item in place for the reload.
-  func dropAsset()
   /// Drops the asset and removes the item.
   func clearItem()
   /// Drops the asset and its connection, leaving in the item's place one with no media that carries
@@ -71,8 +79,12 @@ enum EngineEvent {
   func stopObservingItem()
   /// Whether the AVPlayer itself has failed, not only its item: it plays nothing until recreated.
   var playerFailed: Bool { get }
-  /// Replaces the AVPlayer: every handle to the old one is invalid.
+  /// Replaces the AVPlayer: every handle to the old one is invalid. The now-playing session and
+  /// its remote command center stay, since a remote command's handler may be the caller.
   func recreate()
+  /// `recreate` with a new now-playing session too, which a media-services reset may have
+  /// invalidated. Never call it from a remote command's handler: it releases that handler's center.
+  func recreateAfterMediaServicesReset()
 
   // MARK: Transport
 
@@ -106,13 +118,16 @@ enum EngineEvent {
   func updateRemoteShuffleMode(_ enabled: Bool)
   func updateSkipAvailability(canNext: Bool, canPrevious: Bool)
 
-  // MARK: Audio session
+  /// Re-requests the now-playing session, which the system may have declined while the audio
+  /// session was inactive.
+  func reactivateNowPlayingSession()
 
-  /// Activates the audio session off the main thread, then re-requests the now-playing session,
-  /// which the system may have declined while the audio session was inactive.
-  func activateAudioSession()
-  func cancelAudioSessionRelease()
-  /// Releases the audio session after a debounce, unless playback resumes or
-  /// `cancelAudioSessionRelease()` runs first.
-  func scheduleAudioSessionRelease()
+  /// Updates the native audio tap to match a derived stream transition from `Player`.
+  func updateAudioTap(_ transition: AudioTapStreamTransition)
+}
+
+enum AudioTapStreamTransition: Equatable {
+  case endSession
+  case restartSession
+  case resumeSession
 }

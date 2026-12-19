@@ -284,10 +284,23 @@ export interface ArtworkVariants {
 export type TrackArtwork = string | ArtworkVariants
 
 /**
+ * What a tap on a section's track queues:
+ *
+ * - `'section'` — the section's own children.
+ * - `'path'` — the section of the {@link Section.path} page that first
+ *   holds the tapped track, found by its identity: the full list a preview
+ *   section stands for, resolved at tap time. The queue then comes from the
+ *   same source as a tap on the "view all" page, so a tap there skips in
+ *   place. Without a `path`, or with an empty one, it acts as `'section'`.
+ */
+export type SectionQueue = 'section' | 'path'
+
+/**
  * A titled, styled group of Tracks within a resolved page — the unit of
- * queue scope. Tapping a playable child queues the section it sits in,
- * identically on every platform and screen width: rendering may truncate
- * what is visible, it never changes what plays.
+ * queue scope. Tapping a playable child queues the section it sits in, or
+ * the page it previews ({@link Section.queue}), identically on every
+ * platform and screen width: rendering may truncate what is visible, it
+ * never changes what plays.
  */
 export interface Section {
   /** Header text. Absent = headerless group. */
@@ -312,10 +325,14 @@ export interface Section {
    *   CarPlay has no "see all" idiom for one, and an invented row would
    *   spend an item from the template's cap.
    * - **Android Auto** — no header is tappable at any display, so the
-   *   section gets an appended browsable row, titled by the global
-   *   `viewMoreTitle` browser option.
+   *   section gets an appended browsable row, titled by the section and
+   *   subtitled by the global `viewMoreTitle` browser option.
    */
   path?: string
+  /**
+   * What a tap on one of the section's tracks queues. Absent = `'section'`.
+   */
+  queue?: SectionQueue
   /** The section's tracks. */
   children: Track[]
 }
@@ -399,6 +416,14 @@ export interface Track {
    * CarPlay rows key off `fg` instead: without it, the symbol is drawn black
    * or white to match light/dark mode over a grey tile, and `bg` is ignored;
    * with it, an omitted `bg` is a grey tile. CarPlay tabs ignore both.
+   *
+   * **iOS, CarPlay tabs only:** `asset:<name>` takes the image of that name
+   * from the app's asset catalog, drawn as a template image that CarPlay
+   * tints. Like `sf:`, it is set as the tab bar is built, with no fetch.
+   * Give it as a single value, not in an {@link ArtworkVariants} pair, which
+   * would use only its `dark` value: the asset catalog holds any per-appearance
+   * images. Anywhere else on iOS it gives no artwork; Android and web do not
+   * read it.
    */
   artwork?: TrackArtwork
 

@@ -1,42 +1,25 @@
 package com.audiobrowser
 
-import android.app.PendingIntent
 import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.IBinder
-import android.provider.MediaStore
 import android.util.Log
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
-import androidx.core.net.toUri
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import coil3.ImageLoader
-import coil3.disk.DiskCache
-import coil3.disk.directory
-import coil3.svg.SvgDecoder
-import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.player.Player
-import com.audiobrowser.util.ArtworkProviderDeps
 import com.audiobrowser.util.BatteryWarningStore
-import com.audiobrowser.util.CoilArtworkLoader
-import com.audiobrowser.util.CoilArtworkLoaderHolder
-import com.audiobrowser.util.CoilBitmapLoader
+import com.audiobrowser.util.SearchParamsFactory
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.margelo.nitro.audiobrowser.AppKilledPlaybackBehavior
-import com.margelo.nitro.audiobrowser.MediaReference
-import com.margelo.nitro.audiobrowser.SearchMode
-import com.margelo.nitro.audiobrowser.SearchParams
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.isActive
@@ -51,21 +34,23 @@ import timber.log.Timber
  */
 @MainThread
 class Service : MediaLibraryService(), MediaSessionService.Listener {
-  lateinit var player: Player
-  private val binder = LocalBinder()
+  private lateinit var owner: PlayerOwner
+
+  val player: Player
+    get() = owner.player
+
+  /** What onBind hands AudioBrowser. Only keeps the binding: nothing reads the service from it. */
+  internal val moduleBinder: IBinder = Binder()
   private val scope = MainScope()
-  private lateinit var mediaSession: MediaLibrarySession
-  private lateinit var imageLoader: ImageLoader
-
-  var onBatteryWarningPendingChanged: ((Boolean) -> Unit)? = null
-
-  private var artworkProviderDeps: ArtworkProviderDeps? = null
 
   /**
-   * Whether AudioBrowser holds its [LocalBinder] binding. While it does, [stopSelf] cannot end the
-   * service, so a task removal keeps the player.
+   * Whether AudioBrowser holds its binding. While it does, [stopSelf] cannot end the service, so a
+   * task removal keeps the player.
    */
   private var moduleBound = false
+
+  private val lifecycleId = ServiceLifecycleLog.nextInstance()
+  private var tornDown = false
 
   private var headlessBound = false
   private val headlessConnection: ServiceConnection =
@@ -75,123 +60,49 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       override fun onServiceDisconnected(className: ComponentName) {}
     }
 
-  @OptIn(UnstableApi::class)
   override fun onCreate() {
     super.onCreate()
 
-    if (BuildConfig.DEBUG) {
-      Timber.Forest.plant(
-        object : Timber.DebugTree() {
-          override fun createStackElementTag(element: StackTraceElement): String? {
-            return "${element.className.substringAfterLast('.')}:${element.methodName}"
-          }
-        }
-      )
-    } else {
-      Timber.Forest.plant(
-        object : Timber.Tree() {
-          override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-            if (priority >= Log.WARN) {
-              Log.println(priority, tag ?: "AudioBrowser", message)
-              t?.let { throwable ->
-                Log.println(priority, tag ?: "AudioBrowser", throwable.toString())
-              }
-            }
-          }
-        }
-      )
-    }
+    plantLogTree()
+    logLifecycle("onCreate live=${ServiceLifecycleLog.liveSessions}")
 
-    player = Player(this)
-    player.setup(PlayerSetupOptions())
-
-    // The disk cache keeps Coil's default size limit: 2% of the disk, at most 250 MB.
-    imageLoader =
-      ImageLoader.Builder(this)
-        .components { add(SvgDecoder.Factory()) }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("artwork")).build() }
-        .build()
-
-    val coilBitmapLoader =
-      CoilBitmapLoader(
-        context = this,
-        imageLoader = imageLoader,
-        resolveDisplayArtwork = { uri, sizeHint -> player.resolveDisplayArtwork(uri, sizeHint) },
-        getArtworkSizeHint = { player.artworkSizeHintPixels },
-      )
-
-    player.coilBitmapLoader = coilBitmapLoader
-    player.imageLoader = imageLoader
-    player.onPlaybackResumptionFailed = { releasePlaceholder() }
-
-    // ArtworkContentProvider reads the holder to serve browse artwork to Android Auto and AAOS over
-    // content:// URIs.
-    val artworkScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    artworkProviderDeps =
-      ArtworkProviderDeps(
-        loader = CoilArtworkLoader(this, imageLoader),
-        registry = player.browseArtworkRegistry,
-        scope = artworkScope,
-        artworkSizeHint = { player.artworkSizeHintPixels },
-      )
-    CoilArtworkLoaderHolder.set(artworkProviderDeps!!)
-    // Best-effort: the previous process's files are stale, and keeping them grows the disk across
-    // restarts. The provider fetches again on demand.
-    runCatching {
-      java.io
-        .File(cacheDir, com.audiobrowser.util.ArtworkContentProvider.ARTWORK_SUBDIR)
-        .deleteRecursively()
-    }
-
-    val openAppIntent =
-      packageManager.getLaunchIntentForPackage(packageName)?.apply {
-        flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        // Lets the app tell that a notification click opened it.
-        data = "audiobrowser://notification".toUri()
-        action = Intent.ACTION_VIEW
-      }
-    mediaSession =
-      MediaLibrarySession.Builder(this, player.forwardingPlayer, player.getMediaSessionCallback())
-        .setBitmapLoader(CacheBitmapLoader(coilBitmapLoader))
-        .setPeriodicPositionUpdateEnabled(periodicPositionUpdatesEnabled())
-        // https://github.com/androidx/media/issues/1218
-        .setSessionActivity(
-          PendingIntent.getActivity(
-            this,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
-          )
-        )
-        .build()
-
+    val owner = PlayerOwner.obtain(this)
+    this.owner = owner
+    val replaced = owner.attach(this)
+    logLifecycle("attached ${owner.id}" + (replaced?.let { ", replacing ${it.lifecycleId}" } ?: ""))
+    replaced?.removeSession(owner.session)
+    addSession(owner.session)
     setListener(this)
-    player.setMediaSession(mediaSession)
+    player.onPlaybackResumptionFailed = { releasePlaceholder() }
 
     Intent(applicationContext, HeadlessTaskService::class.java).also { headlessIntent ->
       Timber.d("Binding to HeadlessTaskService for JS execution")
-      headlessBound = bindService(headlessIntent, headlessConnection, BIND_AUTO_CREATE)
+      // Android refuses the bind while the app is stopped or restricted, and then holds no binding
+      // to release.
+      headlessBound =
+        try {
+          bindService(headlessIntent, headlessConnection, BIND_AUTO_CREATE)
+        } catch (e: SecurityException) {
+          Timber.w(e, "HeadlessTaskService bind refused")
+          false
+        }
       Timber.d("HeadlessTaskService bind result: $headlessBound")
     }
   }
 
-  /** The app's [PERIODIC_POSITION_UPDATES] manifest meta-data; true when it declares none. */
-  private fun periodicPositionUpdatesEnabled(): Boolean =
-    packageManager
-      .getApplicationInfo(packageName, PackageManager.GET_META_DATA)
-      .metaData
-      ?.getBoolean(PERIODIC_POSITION_UPDATES, true) ?: true
-
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    Timber.d("onStartCommand: action=${intent?.action}")
+    logLifecycle("onStartCommand action=${intent?.action}")
 
     intent
       ?.takeIf { it.action == "android.media.action.MEDIA_PLAY_FROM_SEARCH" }
       ?.let { searchIntent ->
-        val searchParams = parseSearchIntent(searchIntent)
+        val searchParams =
+          SearchParamsFactory.fromPlayFromSearch(
+            searchIntent.getStringExtra(SearchManager.QUERY) ?: "",
+            searchIntent.extras,
+          )
         Timber.d("MEDIA_PLAY_FROM_SEARCH intent received: $searchParams")
-        // A search that plays has waited for AudioBrowser, whose MediaBrowser connecting hands
-        // the notification to Media3.
+        // A search that plays has waited for AudioBrowser to wire the player.
         playInForeground(scope, startId, hasMedia = { player.currentTrack != null }) {
           player.playFromSearch(searchParams)
         }
@@ -202,55 +113,20 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     return super.onStartCommand(intent, flags, startId)
   }
 
-  /** See https://developer.android.com/guide/components/intents-common#PlaySearch */
-  private fun parseSearchIntent(intent: Intent): SearchParams {
-    val query = intent.getStringExtra(SearchManager.QUERY) ?: ""
-
-    val mediaFocus = intent.getStringExtra(MediaStore.EXTRA_MEDIA_FOCUS)
-
-    // The focus picks a vertical. Genre, artist and album focuses are filters, carried by the
-    // extras
-    // below, so they yield no mode. Android has no station or podcast focus: those verticals are
-    // iOS-only.
-    val mode =
-      when (mediaFocus) {
-        "vnd.android.cursor.item/*" -> if (query.isEmpty()) SearchMode.ANY else null
-        "vnd.android.cursor.item/audio" -> SearchMode.SONG
-        MediaStore.Audio.Playlists.ENTRY_CONTENT_TYPE -> SearchMode.PLAYLIST
-        else -> null
-      }
-
-    val genre = intent.getStringExtra("android.intent.extra.genre")
-    val artist = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ARTIST)
-    val album = intent.getStringExtra(MediaStore.EXTRA_MEDIA_ALBUM)
-    val title = intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)
-    val playlist = intent.getStringExtra("android.intent.extra.playlist")
-
-    return SearchParams(
-      mode = mode,
-      query = query,
-      genre = genre,
-      artist = artist,
-      album = album,
-      title = title,
-      playlist = playlist,
-      reference = MediaReference.UNKNOWN,
-    )
-  }
-
   override fun onBind(intent: Intent?): IBinder? {
-    Timber.d("action: ${intent?.action}, package: ${intent?.`package`}")
+    logLifecycle("onBind action=${intent?.action}")
     return if (intent?.action != null) {
       Timber.d("Returning MediaLibraryService binder for ${intent.action}")
       super.onBind(intent)
     } else {
-      Timber.d("Service being bound by module - returning LocalBinder")
+      Timber.d("Service being bound by module")
       moduleBound = true
-      binder
+      moduleBinder
     }
   }
 
   override fun onRebind(intent: Intent?) {
+    logLifecycle("onRebind action=${intent?.action}")
     if (intent?.action == null) moduleBound = true
     super.onRebind(intent)
   }
@@ -258,6 +134,7 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   @OptIn(UnstableApi::class)
   override fun onTaskRemoved(rootIntent: Intent?) {
     val appKilledPlaybackBehavior = player.appKilledPlaybackBehavior
+    logLifecycle("onTaskRemoved behavior=$appKilledPlaybackBehavior moduleBound=$moduleBound")
 
     Timber.d("player = $player, appKilledPlaybackBehavior = $appKilledPlaybackBehavior")
 
@@ -270,9 +147,10 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       AppKilledPlaybackBehavior.STOP_PLAYBACK_AND_REMOVE_NOTIFICATION -> {
         // Only a car keeps the session through a swipe: the Bluetooth stack connects as a
         // controller whenever Bluetooth is on, with or without a device.
+        val session = owner.session
         val carConnected =
-          mediaSession.connectedControllers.any {
-            mediaSession.isAutomotiveController(it) || mediaSession.isAutoCompanionController(it)
+          session.connectedControllers.any {
+            session.isAutomotiveController(it) || session.isAutoCompanionController(it)
           }
         if (carConnected) {
           Timber.d("A car is connected - pausing instead of stopping")
@@ -306,6 +184,21 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     stopForeground(STOP_FOREGROUND_REMOVE)
   }
 
+  // A restore that has not played posts no notification, car or not; a play may reach Media3
+  // before the restore's flag clears, so an update that must start the foreground goes through.
+  // Here, not in onUpdateNotification: once its default has run, Media3 posts whatever the
+  // override does.
+  @OptIn(UnstableApi::class)
+  override fun onUpdateNotificationAsync(
+    session: MediaSession,
+    startInForegroundRequired: Boolean,
+  ): ListenableFuture<Void?> {
+    if (player.restoredUnprepared && !startInForegroundRequired) {
+      return Futures.immediateVoidFuture()
+    }
+    return super.onUpdateNotificationAsync(session, startInForegroundRequired)
+  }
+
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
     Timber.d("onGetSession requested by: ${controllerInfo.packageName}")
 
@@ -318,11 +211,11 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
       Timber.w("External controller connecting before React Native setup - using default options")
     }
 
-    return mediaSession
+    return owner.session
   }
 
   override fun onUnbind(intent: Intent?): Boolean {
-    Timber.d("onUnbind called - action: ${intent?.action}, package: ${intent?.`package`}")
+    logLifecycle("onUnbind action=${intent?.action}")
     if (intent?.action == null) {
       moduleBound = false
       // Android calls onBind once per distinct Intent while the service lives and caches the
@@ -336,24 +229,27 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
   override fun onForegroundServiceStartNotAllowedException() {
     Timber.w("Foreground service start blocked by Android - recording battery warning")
     BatteryWarningStore.recordFailure(this)
-    onBatteryWarningPendingChanged?.invoke(true)
+    owner.onBatteryWarningPendingChanged?.invoke(true)
   }
 
-  /** Idempotent: a swipe's shutdown runs it, and onDestroy runs it again. */
+  /**
+   * Runs once: a swipe's shutdown runs it, and onDestroy then finds it done. Releases the owner
+   * only while this service is the one attached: a later service may have replaced it.
+   */
   private fun tearDown() {
-    // Before player.destroy(), so no in-flight artwork load reaches a destroyed player.
-    artworkProviderDeps?.let {
-      it.scope.cancel()
-      CoilArtworkLoaderHolder.clearIf(it)
+    if (tornDown) return
+    tornDown = true
+    if (::owner.isInitialized && owner.detach(this)) {
+      removeSession(owner.session)
+      owner.release()
     }
-    artworkProviderDeps = null
-    if (::mediaSession.isInitialized) mediaSession.release()
-    player.destroy()
     scope.cancel()
   }
 
+  private fun logLifecycle(event: String) = ServiceLifecycleLog.log(lifecycleId, event)
+
   override fun onDestroy() {
-    Timber.d("onDestroy called")
+    logLifecycle("onDestroy")
 
     // Unbinding a connection that never bound throws IllegalArgumentException.
     if (headlessBound) {
@@ -366,15 +262,41 @@ class Service : MediaLibraryService(), MediaSessionService.Listener {
     super.onDestroy()
   }
 
-  inner class LocalBinder : Binder() {
-    val service = this@Service
-  }
-
   companion object {
     /**
      * Application meta-data that, set to false, stops media3's periodic position update: the
      * session re-sending External Surfaces the playback state every 3 s while playing or loading.
      */
     const val PERIODIC_POSITION_UPDATES = "com.audiobrowser.PERIODIC_POSITION_UPDATES"
+
+    private var logTreePlanted = false
+
+    /** Once per process: the service is recreated in the same process, and each tree logs anew. */
+    internal fun plantLogTree() {
+      if (logTreePlanted) return
+      logTreePlanted = true
+      if (BuildConfig.DEBUG) {
+        Timber.Forest.plant(
+          object : Timber.DebugTree() {
+            override fun createStackElementTag(element: StackTraceElement): String? {
+              return "${element.className.substringAfterLast('.')}:${element.methodName}"
+            }
+          }
+        )
+      } else {
+        Timber.Forest.plant(
+          object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+              if (priority >= Log.WARN || tag == ServiceLifecycleLog.TAG) {
+                Log.println(priority, tag ?: "AudioBrowser", message)
+                t?.let { throwable ->
+                  Log.println(priority, tag ?: "AudioBrowser", throwable.toString())
+                }
+              }
+            }
+          }
+        )
+      }
+    }
   }
 }

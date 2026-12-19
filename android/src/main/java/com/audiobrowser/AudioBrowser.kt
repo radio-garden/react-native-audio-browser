@@ -1,5 +1,6 @@
 package com.audiobrowser
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -8,29 +9,38 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.annotation.Keep
-import androidx.car.app.connection.CarConnection
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.session.MediaBrowser
-import androidx.media3.session.SessionToken
+import com.audiobrowser.browser.BrowseGate
 import com.audiobrowser.browser.BrowserConfig
 import com.audiobrowser.browser.BrowserManager
 import com.audiobrowser.browser.CallbackException
 import com.audiobrowser.browser.ContentNotFoundException
+import com.audiobrowser.browser.DisabledOnLinkedPageException
+import com.audiobrowser.browser.GateOutcome
 import com.audiobrowser.browser.HttpStatusException
 import com.audiobrowser.browser.NetworkException
+import com.audiobrowser.browser.RestoreExpansion
 import com.audiobrowser.browser.flattenedChildren
 import com.audiobrowser.browser.handleTrackLoad
 import com.audiobrowser.browser.resolveMediaUrl
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
+import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.indexOfTappedTrack
+import com.audiobrowser.extension.msToSeconds
+import com.audiobrowser.extension.toQueueIndex
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
+import com.audiobrowser.player.PlaybackRestore
+import com.audiobrowser.player.PlaybackStateStore
 import com.audiobrowser.player.Player
+import com.audiobrowser.player.RegistrationTimeouts
 import com.audiobrowser.util.BatteryOptimizationHelper
+import com.audiobrowser.util.BatteryStatusMonitor
 import com.audiobrowser.util.BatteryWarningStore
 import com.audiobrowser.util.BrowserPathHelper
+import com.audiobrowser.util.CarConnectionState
 import com.audiobrowser.util.OutputMonitor
 import com.audiobrowser.util.OutputSwitcher
 import com.audiobrowser.util.SystemVolumeMonitor
@@ -45,15 +55,19 @@ import com.margelo.nitro.audiobrowser.BatteryOptimizationStatusChangedEvent
 import com.margelo.nitro.audiobrowser.BatteryWarningPendingChangedEvent
 import com.margelo.nitro.audiobrowser.ChapterMetadata
 import com.margelo.nitro.audiobrowser.EqualizerSettings
+import com.margelo.nitro.audiobrowser.FailedRequestCount
 import com.margelo.nitro.audiobrowser.FavoriteChangedEvent
+import com.margelo.nitro.audiobrowser.FindTrackParams
 import com.margelo.nitro.audiobrowser.FormatNavigationErrorParams
 import com.margelo.nitro.audiobrowser.FormattedNavigationError
+import com.margelo.nitro.audiobrowser.Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams
 import com.margelo.nitro.audiobrowser.Gate
 import com.margelo.nitro.audiobrowser.GateDecision
 import com.margelo.nitro.audiobrowser.GateEvent
 import com.margelo.nitro.audiobrowser.HybridAudioBrowserSpec
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
 import com.margelo.nitro.audiobrowser.NativeBrowserConfiguration
+import com.margelo.nitro.audiobrowser.NativeGateReason
 import com.margelo.nitro.audiobrowser.NativeGateRequest
 import com.margelo.nitro.audiobrowser.NativeRouteEntry
 import com.margelo.nitro.audiobrowser.NativeSetupPlayerOptions
@@ -92,18 +106,21 @@ import com.margelo.nitro.audiobrowser.TransformableRequestConfig
 import com.margelo.nitro.core.NullType
 import com.margelo.nitro.core.Promise
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -116,11 +133,11 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
    * Runs on an explicit JS `dispose()` and, through [disposeCurrent], on runtime teardown, which
    * Nitro itself never reports.
    *
-   * The Service outlives this object, so everything registered in `init` or on connect is undone
-   * here; left alone, the running [Player] calls into a dead JSI runtime and each reload strands a
-   * ServiceConnection and lifecycle observer. The teardown is posted to main, where
-   * [onServiceConnected] and [onServiceDisconnected] write the same state; dispose itself arrives
-   * on the JS thread or the teardown callback's thread.
+   * The player owner outlives this object, so everything registered in `init` or on wiring is
+   * undone here; left alone, the running [Player] calls into a dead JSI runtime and each reload
+   * strands a ServiceConnection and lifecycle observer. The teardown is posted to main, where
+   * [wireIfNew] and [unwire] write the same state; dispose itself arrives on the JS thread or the
+   * teardown callback's thread.
    */
   override fun dispose() {
     current.compareAndSet(this, null)
@@ -132,21 +149,24 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     dropStaleJSCallbacks()
 
     handler.post {
-      connectedService?.let { service ->
-        // Identity-guarded: both instances bind to the same singleton Service, so a late dispose
-        // must not strip the wiring a replacement has already installed.
-        if (service.player.getCallbacks() === callbacks) service.player.setCallbacks(null)
-        if (service.player.browser === this) {
-          service.player.browser = null
+      owner?.let { owner ->
+        // Identity-guarded: both instances share the process's one owner, so a late dispose must
+        // not strip the wiring a replacement has already installed.
+        if (owner.player.getCallbacks() === callbacks) owner.player.setCallbacks(null)
+        if (owner.player.browser === this) {
+          owner.player.browser = null
           // It wraps a JS callback from this runtime: left set, every track change throws into the
           // now-playing updater's fallback until the next setup().
-          service.player.nowPlaying.formatter = null
+          owner.player.nowPlaying.formatter = null
         }
-        if (service.onBatteryWarningPendingChanged === onBatteryWarningPending) {
-          service.onBatteryWarningPendingChanged = null
+        if (owner.onBatteryWarningPendingChanged === onBatteryWarningPending) {
+          owner.onBatteryWarningPendingChanged = null
         }
       }
-      connectedService = null
+      owner = null
+      // After the player's browser is cleared: a browse in between would leave a load that never
+      // runs.
+      browserManager.dispose()
 
       // Dropping the reference disconnects nothing: the controller stays in the session's
       // connected list, holding a binder and a listener.
@@ -183,6 +203,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private val context =
     NitroModules.applicationContext
       ?: throw IllegalStateException("NitroModules.applicationContext is null")
+  private val batteryStatusMonitor = BatteryStatusMonitor(context)
 
   // MARK: Browser state
   private var isConfigured = false
@@ -201,17 +222,29 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       handleTrackLoad = null,
       androidControllerOfflineError = null,
       viewMoreTitle = null,
+      viewMoreArtwork = null,
       carPlayLoadingTitle = null,
       resolveAlbumPath = null,
       formatNavigationError = null,
+      findTrack = null,
     )
 
   internal val browserManager =
     BrowserManager().apply {
       setOnPathChanged { path -> onPathChanged(path) }
       setOnContentChanged { content -> onContentChanged(content) }
-      setOnTabsChanged { tabs -> onTabsChanged(tabs) }
-      setOnArtworkRegistriesCleared { connectedService?.player?.browseArtworkRegistry?.clear() }
+      setOnTabsChanged { tabs ->
+        onTabsChanged(tabs)
+        owner?.player?.notifyTabsChanged()
+      }
+      setOnArtworkRegistriesCleared { owner?.player?.browseArtworkRegistry?.clear() }
+      isOnline = { owner?.player?.networkMonitor?.isOnline?.value ?: true }
+      setOnPageExpired { path ->
+        if (owner?.player?.isSubscribed(path) == true) {
+          mainScope.launch { refreshPage(path) }
+        }
+      }
+      setOnPageRefreshed { path -> owner?.player?.notifyPageRefreshed(path) }
     }
 
   private val systemVolumeMonitor = SystemVolumeMonitor(context)
@@ -219,12 +252,16 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   // MARK: Player state
   private var updateOptions: PlayerUpdateOptions = PlayerUpdateOptions()
+  @Volatile private var optionsSnapshot = updateOptions.toNitro()
+  @Volatile private var playerSnapshot = BridgePlayerSnapshot()
   private var mediaBrowserFuture: ListenableFuture<MediaBrowser>? = null
-  private var setupOptions = PlayerSetupOptions()
-  // Written only on main (ServiceConnection callbacks, dispose); read on main and, in places,
-  // straight from the JS thread, where it may be stale either way: a just-detached service, or
-  // null while onServiceConnected is pending. Keep writes on main; no read-modify-write.
-  @Volatile private var connectedService: Service? = null
+  private var setupOptions: PlayerSetupOptions? = null
+  // Written only on main (setup, onServiceConnected, dispose); read on main and, in places,
+  // straight from the JS thread, where it may be stale either way: a released owner, or null
+  // before setup. Keep writes on main; no read-modify-write.
+  @Volatile private var owner: PlayerOwner? = null
+
+  private var ownerScope: CoroutineScope? = null
 
   private val serviceBinding = ServiceBinding(context)
 
@@ -232,12 +269,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   private val onBatteryWarningPending: (Boolean) -> Unit = { pending ->
     post { onBatteryWarningPendingChanged(BatteryWarningPendingChangedEvent(pending)) }
   }
-  // Every setupPlayer waiting for the service awaits it. Replaced on disconnect, after
-  // cancelChildren has rejected its waiters, and on a dead binding, after failing them.
-  private var connectionReady = CompletableDeferred<Unit>()
-
   // Staged by setup options or by setters called before the player exists; last write wins, and
-  // [applyPendingPlayerState] consumes them.
+  // [applySetupState] consumes them.
   private var pendingPlayWhenReady: Boolean? = null
   private var pendingRepeatMode: RepeatMode? = null
 
@@ -314,26 +347,25 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     object : DefaultLifecycleObserver {
       override fun onStart(owner: LifecycleOwner) {
         checkBatteryStatusChange()
+        bindService()
       }
     }
 
   init {
     current.set(this)
+    startReadSnapshots()
 
-    launchInScope {
-      try {
-        Timber.d("Attempting to auto-bind to existing AudioBrowserService from AudioBrowser")
-        val intent = Intent(context, Service::class.java)
-        val bound = serviceBinding.bind(intent, this@AudioBrowser)
-        Timber.d("Auto-bind result: $bound")
-
-        if (!bound) {
-          Timber.w("Failed to bind to AudioBrowserService - service may not be running")
-        }
-      } catch (e: Exception) {
-        Timber.e(e, "Failed to auto-bind to AudioBrowserService during initialization")
+    // Wires each owner the process builds, whoever builds it, and lets go of one released. Only
+    // while this instance is current: one a reload replaced, its dispose still to come, would take
+    // the new owner's wiring from the replacement.
+    mainScope.launch {
+      PlayerOwner.current.collect { next ->
+        if (current.get() !== this@AudioBrowser) return@collect
+        if (next == null) unwire() else wireIfNew(next)
       }
     }
+
+    launchInScope { bindService() }
 
     // LifecycleRegistry.addObserver asserts the main thread.
     handler.post { ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver) }
@@ -350,6 +382,11 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Browser Configuration
   // ============================================================================
 
+  private fun awaitingFindTrack(
+    findTrack:
+      Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams
+  ): suspend (String) -> Track? = { id -> findTrack(FindTrackParams(id)).awaitNestedOrTimeout() }
+
   internal fun buildConfig(): BrowserConfig {
     return BrowserConfig(
       request = _configuration.request,
@@ -363,6 +400,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       singleTrack = _configuration.singleTrack ?: false,
       androidControllerOfflineError = _configuration.androidControllerOfflineError ?: true,
       viewMoreTitle = _configuration.viewMoreTitle,
+      viewMoreArtwork = _configuration.viewMoreArtwork,
+      findTrack = _configuration.findTrack?.let(::awaitingFindTrack),
     )
   }
 
@@ -375,7 +414,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     return try {
       runBlocking { browserManager.resolveMediaUrl(originalUrl, track) }
     } catch (e: Exception) {
-      Timber.e(e, "Failed to transform media URL: $originalUrl")
+      Timber.e(e, "Failed to resolve the media URL: $originalUrl")
       null
     }
   }
@@ -448,10 +487,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       // not blocked: what it triggers can wait on JS callbacks, which cannot run while the JS
       // thread waits. Queued on mainScope ahead of navigationJob, so the two stay ordered.
       launchInScope {
-        // Here, not in the setter: onServiceConnected reads it on main, and must not see it before
+        // Here, not in the setter: wireIfNew reads it on main, and must not see it before
         // browserManager.config is set.
         isConfigured = true
-        connectedService?.player?.notifyBrowserConfigurationReady()
+        owner?.player?.notifyBrowserConfigurationReady()
       }
 
       clearNavigationError()
@@ -459,8 +498,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       navigationJob?.cancel()
 
       navigationJob =
-        mainScope.launch {
-          val path = value.path ?: getDefaultPath() ?: return@launch
+        mainScope.launchConfigurationStart(value.path, browserManager::queryTabs) { path ->
           try {
             browserManager.navigate(path)
           } catch (e: CancellationException) {
@@ -476,6 +514,9 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun getNavigationError(): NavigationError? = navigationError
 
+  override fun takeRequestsFailedBeforeRegistration(): Array<FailedRequestCount> =
+    RegistrationTimeouts.take()
+
   override fun getFormattedNavigationError(): FormattedNavigationError? = formattedNavigationError
 
   /**
@@ -488,7 +529,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     path: String,
   ): FormattedNavigationError {
     val default = defaultFormattedError(error)
-    val formatter = _configuration.formatNavigationError ?: return default
+    val formatter = configuration.formatNavigationError ?: return default
     return formattedOrDefault(default) {
       formatter(
           FormatNavigationErrorParams(
@@ -573,6 +614,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     navigationJob?.cancel()
 
     val path = track.path
+    val playAlone: suspend () -> Unit = {
+      player.load(track)
+      player.play()
+    }
     navigationJob =
       mainScope.launch {
         try {
@@ -584,7 +629,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
               val trackId = BrowserPathHelper.extractTrackId(path)
 
               if (trackId != null && parentPath == player.queueSourcePath) {
-                val index = player.tracks.indexOfTappedTrack(path, trackId)
+                val index = player.tracks.indexOfTappedTrack(path, trackId, player.currentIndex)
                 if (index >= 0) {
                   Timber.d("Queue already from $parentPath, skipping to index $index")
                   handleTrackLoad(
@@ -619,7 +664,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
                   intercepted = {},
                   defaultBehavior = {
                     // The Player itself: this class's overrides block on main, where this runs.
-                    player.setQueue(tracks, startIndex, sourcePath = parentPath)
+                    player.setQueue(tracks, startIndex, sourcePath = expanded.sourcePath)
                     player.play()
                   },
                 )
@@ -633,7 +678,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
                   0.0,
                   startPosition = null,
                   intercepted = {},
-                  defaultBehavior = { player.load(track) },
+                  defaultBehavior = playAlone,
                 )
               }
             }
@@ -650,7 +695,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
                 0.0,
                 startPosition = null,
                 intercepted = {},
-                defaultBehavior = { player.load(track) },
+                defaultBehavior = playAlone,
               )
             }
             else -> {
@@ -659,6 +704,8 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
           }
         } catch (e: CancellationException) {
           throw e
+        } catch (e: DisabledOnLinkedPageException) {
+          Timber.d(e.message)
         } catch (e: Exception) {
           handleBrowserException(e, path ?: track.src ?: "", "navigating to track: ${track.title}")
         }
@@ -694,10 +741,10 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     browserManager.invalidateContentCache(path)
 
     // MediaSession asserts the main thread; this override runs on the JS thread.
-    launchInScope { connectedService?.player?.notifyContentChanged(path) }
+    launchInScope { owner?.player?.notifyContentChanged(path) }
 
     if (browserManager.getPath() == path) {
-      mainScope.launch { browserManager.refresh() }
+      refreshContent()
     }
   }
 
@@ -707,76 +754,74 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     browserManager.clearContentCache()
 
     // MediaSession asserts the main thread; this override runs on the JS thread.
-    launchInScope { connectedService?.player?.invalidateAllContent() }
+    launchInScope { owner?.player?.invalidateAllContent() }
 
     mainScope.launch {
       runCatching { browserManager.queryTabs() }
         .onFailure { Timber.e(it, "Re-querying tabs failed") }
     }
-    mainScope.launch { browserManager.refresh() }
+    refreshContent()
+  }
+
+  /**
+   * Reloads the current path. A reload that publishes clears the navigation error; one that fails
+   * reports it, unless a later navigation or reload has overtaken it.
+   */
+  private fun refreshContent() {
+    mainScope.launch {
+      val path = browserManager.getPath()
+      try {
+        if (browserManager.refresh()) clearNavigationError()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        handleBrowserException(e, path, "refreshing path: $path")
+      }
+    }
   }
 
   override fun setFavorites(favorites: Array<String>) {
-    browserManager.setFavorites(favorites.toList())
+    launchCommand {
+      val change = browserManager.setFavorites(favorites.toList()) ?: return@launchCommand
+      connectedPlayer?.applyFavoriteChange(change)
+    }
   }
 
   // MARK: Gate
 
-  /** [chrome] is non-null whenever [gated] is true: the serve sites force-unwrap it. */
-  data class GateOutcome(val gated: Boolean, val chrome: Gate?)
+  private val gate = BrowseGate()
 
-  private val builtInGate = Gate("Unavailable", null)
-
-  // One volatile reference, so [gateDecision] reads all three fields at once: separate volatiles
-  // could tear against [clearGate] into an active gate with no chrome. Written on the JS thread,
-  // read on the Media3 application thread.
-  private data class GateState(val active: Boolean, val chrome: Gate?, val hasResolver: Boolean)
-
-  @Volatile private var gateState = GateState(active = false, chrome = null, hasResolver = false)
-
-  override fun setGate(gate: Gate?, hasResolver: Boolean) {
-    gateState = GateState(active = true, chrome = gate, hasResolver = hasResolver)
+  override fun setGate(gate: Gate?, resolves: Array<NativeGateReason>) {
+    this.gate.set(gate, resolves.toSet())
     // Re-queries every subscribed parent so a connected controller swaps its lists for the gate
     // tile without reconnecting; the content cache stays warm for when the gate clears.
     // MediaSession asserts the main thread; this override runs on the JS thread.
-    launchInScope { connectedService?.player?.invalidateAllContent() }
+    launchInScope { owner?.player?.invalidateAllContent() }
   }
 
   override fun clearGate() {
-    if (!gateState.active) return
-    gateState = GateState(active = false, chrome = null, hasResolver = false)
+    if (!gate.clear()) return
     // MediaSession asserts the main thread; this override runs on the JS thread.
-    launchInScope { connectedService?.player?.invalidateAllContent() }
+    launchInScope { owner?.player?.invalidateAllContent() }
   }
 
-  /**
-   * Whether [request] is gated, and with which chrome. No active gate allows; a gate without a
-   * resolver gates with its stored chrome and never asks JS. A resolver that throws, rejects or
-   * times out fails closed, gating rather than serving content; only a successful `gated: false`
-   * allows. Chrome falls back from the resolver's to the stored one to [builtInGate]. A caller
-   * cancelled while it waits gets the cancellation.
-   */
-  suspend fun gateDecision(request: NativeGateRequest): GateOutcome {
-    val s = gateState
-    if (!s.active) return GateOutcome(false, null)
-    if (!s.hasResolver) return GateOutcome(true, s.chrome ?: builtInGate)
-    val result = runCatching { resolveGate(request).awaitNestedOrTimeout() }
-    currentCoroutineContext().ensureActive()
-    val decision = result.getOrNull() ?: return GateOutcome(true, s.chrome ?: builtInGate)
-    if (!decision.gated) return GateOutcome(false, null)
-    return GateOutcome(true, decision.gate ?: s.chrome ?: builtInGate)
-  }
+  /** [BrowseGate.decide], asking [resolveGate]. */
+  suspend fun gateDecision(request: NativeGateRequest): GateOutcome =
+    gate.decide(request) { resolveGate(it) }
+
+  /** [BrowseGate.tileChrome]. */
+  fun gateTileChrome(): Gate? = gate.tileChrome()
 
   // MARK: Car connection (Android Auto / Android Automotive)
 
-  override fun isCarConnected(): Boolean = carConnected
+  override fun isCarConnected(): Boolean = CarConnectionState.connected
 
   override var onCarConnectedChanged: (Boolean) -> Unit = {}
     set(value) {
       field = value
       carConnectionTarget.set(value)
       // The car may have connected before this runtime subscribed (mirrors iOS).
-      value(carConnected)
+      value(CarConnectionState.connected)
     }
 
   // ============================================================================
@@ -785,39 +830,35 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun setupPlayer(options: NativeSetupPlayerOptions): Promise<Unit> {
     return promise {
-      setupOptions.update(options)
+      val setup = (setupOptions ?: PlayerSetupOptions()).also { it.update(options) }
+      setupOptions = setup
       // Staged to apply together with the engine below, or at service connect. Last write wins
       // against the imperative setters.
       options.options?.let { updateOptions.updateFromBridge(it) }
+      optionsSnapshot = updateOptions.toNitro()
       options.repeatMode?.let { pendingRepeatMode = it }
       options.playWhenReady?.let { pendingPlayWhenReady = it }
 
-      connectedService?.let {
-        it.player.applyOptions(updateOptions)
-        it.player.setup(setupOptions)
-        applyPendingPlayerState(it.player)
-        return@promise
-      }
+      bindService()
 
-      if (!serviceBinding.bind(Intent(context, Service::class.java), this@AudioBrowser)) {
-        throw RuntimeException("Failed to bind to AudioBrowserService")
+      val obtained = PlayerOwner.obtain(context)
+      if (!wireIfNew(obtained)) {
+        obtained.player.applyOptions(updateOptions)
+        obtained.player.setup(setup)
+        applySetupState(obtained.player)
       }
-      connectionReady.await()
     }
   }
 
   override fun updateOptions(options: NativeUpdateOptions) {
-    updateOptions.updateFromBridge(options)
-    // Blocks rather than launches: updateFromBridge mutates the holder in place on the JS thread
-    // and applyOptions reads it on main (Media3 asserts main), so blocking keeps the two ordered.
-    connectedService?.let { service ->
-      runBlockingOnMain { service.player.applyOptions(updateOptions) }
+    launchCommand {
+      updateOptions.updateFromBridge(options)
+      optionsSnapshot = updateOptions.toNitro()
+      owner?.player?.applyOptions(updateOptions)
     }
   }
 
-  override fun getOptions(): Options {
-    return updateOptions.toNitro()
-  }
+  override fun getOptions(): Options = optionsSnapshot
 
   // ============================================================================
   // MARK: Player Control Methods
@@ -826,79 +867,83 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun load(track: Track) {
     // Throws without a player, as on iOS: a track asked for and silently dropped hides a mistake.
     // Blocks rather than launching, so a track the player refuses fails this call.
-    runBlockingOnMain { player.load(track) }
+    runBlockingOnMain(Unit) { player.load(track) }
   }
 
   override fun reset() =
-    commandPlayer("reset") { player ->
+    commandPlayerAsync("reset") { player ->
       player.stop()
       player.clear()
       // clear() while idle emits no engine event, so the state would otherwise stay STOPPED.
       player.setPlaybackState(PlaybackState.NONE)
     }
 
-  override fun play() = commandPlayer("play") { it.play() }
+  override fun play() = commandPlayerAsync("play") { it.play() }
 
-  override fun pause() = commandPlayer("pause") { it.pause() }
+  override fun pause() = commandPlayerAsync("pause") { it.pause() }
 
-  override fun togglePlayback() = commandPlayer("togglePlayback") { it.togglePlayback() }
+  override fun togglePlayback() = commandPlayerAsync("togglePlayback") { it.togglePlayback() }
 
-  override fun stop() = commandPlayer("stop") { it.stop() }
+  override fun stop() = commandPlayerAsync("stop") { it.stop() }
 
-  override fun setPlayWhenReady(playWhenReady: Boolean) = runBlockingOnMain {
-    connectedService?.player?.let { it.playWhenReady = playWhenReady }
+  override fun setPlayWhenReady(playWhenReady: Boolean) = launchCommand {
+    owner?.player?.let { it.playWhenReady = playWhenReady }
       ?: run { pendingPlayWhenReady = playWhenReady }
   }
 
-  override fun getPlayWhenReady(): Boolean = runBlockingOnMain {
-    connectedService?.player?.playWhenReady ?: pendingPlayWhenReady ?: false
-  }
+  // On main, with the setup that reads the session and the restore that checks the clear.
+  override fun clearPersistedSession() = launchCommand { PlaybackStateStore.clear(context) }
+
+  override fun getPlayWhenReady(): Boolean = playerSnapshot.playWhenReady
 
   override fun seekTo(position: Double) =
-    commandPlayer("seekTo") { player ->
+    commandPlayerAsync("seekTo") { player ->
       player.seekTo((position * 1000).toLong(), TimeUnit.MILLISECONDS)
     }
 
   override fun seekBy(offset: Double) =
-    commandPlayer("seekBy") { player ->
+    commandPlayerAsync("seekBy") { player ->
       player.seekBy((offset * 1000).toLong(), TimeUnit.MILLISECONDS)
     }
 
-  override fun seekToLiveEdge() = commandPlayer("seekToLiveEdge") { it.seekToLiveEdge() }
+  override fun seekToLiveEdge() = commandPlayerAsync("seekToLiveEdge") { it.seekToLiveEdge() }
 
-  override fun setVolume(level: Double) = commandPlayer("setVolume") { it.volume = level.toFloat() }
+  override fun setVolume(level: Double) {
+    val volume = clampedVolume(level)
+    if (volume == null) {
+      Timber.e("setVolume ignored a NaN level")
+      return
+    }
+    commandPlayerAsync("setVolume") { it.volume = volume }
+  }
 
-  override fun getVolume(): Double = readPlayer(1.0) { it.volume.toDouble() }
+  override fun getVolume(): Double = playerSnapshot.volume
 
-  override fun setRate(rate: Double) =
-    commandPlayer("setRate") { it.playbackSpeed = rate.toFloat() }
+  override fun setRate(rate: Double) {
+    val speed = rate.toFloat()
+    if (!(speed > 0)) {
+      commandPlayer("setRate") { it.playbackSpeed = speed }
+      return
+    }
+    commandPlayerAsync("setRate") { it.playbackSpeed = speed }
+  }
 
-  override fun getRate(): Double = readPlayer(1.0) { it.playbackSpeed.toDouble() }
+  override fun getRate(): Double = playerSnapshot.rate
 
-  override fun getProgress(): Progress =
-    readPlayer(Progress(duration = 0.0, position = 0.0, buffered = 0.0)) { player ->
-      Progress(
-        duration = player.duration.toSeconds(),
-        position = player.position.toSeconds(),
-        buffered = player.bufferedPosition.toSeconds(),
-      )
+  override fun getProgress(): Progress = playerSnapshot.progress
+
+  override fun getPlayback(): Playback = playerSnapshot.playback
+
+  override fun getPlayingState(): PlayingState = playerSnapshot.playing
+
+  override fun getRepeatMode(): RepeatMode = playerSnapshot.repeatMode
+
+  override fun setRepeatMode(mode: RepeatMode) =
+    runBlockingOnMain(Unit) {
+      owner?.player?.let { it.repeatMode = mode } ?: run { pendingRepeatMode = mode }
     }
 
-  override fun getPlayback(): Playback =
-    readPlayer(Playback(PlaybackState.NONE, null)) { it.getPlayback() }
-
-  override fun getPlayingState(): PlayingState =
-    readPlayer(PlayingState(playing = false, buffering = false)) { it.getPlayingState() }
-
-  override fun getRepeatMode(): RepeatMode = runBlockingOnMain {
-    connectedService?.player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF
-  }
-
-  override fun setRepeatMode(mode: RepeatMode) = runBlockingOnMain {
-    connectedService?.player?.let { it.repeatMode = mode } ?: run { pendingRepeatMode = mode }
-  }
-
-  override fun getShuffleEnabled(): Boolean = readPlayer(false) { it.shuffleMode }
+  override fun getShuffleEnabled(): Boolean = playerSnapshot.shuffleEnabled
 
   override fun setShuffleEnabled(enabled: Boolean) =
     commandPlayer("setShuffleEnabled") { player -> player.shuffleMode = enabled }
@@ -918,16 +963,18 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun add(tracks: Array<Track>, insertBeforeIndex: Double?) =
     commandPlayer("add") { player ->
-      val inputIndex = insertBeforeIndex?.toInt() ?: -1
+      val inputIndex = insertBeforeIndex?.toQueueIndex() ?: -1
       player.add(tracks, inputIndex)
     }
 
   override fun move(fromIndex: Double, toIndex: Double) =
-    commandPlayer("move") { player -> player.move(fromIndex.toInt(), toIndex.toInt()) }
+    commandPlayer("move") { player ->
+      player.move(fromIndex.toQueueIndex(), toIndex.toQueueIndex())
+    }
 
   override fun remove(indexes: DoubleArray) =
     commandPlayer("remove") { player ->
-      val indexList = indexes.map { it.toInt() }
+      val indexList = indexes.map { it.toQueueIndex() }
       player.remove(indexList)
     }
 
@@ -936,7 +983,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun skip(index: Double, initialPosition: Double?) =
     commandPlayer("skip") { player ->
-      player.skipTo(index.toInt())
+      player.skipTo(index.toQueueIndex())
 
       if (initialPosition != null && initialPosition >= 0) {
         player.seekTo((initialPosition * 1000).toLong(), TimeUnit.MILLISECONDS)
@@ -963,7 +1010,11 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   override fun setQueue(tracks: Array<Track>, startIndex: Double?, startPosition: Double?) =
     commandPlayer("setQueue") { player ->
-      player.setQueue(tracks, startIndex?.toInt() ?: 0, ((startPosition ?: 0.0) * 1000).toLong())
+      player.setQueue(
+        tracks,
+        startIndex?.toQueueIndex() ?: 0,
+        ((startPosition ?: 0.0) * 1000).toLong(),
+      )
     }
 
   override fun setActiveTrackFavorited(favorited: Boolean): Unit =
@@ -975,14 +1026,14 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   override fun toggleActiveTrackFavorited(): Unit =
     commandPlayer("toggleActiveTrackFavorited") { it.toggleActiveTrackFavorited() }
 
-  override fun getQueue(): Array<Track> = readPlayer(emptyArray()) { it.tracks }
+  override fun getQueue(): Array<Track> = playerSnapshot.tracks.copyOf()
 
-  override fun getQueueVersion(): Double = readPlayer(-1.0) { it.queueVersion.toDouble() }
+  override fun getQueueVersion(): Double = playerSnapshot.queueVersion
 
   override fun getTrack(index: Double): Track? =
     readPlayer(null) { player ->
       try {
-        player.getTrack(index.toInt())
+        player.getTrack(index.toQueueIndex())
       } catch (e: IllegalArgumentException) {
         null
       }
@@ -1017,7 +1068,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Network Connectivity
   // ============================================================================
 
-  override fun getOnline(): Boolean = readPlayer(true) { it.getOnline() }
+  override fun getOnline(): Boolean = connectedPlayer?.getOnline() ?: true
 
   // ============================================================================
   // MARK: System Volume
@@ -1074,8 +1125,6 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Battery Optimization (Android only)
   // ============================================================================
 
-  private var lastKnownBatteryStatus: BatteryOptimizationHelper.Status? = null
-
   override fun getBatteryWarningPending(): Boolean {
     val rawPending = BatteryWarningStore.isWarningPending(context)
     val status = BatteryOptimizationHelper.getStatus(context)
@@ -1103,23 +1152,18 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   private fun checkBatteryStatusChange() {
-    val currentStatus = BatteryOptimizationHelper.getStatus(context)
-    if (lastKnownBatteryStatus != null && lastKnownBatteryStatus != currentStatus) {
+    val warningVersion = BatteryWarningStore.warningVersion
+    mainScope.launch {
+      val change = batteryStatusMonitor.check(warningVersion) ?: return@launch
       post {
         onBatteryOptimizationStatusChanged(
-          BatteryOptimizationStatusChangedEvent(currentStatus.toNitro())
+          BatteryOptimizationStatusChangedEvent(change.status.toNitro())
         )
-      }
-
-      if (
-        currentStatus == BatteryOptimizationHelper.Status.UNRESTRICTED &&
-          BatteryWarningStore.isWarningPending(context)
-      ) {
-        BatteryWarningStore.clearWarning(context)
-        post { onBatteryWarningPendingChanged(BatteryWarningPendingChangedEvent(false)) }
+        if (change.warningClearedAt == BatteryWarningStore.warningVersion) {
+          onBatteryWarningPendingChanged(BatteryWarningPendingChangedEvent(false))
+        }
       }
     }
-    lastKnownBatteryStatus = currentStatus
   }
 
   private fun BatteryOptimizationHelper.Status.toNitro(): BatteryOptimizationStatus {
@@ -1134,60 +1178,126 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   // MARK: Service Connection
   // ============================================================================
 
+  /**
+   * Reads nothing from [serviceBinder]: Android can hand over the binder of the service in another,
+   * dying process of the app. It only logs whether the binder is this process's.
+   */
   override fun onServiceConnected(name: ComponentName, serviceBinder: IBinder) {
-    launchInScope {
-      connectedService =
-        (serviceBinder as Service.LocalBinder).service.apply {
-          player.setCallbacks(callbacks)
-          player.applyOptions(updateOptions)
-          player.setup(setupOptions)
-          applyPendingPlayerState(player)
-          player.observeNetworkConnectivity(mainScope)
-          player.browser = this@AudioBrowser
+    val held = PlayerOwner.current.value
+    val local = serviceBinder === held?.service?.value?.moduleBinder
+    ServiceLifecycleLog.log(
+      held?.id ?: "module",
+      "connected local=$local binder=${serviceBinder.javaClass.name}" +
+        if (local) "" else " servicePid=${runningServicePid()}",
+    )
+  }
 
-          // The configuration setter's notify finds no service when it runs before connect.
-          if (isConfigured) player.notifyBrowserConfigurationReady()
+  @Suppress("DEPRECATION") // Still answers for the caller's own services.
+  private fun runningServicePid(): Int? {
+    val component = ComponentName(context, Service::class.java)
+    return (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+      .getRunningServices(Int.MAX_VALUE)
+      .firstOrNull { it.service == component }
+      ?.pid
+  }
+
+  /** Wires [next] unless it is the owner wired already; returns whether it wired. */
+  private fun wireIfNew(next: PlayerOwner): Boolean {
+    if (next === owner) return false
+    unwire()
+    // What runs for this owner's wiring alone; unwire cancels it.
+    val scope =
+      CoroutineScope(mainScope.coroutineContext + SupervisorJob(mainScope.coroutineContext.job))
+    ownerScope = scope
+    owner =
+      next.apply {
+        player.setCallbacks(callbacks)
+        player.applyOptions(updateOptions)
+        player.setupForModule(setupOptions)
+        applySetupState(player)
+        player.observeNetworkConnectivity(scope)
+        player.browser = this@AudioBrowser
+
+        // The configuration setter's notify finds no player when it runs before wiring.
+        if (isConfigured) player.notifyBrowserConfigurationReady()
+      }
+
+    refreshPlayerSnapshot()
+    next.onBatteryWarningPendingChanged = onBatteryWarningPending
+
+    // The session's own token connects in this process, never to another process's service.
+    mediaBrowserFuture = MediaBrowser.Builder(context, next.session.token).buildAsync()
+
+    if (next.service.value == null) {
+      // Nothing waits for it: playback runs without the service until it starts here.
+      scope.launch {
+        reportedWait(next.id, "AudioBrowserService onCreate in this process") {
+          next.awaitService()
         }
-
-      connectedService?.onBatteryWarningPendingChanged = onBatteryWarningPending
-
-      val sessionToken = SessionToken(context, ComponentName(context, Service::class.java))
-      mediaBrowserFuture = MediaBrowser.Builder(context, sessionToken).buildAsync()
-
-      connectionReady.complete(Unit)
+      }
     }
+    return true
   }
 
-  // Consumes what it applies, so a later re-setup does not replay stale state.
-  private fun applyPendingPlayerState(player: Player) {
-    pendingRepeatMode?.let {
-      player.repeatMode = it
-      pendingRepeatMode = null
-    }
-    pendingPlayWhenReady?.let {
-      player.applySetupPlayWhenReady(it)
-      pendingPlayWhenReady = null
-    }
-  }
-
-  override fun onServiceDisconnected(name: ComponentName) {
-    mainScope.coroutineContext.cancelChildren()
+  private fun unwire() {
+    ownerScope?.cancel()
+    ownerScope = null
+    mediaBrowserFuture?.let { MediaBrowser.releaseFuture(it) }
     mediaBrowserFuture = null
-    connectedService = null
-    connectionReady = CompletableDeferred()
+    owner = null
+    refreshPlayerSnapshot()
+  }
+
+  /**
+   * Consumes staged setup state, restoring the last session when the setup asks to and [player] has
+   * no queue. The restore overrides the staged intent and runs after setup returns, so setup never
+   * waits on its expansion.
+   */
+  private fun applySetupState(player: Player) {
+    val repeatMode = pendingRepeatMode.also { pendingRepeatMode = null }
+    val playWhenReady = pendingPlayWhenReady.also { pendingPlayWhenReady = null }
+    PlaybackRestore.applySetup(
+      player,
+      restore = setupOptions?.restore == true,
+      repeatMode = repeatMode,
+      playWhenReady = playWhenReady,
+      scope = mainScope,
+      expand = { state ->
+        try {
+          PlaybackRestore.expand(state) { player.awaitBrowser(null).browserManager }
+        } catch (e: TimeoutException) {
+          RestoreExpansion.Unavailable
+        }
+      },
+      isCurrent = { owner?.player === player },
+    )
+  }
+
+  // A service in this process never disconnects while this object lives: only one in another,
+  // dying process does, and nothing here was wired from it.
+  override fun onServiceDisconnected(name: ComponentName) {
     Timber.d("AudioBrowser.onServiceDisconnected()")
   }
 
-  // Android never reconnects a dead binding: release it so the next setupPlayer binds afresh.
-  override fun onBindingDied(name: ComponentName) = dropDeadBinding()
-
-  override fun onNullBinding(name: ComponentName) = dropDeadBinding()
-
-  private fun dropDeadBinding() {
-    serviceBinding.unbind(this)
-    connectionReady.completeExceptionally(IllegalStateException("AudioBrowserService binding died"))
-    connectionReady = CompletableDeferred()
+  // Android never reconnects a dead binding: bind afresh, which keeps the service in this process.
+  /**
+   * Keeps the service, which holds playback in the foreground, running in this process. Without the
+   * binding the player still plays; a refused bind is tried again on each play and each return to
+   * the foreground.
+   */
+  private fun bindService() {
+    if (!serviceBinding.ensureBound(Intent(context, Service::class.java), this)) {
+      Timber.w("AudioBrowserService not bound: playing without background protection")
+    }
   }
+
+  override fun onBindingDied(name: ComponentName) {
+    serviceBinding.unbind(this)
+    bindService()
+  }
+
+  // The service handed no binder; binding again gets none either.
+  override fun onNullBinding(name: ComponentName) = serviceBinding.unbind(this)
 
   // ============================================================================
   // MARK: Internal Helpers
@@ -1195,7 +1305,13 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
 
   private fun <T> promise(run: suspend () -> T): Promise<T> {
     val promise = Promise<T>()
-    mainScope.launchSettled({ it.fold(promise::resolve, promise::reject) }, run)
+    mainScope.launchSettled({ it.fold(promise::resolve, promise::reject) }) {
+      try {
+        run()
+      } finally {
+        refreshPlayerSnapshot()
+      }
+    }
     return promise
   }
 
@@ -1204,63 +1320,135 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
   }
 
   // For calls arriving on the JS thread: called on main it waits on itself and deadlocks.
-  private fun <T> runBlockingOnMain(block: suspend () -> T): T {
-    return runBlocking(mainScope.coroutineContext) { block() }
-  }
+  private fun <T> runBlockingOnMain(fallback: T, block: suspend () -> T): T =
+    mainScope.runBlockingOrFallback(fallback) {
+      try {
+        block()
+      } finally {
+        refreshPlayerSnapshot()
+      }
+    }
 
-  private val service: Service
-    get() = connectedService ?: throw Exception("Player not initialized")
+  private val wiredOwner: PlayerOwner
+    get() = owner ?: throw Exception("Player not initialized")
 
   private val connectedPlayer: Player?
-    get() = connectedService?.player
+    get() = owner?.player
 
   /** What [read] gets from the player, or without one [fallback], the answer iOS gives then. */
-  private fun <T> readPlayer(fallback: T, read: suspend (Player) -> T): T = runBlockingOnMain {
-    val player = connectedPlayer ?: return@runBlockingOnMain fallback
-    read(player)
-  }
+  private fun <T> readPlayer(fallback: T, read: suspend (Player) -> T): T =
+    runBlockingOnMain(fallback) {
+      val player = connectedPlayer ?: return@runBlockingOnMain fallback
+      read(player)
+    }
 
   /** Runs [command] on the player; without one it is dropped with a warning, as iOS drops it. */
-  private fun commandPlayer(name: String, command: suspend (Player) -> Unit) = runBlockingOnMain {
-    val player = connectedPlayer
-    if (player == null) {
-      Timber.w("$name before the player is set up, or while its service restarts: ignored")
-    } else {
-      command(player)
+  private fun commandPlayer(name: String, command: suspend (Player) -> Unit) =
+    runBlockingOnMain(Unit) {
+      val player = connectedPlayer
+      if (player == null) {
+        Timber.w("$name before the player is set up, or while its service restarts: ignored")
+      } else {
+        command(player)
+      }
+    }
+
+  private fun launchCommand(block: suspend () -> Unit) {
+    mainScope.launch {
+      try {
+        block()
+      } finally {
+        refreshPlayerSnapshot()
+      }
     }
   }
 
+  private fun commandPlayerAsync(name: String, command: suspend (Player) -> Unit) {
+    launchCommand {
+      val player = connectedPlayer
+      if (player == null) {
+        Timber.w("$name before the player is set up, or while its service restarts: ignored")
+      } else {
+        command(player)
+      }
+    }
+  }
+
+  internal fun startReadSnapshots() {
+    mainScope.launch {
+      while (isActive) {
+        refreshPlayerSnapshot()
+        delay(50)
+      }
+    }
+  }
+
+  private fun refreshPlayerSnapshot() {
+    val player = connectedPlayer
+    val previous = playerSnapshot
+    val version = player?.queueVersion?.toDouble() ?: -1.0
+    playerSnapshot =
+      BridgePlayerSnapshot(
+        progress =
+          player?.let {
+            Progress(
+              duration = it.duration.msToSeconds(),
+              position = it.position.msToSeconds(),
+              buffered = it.bufferedPosition.msToSeconds(),
+            )
+          } ?: Progress(duration = 0.0, position = 0.0, buffered = 0.0),
+        playback = player?.getPlayback() ?: Playback(PlaybackState.NONE, null),
+        playing = player?.getPlayingState() ?: PlayingState(playing = false, buffering = false),
+        playWhenReady = player?.playWhenReady ?: pendingPlayWhenReady ?: false,
+        repeatMode = player?.repeatMode ?: pendingRepeatMode ?: RepeatMode.OFF,
+        shuffleEnabled = player?.shuffleMode ?: false,
+        volume = player?.volume?.toDouble() ?: 1.0,
+        rate = player?.playbackSpeed?.toDouble() ?: 1.0,
+        tracks =
+          if (previous.queueVersion == version) previous.tracks else player?.tracks ?: emptyArray(),
+        queueVersion = version,
+      )
+  }
+
+  private fun postPlayerChange(block: () -> Unit) {
+    refreshPlayerSnapshot()
+    post(block)
+  }
+
   internal val player
-    get() = service.player
+    get() = wiredOwner.player
 
   // ============================================================================
   // MARK: Player Callbacks
   // ============================================================================
 
-  val callbacks =
+  val callbacks = createCallbacks()
+
+  internal fun createCallbacks(): Callbacks =
     object : Callbacks {
       override fun onPlaybackChanged(playback: Playback) {
-        post { this@AudioBrowser.onPlaybackChanged(playback) }
+        postPlayerChange { this@AudioBrowser.onPlaybackChanged(playback) }
       }
 
       override fun onPlaybackActiveTrackChanged(event: PlaybackActiveTrackChangedEvent) {
-        post { this@AudioBrowser.onPlaybackActiveTrackChanged(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackActiveTrackChanged(event) }
       }
 
       override fun onPlaybackProgressUpdated(event: PlaybackProgressUpdatedEvent) {
-        post { this@AudioBrowser.onPlaybackProgressUpdated(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackProgressUpdated(event) }
       }
 
       override fun onPlaybackInterval() {
-        post { this@AudioBrowser.onPlaybackInterval() }
+        postPlayerChange { this@AudioBrowser.onPlaybackInterval() }
       }
 
       override fun onPlaybackPlayWhenReadyChanged(event: PlaybackPlayWhenReadyChangedEvent) {
-        post { this@AudioBrowser.onPlaybackPlayWhenReadyChanged(event) }
+        if (event.playWhenReady) bindService()
+        postPlayerChange { this@AudioBrowser.onPlaybackPlayWhenReadyChanged(event) }
       }
 
       override fun onPlaybackPlayingState(event: PlayingState) {
-        post {
+        postPlayerChange {
           Timber.d(
             "AudioBrowser forwarding PlayingState to JS: playing=${event.playing}, buffering=${event.buffering}"
           )
@@ -1269,35 +1457,37 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
       }
 
       override fun onPlaybackQueueEnded(event: PlaybackQueueEndedEvent) {
-        post { this@AudioBrowser.onPlaybackQueueEnded(event) }
+        postPlayerChange { this@AudioBrowser.onPlaybackQueueEnded(event) }
       }
 
       override fun onPlaybackQueueChanged(queue: Array<Track>) {
-        post { this@AudioBrowser.onPlaybackQueueChanged(queue) }
+        postPlayerChange { this@AudioBrowser.onPlaybackQueueChanged(queue) }
       }
 
       override fun onPlaybackRepeatModeChanged(event: RepeatMode) {
-        post { this@AudioBrowser.onPlaybackRepeatModeChanged(RepeatModeChangedEvent(event)) }
+        postPlayerChange {
+          this@AudioBrowser.onPlaybackRepeatModeChanged(RepeatModeChangedEvent(event))
+        }
       }
 
       override fun onPlaybackShuffleModeChanged(enabled: Boolean) {
-        post { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
+        postPlayerChange { this@AudioBrowser.onPlaybackShuffleModeChanged(enabled) }
       }
 
       override fun onPlaybackError(error: PlaybackError?) {
-        post { this@AudioBrowser.onPlaybackError(PlaybackErrorEvent(error)) }
+        postPlayerChange { this@AudioBrowser.onPlaybackError(PlaybackErrorEvent(error)) }
       }
 
       override fun onTrackMetadata(metadata: TrackMetadata) {
-        post { this@AudioBrowser.onTrackMetadata(metadata) }
+        postPlayerChange { this@AudioBrowser.onTrackMetadata(metadata) }
       }
 
       override fun onChapterMetadata(chapters: List<ChapterMetadata>) {
-        post { this@AudioBrowser.onChapterMetadata(chapters.toTypedArray()) }
+        postPlayerChange { this@AudioBrowser.onChapterMetadata(chapters.toTypedArray()) }
       }
 
       override fun onTimedMetadata(metadata: TimedMetadata) {
-        post { this@AudioBrowser.onTimedMetadata(metadata) }
+        postPlayerChange { this@AudioBrowser.onTimedMetadata(metadata) }
       }
 
       override fun handleRemotePlay(): Boolean {
@@ -1307,7 +1497,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePlay() }
+        postPlayerChange { this@AudioBrowser.onRemotePlay() }
 
         return handled
       }
@@ -1319,7 +1509,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePause() }
+        postPlayerChange { this@AudioBrowser.onRemotePause() }
 
         return handled
       }
@@ -1331,7 +1521,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteStop() }
+        postPlayerChange { this@AudioBrowser.onRemoteStop() }
 
         return handled
       }
@@ -1343,7 +1533,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteNext() }
+        postPlayerChange { this@AudioBrowser.onRemoteNext() }
 
         return handled
       }
@@ -1355,7 +1545,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemotePrevious() }
+        postPlayerChange { this@AudioBrowser.onRemotePrevious() }
 
         return handled
       }
@@ -1367,7 +1557,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteJumpForward(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteJumpForward(event) }
 
         return handled
       }
@@ -1379,7 +1569,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteJumpBackward(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteJumpBackward(event) }
 
         return handled
       }
@@ -1391,45 +1581,46 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
             true
           } ?: false
 
-        post { this@AudioBrowser.onRemoteSeek(event) }
+        postPlayerChange { this@AudioBrowser.onRemoteSeek(event) }
 
         return handled
       }
 
       override fun onOptionsChanged(options: PlayerUpdateOptions) {
-        post { this@AudioBrowser.onOptionsChanged(options.toNitro()) }
+        postPlayerChange { this@AudioBrowser.onOptionsChanged(options.toNitro()) }
       }
 
       override fun onFavoriteChanged(event: FavoriteChangedEvent) {
-        post { this@AudioBrowser.onFavoriteChanged(event) }
+        postPlayerChange { this@AudioBrowser.onFavoriteChanged(event) }
       }
 
       override fun onNowPlayingChanged(metadata: NowPlayingMetadata) {
-        post { this@AudioBrowser.onNowPlayingChanged(metadata) }
+        postPlayerChange { this@AudioBrowser.onNowPlayingChanged(metadata) }
       }
 
       override fun onOnlineChanged(online: Boolean) {
-        post { this@AudioBrowser.onOnlineChanged(online) }
+        postPlayerChange { this@AudioBrowser.onOnlineChanged(online) }
       }
 
       override fun onEqualizerChanged(settings: EqualizerSettings) {
-        post { this@AudioBrowser.onEqualizerChanged(settings) }
+        postPlayerChange { this@AudioBrowser.onEqualizerChanged(settings) }
       }
 
       override fun onSleepTimerChanged(timer: SleepTimer?) {
-        post { this@AudioBrowser.onSleepTimerChanged(timer) }
+        postPlayerChange { this@AudioBrowser.onSleepTimerChanged(timer) }
       }
     }
 
   companion object {
-    // Process-wide, from androidx.car.app CarConnection, observed once per process: instances are
-    // re-created on each JS reload, and a per-instance observeForever would leak each one. The
-    // latest instance's callback is the single target (mirrors iOS).
-    @Volatile private var carConnected = false
-    // Compare-and-set, not @Volatile: a disposing instance clears the slot only if it still owns
-    // it, and a replacement may be claiming it at the same moment.
+    // The latest instance's callback is the single target of [CarConnectionState] (mirrors iOS):
+    // instances are re-created on each JS reload. Compare-and-set, not @Volatile: a disposing
+    // instance clears the slot only if it still owns it, and a replacement may be claiming it at
+    // the same moment.
     private val carConnectionTarget = AtomicReference<((Boolean) -> Unit)?>(null)
-    private var carConnectionObserverStarted = false
+
+    init {
+      CarConnectionState.listen { carConnectionTarget.get()?.invoke(it) }
+    }
 
     // The instance the current JS runtime uses: Nitro keeps no registry for teardown to find it in.
     private val current = AtomicReference<AudioBrowser?>(null)
@@ -1444,17 +1635,7 @@ class AudioBrowser : HybridAudioBrowserSpec(), ServiceConnection {
     }
 
     private fun startCarConnectionObserver(context: Context, handler: Handler) {
-      // LiveData observation is main-thread only, which also keeps the start guard on one thread.
-      handler.post {
-        if (carConnectionObserverStarted) return@post
-        carConnectionObserverStarted = true
-        CarConnection(context.applicationContext).type.observeForever { type ->
-          val connected = type != CarConnection.CONNECTION_TYPE_NOT_CONNECTED
-          if (connected == carConnected) return@observeForever
-          carConnected = connected
-          carConnectionTarget.get()?.invoke(connected)
-        }
-      }
+      handler.post { CarConnectionState.start(context) }
     }
   }
 }
@@ -1470,6 +1651,7 @@ private fun NativeBrowserConfiguration.strippingJSCallbacks() =
     viewMoreTitle = null,
     resolveAlbumPath = null,
     formatNavigationError = null,
+    findTrack = null,
     request = request?.strippingJSCallbacks(),
     browse = browse?.strippingJSCallbacks(),
     media = media?.strippingJSCallbacks(),
@@ -1592,6 +1774,14 @@ internal fun <T> CoroutineScope.launchSettled(settle: (Result<T>) -> Unit, run: 
   }
 }
 
+internal fun <T> CoroutineScope.runBlockingOrFallback(fallback: T, block: suspend () -> T): T =
+  try {
+    runBlocking(coroutineContext) { block() }
+  } catch (e: CancellationException) {
+    if (isActive) throw e
+    fallback
+  }
+
 private fun httpStatusText(statusCode: Int): String {
   return when (statusCode) {
     400 -> "Bad Request"
@@ -1607,4 +1797,21 @@ private fun httpStatusText(statusCode: Int): String {
     504 -> "Gateway Timeout"
     else -> "Server Error"
   }
+}
+
+/**
+ * Starts a configuration: queries the tabs, and navigates to [configuredPath], else the first
+ * tab's, else "/". A failed tabs query keeps the previous tabs and falls back as if there were
+ * none. Cancelling the returned navigation, as a later navigation does, leaves the tabs query
+ * running.
+ */
+internal fun CoroutineScope.launchConfigurationStart(
+  configuredPath: String?,
+  queryTabs: suspend () -> Array<Track>,
+  navigate: suspend (String) -> Unit,
+): Job {
+  val tabs = async {
+    runCatching { queryTabs() }.onFailure { Timber.e(it, "Querying the tabs failed") }.getOrNull()
+  }
+  return launch { navigate(configuredPath ?: tabs.await()?.firstOrNull()?.path ?: "/") }
 }

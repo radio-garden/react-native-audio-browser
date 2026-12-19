@@ -47,6 +47,14 @@ Google Assistant requests ("play some jazz", "play the radishes") arrive as a `M
 
 Android sends a subset of what iOS does: the query, the `any` / `song` / `playlist` modes, and the genre, artist, album, title and playlist filters, always with `reference: 'unknown'`. See [Search](/guide/search) for how to resolve these requests and the cross-platform differences.
 
+### The search box
+
+Android Auto decides whether to show a search box when it connects, often before your JS has called `configureBrowser`. Until it does, the library offers search. A search made before then waits up to 10 seconds for `configureBrowser`, then runs, or fails if your configuration has no [`search`](/guide/search) source.
+
+A car that connected before your configuration keeps its search box, even when the configuration has no `search` source; its searches then fail.
+
+An app that never calls `configureBrowser` shows a search box whose searches fail after the 10 seconds, as its browse pages do.
+
 ## Browse display
 
 Android Auto reads a page's layout from the **parent item** that opens it — before the page resolves. So the layout is declared in two places: on the parent item (a tab, or a row on another page) and on the page itself.
@@ -76,7 +84,7 @@ Android Auto reads a page's layout from the **parent item** that opens it — be
 
 - **Sections** — declare `sections` on the page to group its tracks under headers; each [`Section`](/api/types/browser-nodes/#section)'s `title` renders as a header above its children. A section that carries a `path` also gets a browsable "view more" row appended after its children, navigating there.
 
-  No header is tappable on Android Auto at any `display`, so the row is the only affordance the section's `path` has here; its title comes from the [`viewMoreTitle`](/api/types/browser/#viewmoretitle) browser option — one wording for every section.
+  No header is tappable on Android Auto at any `display`, so the row is the only affordance the section's `path` has here; it is titled by the section, because the car heads the page it opens with the row's title, and subtitled by the [`viewMoreTitle`](/api/types/browser/#viewmoretitle) browser option — one wording for every section. In a `grid` section the row is a tile, drawn with the library's white arrow icon (`audio_browser_view_more`), which the library's artwork provider renders at the size the car asks for. To give the tile your own artwork, set the [`viewMoreArtwork`](/api/types/browser/#viewmoreartwork) browser option to an `http(s)` URL or a base64 `data:` URL (SVG included): the provider serves it, fetched as given without the `artwork` request config. A drawable of that name in your app's `res/drawable/` replaces the icon instead. The car tints neither.
 
   For per-section copy (`"View all 42 albums"`), leave `path` unset and append your own browsable `Track` to `children` instead, titled however you like. `children` is shared by every surface, so CarPlay and in-app UIs show that row too; see [`Section`](/api/types/browser-nodes/#section) for how CarPlay draws a section with and without a `path`.
 

@@ -1,4 +1,6 @@
-import NitroModules
+#if canImport(NitroModules)
+  import NitroModules
+#endif
 
 extension RequestConfig {
   /// Returns a copy with only the given fields changed: an omitted argument keeps the field,

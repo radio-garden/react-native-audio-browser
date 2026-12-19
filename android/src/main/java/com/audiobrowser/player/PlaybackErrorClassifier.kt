@@ -28,8 +28,10 @@ object PlaybackErrorClassifier {
   }
 
   /** The HTTP status anywhere in [error]'s cause chain, or null if no HTTP response caused it. */
-  fun responseCode(error: PlaybackException): Int? =
-    generateSequence(error.cause) { it.cause }
+  fun responseCode(error: PlaybackException): Int? = responseCode(error.cause)
+
+  private fun responseCode(throwable: Throwable?): Int? =
+    generateSequence(throwable) { it.cause }
       .filterIsInstance<InvalidResponseCodeException>()
       .firstOrNull()
       ?.responseCode
@@ -41,11 +43,7 @@ object PlaybackErrorClassifier {
    * failures, so any other cause is reported as [PlaybackErrorKind.UNREACHABLE].
    */
   fun retryingLoadError(exception: IOException, online: Boolean): PlaybackError {
-    val responseCode =
-      generateSequence(exception as Throwable) { it.cause }
-        .filterIsInstance<InvalidResponseCodeException>()
-        .firstOrNull()
-        ?.responseCode
+    val responseCode = responseCode(exception)
     // A fixed message per kind, like iOS: raw IOException messages vary between attempts at the
     // same outage, which would defeat the caller's identical-repeat dedupe.
     val (kind, code, message) =

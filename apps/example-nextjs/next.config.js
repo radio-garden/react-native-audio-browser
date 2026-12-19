@@ -26,12 +26,17 @@ const config = {
     webpackConfig.plugins.push(
       new webpack.DefinePlugin({
         __DEV__: JSON.stringify(process.env.NODE_ENV !== 'production')
+      }),
+      new webpack.IgnorePlugin({
+        resourceRegExp: /^@react-native-vector-icons\/get-image$/
       })
     )
 
     // Configure aliases - must be done for both client and server
     webpackConfig.resolve.alias = {
       ...webpackConfig.resolve.alias,
+      '@react-native/assets-registry/registry$':
+        require.resolve('react-native-web/dist/modules/AssetRegistry'),
       // Ensure single React instance (use workspace root for Yarn workspaces)
       'react': path.resolve(__dirname, '../../node_modules/react'),
       'react-dom': path.resolve(__dirname, '../../node_modules/react-dom'),

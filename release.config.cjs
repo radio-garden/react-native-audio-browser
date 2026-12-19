@@ -32,10 +32,13 @@ module.exports = {
       {
         preset: 'conventionalcommits',
         presetConfig: {
-          types: rules.map(({ type, title }) => ({
-            type,
-            section: title
-          }))
+          types: [
+            { type: 'chore', scope: 'release', hidden: true },
+            ...rules.map(({ type, title }) => ({
+              type,
+              section: title
+            }))
+          ]
         },
         writerOpts: {
           commitGroupsSort: (a, z) => sortMap[a.title] - sortMap[z.title]
@@ -63,7 +66,7 @@ module.exports = {
     [
       '@semantic-release/git',
       {
-        assets: ['package.json', 'CHANGELOG.md', 'example/package.json'],
+        assets: ['package.json', 'CHANGELOG.md'],
         // Without notes: a long release's notes overflow the command line (E2BIG).
         message: 'chore(release): ${nextRelease.version} [skip ci]'
       }

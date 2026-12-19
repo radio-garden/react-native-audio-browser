@@ -1,5 +1,6 @@
 @testable import AudioBrowserTestable
 import AVFoundation
+import Testing
 
 func makeMetadataItem(
   identifier: AVMetadataIdentifier? = nil,
@@ -30,7 +31,13 @@ func makeMetadataItem(
 final class MockPlayerEngine: PlayerEngine {
   var onEvent: (@MainActor (EngineEvent) -> Void)?
 
+  /// As AVPlayerEngine: a prepared item is in the player before its event goes out.
   func emit(_ event: EngineEvent) {
+    if case .itemPrepared = event {
+      hasItem = true
+      hasLoadedAsset = true
+      itemIsCarrier = false
+    }
     onEvent?(event)
   }
 
@@ -42,50 +49,67 @@ final class MockPlayerEngine: PlayerEngine {
   var resumePosition: Double?
   var liveEdge: Double?
   var liveWindowSeconds: Double?
+  var offsetFromLive: Double?
   var isPlaybackLikelyToKeepUp = false
+  var isPlaying = true
   var isAirPlayRoute = false
   var playerFailed = false
   var volume: Float = 1
 
   var resolveAndLoadCalls: [String] = []
   var shortStartBufferRequests: [Bool] = []
+  var itemIsCarrier = false
+  var carrierAtLoad: [Bool] = []
   var cancelLoadingCount = 0
-  var dropAssetCount = 0
   var clearItemCount = 0
   var carrierCount = 0
   var stopObservingItemCount = 0
   var recreateCount = 0
+  var mediaServicesRecreateCount = 0
+  var audioTapTransitions: [AudioTapStreamTransition] = []
+  enum ItemCall { case pause, carrier }
+  /// Pauses and carrier swaps, in the order the Player called them.
+  var pauseAndCarrierOrder: [ItemCall] = []
 
   func resolveAndLoad(src: String, track _: Track, shortStartBuffer: Bool) {
     resolveAndLoadCalls.append(src)
     shortStartBufferRequests.append(shortStartBuffer)
+    carrierAtLoad.append(itemIsCarrier)
   }
 
   func cancelLoading() { cancelLoadingCount += 1 }
-  func dropAsset() {
-    dropAssetCount += 1
-    hasLoadedAsset = false
-  }
 
   func clearItem() {
     clearItemCount += 1
     hasItem = false
+    itemIsCarrier = false
     hasLoadedAsset = false
     resumePosition = nil
   }
 
   func replaceItemWithNowPlayingCarrier() {
     carrierCount += 1
+    pauseAndCarrierOrder.append(.carrier)
     hasItem = true
+    itemIsCarrier = true
     hasLoadedAsset = false
     resumePosition = nil
+    currentTime = 0
+    duration = 0
+    bufferedPosition = 0
     liveEdge = nil
     liveWindowSeconds = nil
+    offsetFromLive = nil
   }
 
   func stopObservingItem() { stopObservingItemCount += 1 }
   func recreate() {
     recreateCount += 1
+    playerFailed = false
+  }
+
+  func recreateAfterMediaServicesReset() {
+    mediaServicesRecreateCount += 1
     playerFailed = false
   }
 
@@ -100,7 +124,11 @@ final class MockPlayerEngine: PlayerEngine {
   func play() { startPlaybackCallCount += 1 }
   var forwardBufferCaps: [Double?] = []
   func capForwardBuffer(_ seconds: Double?) { forwardBufferCaps.append(seconds) }
-  func pause() { pausePlaybackCallCount += 1 }
+  func pause() {
+    pausePlaybackCallCount += 1
+    pauseAndCarrierOrder.append(.pause)
+  }
+
   func setRate(_ rate: Float, playing: Bool) { rates.append((rate, playing)) }
   private var seeksInFlight: [@MainActor (Bool) -> Void] = []
 
@@ -117,6 +145,10 @@ final class MockPlayerEngine: PlayerEngine {
     }
   }
 
+  func completeOldestSeek(_ finished: Bool) {
+    seeksInFlight.removeFirst()(finished)
+  }
+
   func applyTimePitchAlgorithm() { setTimePitchCallCount += 1 }
 
   var primeCount = 0
@@ -126,7 +158,11 @@ final class MockPlayerEngine: PlayerEngine {
   var updateRemoteShuffleModeCalls: [Bool] = []
   var updateSkipAvailabilityCalls: [(canNext: Bool, canPrevious: Bool)] = []
 
-  func primeNowPlaying() { primeCount += 1 }
+  func primeNowPlaying() {
+    primeCount += 1
+    onSeamCall?("primeNowPlaying")
+  }
+
   func loadNowPlayingMetadata(for track: Track) { loadNowPlayingMetadataCalls.append(track) }
   func clearNowPlaying() { clearNowPlayingCallCount += 1 }
   func updateRemoteRepeatMode(_ mode: RepeatMode) { updateRemoteRepeatModeCalls.append(mode) }
@@ -138,9 +174,16 @@ final class MockPlayerEngine: PlayerEngine {
   var nowPlayingRenderCount = 0
   var nowPlayingTrackChangedCount = 0
   var appliedTimedMetadata: [TimedMetadata] = []
-  var activateAudioSessionCount = 0
-  var cancelAudioSessionReleaseCount = 0
-  var scheduleAudioSessionReleaseCount = 0
+  var activateCount = 0
+  var otherAudioPlaying = false
+  var cancelReleaseCount = 0
+  var scheduleReleaseCount = 0
+  var activateRequesters: [AudioSessionPlayer] = []
+  /// What the activations run once the session is active; a test runs one to stand in for the
+  /// system.
+  var activateThens: [@MainActor @Sendable () -> Void] = []
+  var cancelReleaseRequesters: [AudioSessionPlayer] = []
+  var detached: [AudioSessionPlayer?] = []
   /// Called with the name of each seam call above, so a test can interleave them with callbacks.
   var onSeamCall: ((String) -> Void)?
 
@@ -163,20 +206,45 @@ final class MockPlayerEngine: PlayerEngine {
     onSeamCall?("clearTimedMetadata")
   }
 
-  func activateAudioSession() {
-    activateAudioSessionCount += 1
-    onSeamCall?("activateAudioSession")
+  var reactivateNowPlayingSessionCount = 0
+
+  func reactivateNowPlayingSession() {
+    reactivateNowPlayingSessionCount += 1
+    onSeamCall?("reactivateNowPlayingSession")
   }
 
-  func cancelAudioSessionRelease() {
-    cancelAudioSessionReleaseCount += 1
-    onSeamCall?("cancelAudioSessionRelease")
+  func updateAudioTap(_ transition: AudioTapStreamTransition) {
+    audioTapTransitions.append(transition)
+  }
+}
+
+/// The engine mock stands in for the audio session too, so `onSeamCall` sees the session calls in
+/// order with the engine's.
+extension MockPlayerEngine: AudioSessionControlling {
+  func activate(for requester: AudioSessionPlayer, then: (@MainActor @Sendable () -> Void)?) {
+    activateCount += 1
+    activateRequesters.append(requester)
+    if let then { activateThens.append(then) }
+    onSeamCall?("activate")
   }
 
-  func scheduleAudioSessionRelease() {
-    scheduleAudioSessionReleaseCount += 1
-    onSeamCall?("scheduleAudioSessionRelease")
+  func cancelRelease(for requester: AudioSessionPlayer) {
+    cancelReleaseCount += 1
+    cancelReleaseRequesters.append(requester)
+    onSeamCall?("cancelRelease")
   }
+
+  func scheduleRelease() {
+    scheduleReleaseCount += 1
+    onSeamCall?("scheduleRelease")
+  }
+
+  func detach(_ player: AudioSessionPlayer?) {
+    detached.append(player)
+    onSeamCall?("detach")
+  }
+
+  var isOtherAudioPlaying: Bool { otherAudioPlaying }
 }
 
 /// A Player whose retry loop sees a play intent of `retries`, or the real one when `retries` is
@@ -190,7 +258,7 @@ func makePlayer(
   saveInterval: Duration = .seconds(5),
 ) -> Player {
   let player = Player(
-    engine: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
+    engine: engine, audioSession: engine, retry: retry, sleepTimerScheduler: sleepTimerScheduler,
     persistenceDefaults: UserDefaults(suiteName: "PlayerTests")!, persistenceSaveInterval: saveInterval,
   )
   // The Player reports its play intent to the loop from here on, starting from none.
@@ -217,6 +285,8 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   var timedMetadata: [TimedMetadata] = []
 
   var publishOrder: [String] = []
+  /// Called on each repeat-mode or play-intent change, as `HybridAudioBrowser` forwards them.
+  var onSettingChanged: (() -> Void)?
 
   func playerDidChangePlayback(_ playback: Playback) {
     publishOrder.append("playback")
@@ -239,6 +309,7 @@ final class MockPlayerCallbacks: PlayerCallbacks {
   func playerDidChangePlayWhenReady(_ playWhenReady: Bool) {
     publishOrder.append("playWhenReady")
     playWhenReadyChanges.append(playWhenReady)
+    onSettingChanged?()
   }
 
   func playerDidChangePlayingState(_ state: PlayingState) {
@@ -257,6 +328,7 @@ final class MockPlayerCallbacks: PlayerCallbacks {
 
   func playerDidChangeRepeatMode(_ event: RepeatModeChangedEvent) {
     repeatModeChanges.append(event)
+    onSettingChanged?()
   }
 
   func playerDidChangeShuffleEnabled(_ enabled: Bool) {
@@ -296,6 +368,18 @@ func makeRetryLoop(givesUp: Bool = false, delay: TimeInterval = 0) -> RetryLoop 
   return loop
 }
 
+/// An enabled RetryLoop on a `VirtualClock`, which gives up on the first connection that delivers
+/// nothing when `givesUp`.
+@MainActor
+func makeVirtualRetryLoop(givesUp: Bool = false, online: Bool = true) -> (RetryLoop, VirtualClock) {
+  let clock = VirtualClock()
+  let loop = RetryLoop(online: online, clock: clock)
+  loop.updatePolicy(from: givesUp ? .second(RetryConfig(
+    maxRetries: 0, maxRetryDurationMs: nil, firstConnectMaxRetryDurationMs: nil,
+  )) : .first(true))
+  return (loop, clock)
+}
+
 /// Real time, plus every wait skipped so far: a test need not sit out the waits between connects.
 final class SkippingClock: RetryClock, @unchecked Sendable {
   private let real = ContinuousRetryClock()
@@ -303,11 +387,13 @@ final class SkippingClock: RetryClock, @unchecked Sendable {
   private var skippedMs = 0
 
   var nowMs: Int { real.nowMs + lock.withLock { skippedMs } }
-  func sleep(ms: Int) async throws { try await real.sleep(ms: ms) }
+  nonisolated(nonsending) func sleep(ms: Int) async throws { try await real.sleep(ms: ms) }
   func skip(_ ms: Int) { lock.withLock { skippedMs += ms } }
 }
 
 /// A `RetryClock` that moves only when `run(until:)` moves it, firing what falls due in time order.
+/// `run` lets woken tasks catch up by yielding 20 times on the main actor. That count is not a
+/// timing margin: it holds only while every woken task stays on the main actor until its next sleep.
 final class VirtualClock: RetryClock, @unchecked Sendable {
   private struct Timer {
     let atMs: Int
@@ -336,10 +422,12 @@ final class VirtualClock: RetryClock, @unchecked Sendable {
     lock.withLock { timers[id] = Timer(atMs: atMs, order: id, action: action) }
   }
 
-  func sleep(ms: Int) async throws {
+  /// Registers and wakes on the main actor, where `run`'s yields wait for it.
+  nonisolated(nonsending) func sleep(ms: Int) async throws {
+    if !isMainThread() { Issue.record("VirtualClock's sleep was called off the main actor") }
     let id = allocate()
-    try await withTaskCancellationHandler {
-      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    try await withTaskCancellationHandler(operation: {
+      try await withCheckedThrowingContinuation(isolation: MainActor.shared) { (continuation: CheckedContinuation<Void, Error>) in
         let cancelled = lock.withLock {
           guard !Task.isCancelled else { return true }
           timers[id] = Timer(atMs: _nowMs + ms, order: id, sleeper: continuation)
@@ -347,10 +435,10 @@ final class VirtualClock: RetryClock, @unchecked Sendable {
         }
         if cancelled { continuation.resume(throwing: CancellationError()) }
       }
-    } onCancel: {
+    }, onCancel: {
       // Whichever of the cancel and `run` removes the timer resumes it.
       lock.withLock { timers.removeValue(forKey: id) }?.sleeper?.resume(throwing: CancellationError())
-    }
+    }, isolation: MainActor.shared)
   }
 
   /// Fires every timer due up to `endMs` in time order, letting the tasks each wakes run first.
@@ -380,3 +468,5 @@ final class VirtualClock: RetryClock, @unchecked Sendable {
     }
   }
 }
+
+private func isMainThread() -> Bool { Thread.isMainThread }

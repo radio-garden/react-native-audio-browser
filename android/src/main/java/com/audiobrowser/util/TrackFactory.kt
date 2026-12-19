@@ -1,11 +1,13 @@
 package com.audiobrowser.util
 
+import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import com.audiobrowser.browser.BrowseArtworkRegistry
+import com.audiobrowser.R
 import com.margelo.nitro.audiobrowser.Section
+import com.margelo.nitro.audiobrowser.StyleDisplay
 import com.margelo.nitro.audiobrowser.Track
 import com.margelo.nitro.audiobrowser.TrackStyle
 
@@ -17,13 +19,15 @@ object TrackFactory {
   @Volatile var artworkRoutes: ArtworkRoutes? = null
 
   /**
-   * The artwork URI the session publishes for [url]: [url] itself, except on Android Automotive OS,
-   * whose car media app loads artwork only from `content://`, `android.resource://` and `file://`
-   * URIs, where http(s) artwork is served through the provider.
+   * The artwork URI the session publishes for [url]: a `content://` URI from the provider for a
+   * `data:` URL, which would otherwise send its bytes to every controller; on Android Automotive
+   * OS, whose car media app loads artwork only from `content://`, `android.resource://` and
+   * `file://` URIs, for any URL the provider serves; else [url] itself.
    */
   fun sessionArtworkUri(url: String, headers: Map<String, String>?, isSvg: Boolean): String {
-    val provider = artworkRoutes?.takeIf { Automotive.device } ?: return url
-    return provider.route(url, headers, isSvg, pinned = true)
+    val provider = artworkRoutes ?: return url
+    if (!Automotive.device && !BrowserPathHelper.isDataUrl(url)) return url
+    return provider.route(url, headers, isSvg, pinned = true) ?: url
   }
 
   @Volatile var favoriteEnabled = false
@@ -54,19 +58,21 @@ object TrackFactory {
   /**
    * A browsable Track for a section's "view more" row (ADR 0010). It carries the section's style,
    * `display` included: nothing else can declare the layout of the page it opens, and without it
-   * Android Auto renders that page as a list. [title] is the consumer's `viewMoreTitle`, not the
-   * section's title.
+   * Android Auto renders that page as a list. It is titled by the section, since car media apps
+   * head the opened page with the tapped row's title, and subtitled by [viewMoreTitle], which a
+   * section without a title takes as its title.
    */
-  fun navigationTrack(section: Section, title: String): Track =
-    Track(
+  fun navigationTrack(section: Section, viewMoreTitle: String): Track {
+    val sectionTitle = section.title?.takeIf { it.isNotBlank() }
+    return Track(
       id = null,
       path = section.path,
       src = null,
       artwork = null,
       artworkSource = null,
       request = null,
-      title = title,
-      subtitle = null,
+      title = sectionTitle ?: viewMoreTitle,
+      subtitle = viewMoreTitle.takeIf { sectionTitle != null },
       artist = null,
       albumPath = null,
       album = null,
@@ -89,6 +95,40 @@ object TrackFactory {
       live = null,
       icyCharset = null,
     )
+  }
+
+  /**
+   * A section's "view more" row (see [navigationTrack]). In a grid section it is a tile, which
+   * Android Auto draws as a broken image when it has no artwork. It carries [artwork] when the
+   * provider can serve it; else the library's arrow icon from the app's resources. Both go through
+   * [routes], whose provider draws them at the car's size hint. Pinned, as a car may redraw a page
+   * it cached after the registry is cleared.
+   */
+  fun toNavigationMediaItem(
+    section: Section,
+    viewMoreTitle: String,
+    artwork: String?,
+    routes: ArtworkRoutes,
+  ): MediaItem {
+    val track = navigationTrack(section, viewMoreTitle)
+    val icon =
+      if (section.style?.display == StyleDisplay.GRID) {
+        artwork?.let { routes.route(it, null, SvgArtworkDetector.isSvgUrl(it), pinned = true) }
+          ?: routes.route(
+            "android.resource://${routes.packageName}/${R.drawable.audio_browser_view_more}",
+            null,
+            isSvg = false,
+            pinned = true,
+          )
+      } else {
+        null
+      }
+    val metadata =
+      metadataBuilder(track, MediaExtrasBuilder.buildNavigation(track, section))
+        .setArtworkUri(icon?.toUri())
+        .build()
+    return buildMediaItem(track, metadata, queueMediaId(track))
+  }
 
   fun toMedia3(tracks: Array<Track>): List<MediaItem> {
     return tracks.map { toMedia3(it) }
@@ -97,37 +137,62 @@ object TrackFactory {
   fun toMedia3(track: Track): MediaItem {
     val artwork =
       artworkUri(track)?.let { sessionArtworkUri(it, track.artworkSource?.headers, isSvg(track)) }
-    val metadata = metadataBuilder(track).setArtworkUri(artwork?.toUri()).build()
-    return buildMediaItem(track, metadata)
+    val metadata =
+      metadataBuilder(track, MediaExtrasBuilder.build(track))
+        .setArtworkUri(artwork?.toUri())
+        .build()
+    return buildMediaItem(track, metadata, queueMediaId(track))
   }
 
   /**
-   * Routes http(s) artwork through the `content://` provider, registered in [registry], so headers
-   * and SVG rendering apply in this process and no bytes cross the Binder. Other artwork
-   * (`android.resource://` icons, `file://`) passes through unchanged, so vector icons survive.
+   * Routes [ArtworkUris.isServable] artwork through the `content://` provider of [routes], so
+   * headers and SVG rendering apply in this process and no bytes cross the Binder. Other artwork
+   * (another package's resources, resources by name, `file://`) passes through unchanged.
    */
   fun toBrowseMediaItem(
     track: Track,
-    registry: BrowseArtworkRegistry,
-    authority: String,
+    routes: ArtworkRoutes,
     section: Section? = null,
+    mediaId: String = browseMediaId(track),
   ): MediaItem {
     val artwork =
       artworkUri(track)?.let {
-        ArtworkRoutes(registry, authority)
-          .route(it, track.artworkSource?.headers, isSvg(track), pinned = false)
+        routes.route(it, track.artworkSource?.headers, isSvg(track), pinned = false) ?: it
       }
-    val metadata = metadataBuilder(track, section).setArtworkUri(artwork?.toUri()).build()
-    return buildMediaItem(track, metadata)
+    val metadata =
+      metadataBuilder(track, MediaExtrasBuilder.build(track, section))
+        .setArtworkUri(artwork?.toUri())
+        .build()
+    return buildMediaItem(track, metadata, mediaId)
+  }
+
+  // Queue items keep the stable `id` (ADR 0008); browsable tracks keep `path` so parentIds stay
+  // resolvable.
+  private fun queueMediaId(track: Track): String {
+    val stableId = if (track.src != null) track.id?.takeUnless { it.isBlank() } else null
+    return stableId
+      ?: track.path
+      ?: track.src
+      ?: throw IllegalArgumentException(
+        "Track must have either path or src defined. Track: title='${track.title}', artist='${track.artist}'"
+      )
+  }
+
+  // Playable browse rows carry their contextual `path` (ADR 0016) so a tap names the list it came
+  // from even when a controller opens a subscribed level without onGetChildren.
+  private fun browseMediaId(track: Track): String {
+    val contextualPath =
+      if (track.src != null) track.path?.takeIf(BrowserPathHelper::isContextual) else null
+    return contextualPath ?: queueMediaId(track)
   }
 
   private fun isSvg(track: Track): Boolean =
-    SvgArtworkRenderer.isSvgUrl(artworkUri(track)) ||
-      SvgArtworkRenderer.isSvgUrl(track.artwork?.url)
+    SvgArtworkDetector.isSvgUrl(artworkUri(track)) ||
+      SvgArtworkDetector.isSvgUrl(track.artwork?.url)
 
   private fun artworkUri(track: Track): String? = track.artworkSource?.uri ?: track.artwork?.url
 
-  private fun metadataBuilder(track: Track, section: Section? = null): MediaMetadata.Builder =
+  private fun metadataBuilder(track: Track, extras: Bundle): MediaMetadata.Builder =
     MediaMetadata.Builder()
       .setTitle(track.title)
       // The list line shows `subtitle`; the now-playing pipeline re-stamps it from `artist`.
@@ -137,23 +202,10 @@ object TrackFactory {
       .setGenre(track.genre)
       .setIsBrowsable(track.src == null)
       .setIsPlayable(track.src != null)
-      .setExtras(MediaExtrasBuilder.build(track, section))
+      .setExtras(extras)
       .setFavorite(track.favorited, playable = track.src != null)
 
-  private fun buildMediaItem(track: Track, metadata: MediaMetadata): MediaItem {
-    // Android Auto marks the now-playing browse row by exact mediaId equality with the player's
-    // current item, and a loaded track's `src` can differ textually from the row's, so a playable
-    // track uses its `id`, then `path`, deliberately not Track.identity (ADR 0008). The id is also
-    // context-free: the same item gets the same mediaId in every tab. Browsable tracks keep `path`
-    // so navigation parentIds stay resolvable.
-    val stableId = if (track.src != null) track.id?.takeUnless { it.isBlank() } else null
-    val mediaId =
-      stableId
-        ?: track.path
-        ?: track.src
-        ?: throw IllegalArgumentException(
-          "Track must have either path or src defined. Track: title='${track.title}', artist='${track.artist}'"
-        )
+  private fun buildMediaItem(track: Track, metadata: MediaMetadata, mediaId: String): MediaItem {
     return MediaItem.Builder()
       .setMediaId(mediaId)
       .setUri(track.src)

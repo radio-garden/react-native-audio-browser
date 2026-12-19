@@ -18,7 +18,7 @@ public extension NativeGateRequest {
   /**
    * Create a new instance of `NativeGateRequest`.
    */
-  init(reason: GateReason, path: String?, search: SearchParams?) {
+  init(reason: NativeGateReason, path: String?, search: SearchParams?, tracks: [Track]?) {
     self.init(reason, { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = path {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -31,11 +31,23 @@ public extension NativeGateRequest {
       } else {
         return .init()
       }
+    }(), { () -> bridge.std__optional_std__vector_Track__ in
+      if let __unwrappedValue = tracks {
+        return bridge.create_std__optional_std__vector_Track__({ () -> bridge.std__vector_Track_ in
+          var __vector = bridge.create_std__vector_Track_(__unwrappedValue.count)
+          for __item in __unwrappedValue {
+            __vector.push_back(__item)
+          }
+          return __vector
+        }())
+      } else {
+        return .init()
+      }
     }())
   }
 
   @inline(__always)
-  var reason: GateReason {
+  var reason: NativeGateReason {
     return self.__reason
   }
   
@@ -54,5 +66,17 @@ public extension NativeGateRequest {
   @inline(__always)
   var search: SearchParams? {
     return self.__search.value
+  }
+  
+  @inline(__always)
+  var tracks: [Track]? {
+    return { () -> [Track]? in
+      if bridge.has_value_std__optional_std__vector_Track__(self.__tracks) {
+        let __unwrapped = bridge.get_std__optional_std__vector_Track__(self.__tracks)
+        return __unwrapped.map({ __item in __item })
+      } else {
+        return nil
+      }
+    }()
   }
 }

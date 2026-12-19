@@ -10,7 +10,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.StuckPlayerException
-import com.audiobrowser.extension.NumberExt.Companion.toSeconds
+import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.PlaybackMetadata
 import com.audiobrowser.util.MetadataAdapter
 import com.audiobrowser.util.RepeatModeFactory
@@ -29,6 +29,12 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   private var localActive = true
 
   @MediaPlayer.State private var lastEngineState = MediaPlayer.STATE_IDLE
+
+  /**
+   * From the library's stop of the local engine until the engine leaves idle. An error it delivers
+   * meanwhile is the ended connection's: its playback thread was still failing it at the stop.
+   */
+  private var connectionEnded = false
 
   /**
    * Set from an app-started command that ends the stream until the playback thread has handled it.
@@ -66,9 +72,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
-    player.callbacks?.onTrackMetadata(
-      MetadataAdapter.Companion.trackMetadataFromMediaMetadata(mediaMetadata)
-    )
+    player.callbacks?.onTrackMetadata(MetadataAdapter.trackMetadataFromMediaMetadata(mediaMetadata))
   }
 
   override fun onPositionDiscontinuity(
@@ -77,6 +81,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     reason: Int,
   ) {
     player.oldPosition = oldPosition.positionMs
+    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK) player.resetPlayedSinceConnect()
     // A seek opens a new connection without passing through idle, clearing a failed one's error.
     val loop = player.retryLoop
     if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK && player.localEngine.isActive) {
@@ -87,10 +92,15 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
         player.dropFailureReports()
       }
     }
+    // The periodic save runs only while set to play.
+    if (reason == MediaPlayer.DISCONTINUITY_REASON_SEEK && !player.playWhenReady) {
+      player.playbackStateStore.save()
+    }
   }
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-    val lastPosition = player.oldPosition.toSeconds()
+    player.liveConnectionDropped = false
+    val lastPosition = player.oldPosition.msToSeconds()
     val event =
       PlaybackActiveTrackChangedEvent(
         lastIndex = player.lastIndex?.toDouble(),
@@ -104,6 +114,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
         reason == MediaPlayer.MEDIA_ITEM_TRANSITION_REASON_REPEAT
     player.nowPlaying.clearOverride()
     if (!ended) fenceOutgoingMetadata()
+    player.resetPlayedSinceConnect()
     player.callbacks?.onPlaybackActiveTrackChanged(event)
 
     if (ended) player.sleepTimer.onTrackEnd()
@@ -122,7 +133,7 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     player.startRetryLoad()
 
     // Emits on its own: the incoming track may hold LOADING/BUFFERING and emit no state change.
-    player.clearRetryingError()
+    player.hideRetryingError()
 
     player.playbackStateStore.save()
     player.playbackStateStore.resetPeriodicSave()
@@ -133,9 +144,14 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
       player.retryLoop?.isPlayingChanged(isPlaying && !player.retryMasksPlaying)
   }
 
+  internal fun engineStopping() {
+    if (player.localEngine.isActive) connectionEnded = true
+  }
+
   /** A new engine or session player is attached: what this listener knew of the old one is gone. */
   internal fun engineAttached() {
     lastEngineState = player.exoPlayer.playbackState
+    connectionEnded = false
     localActive = player.localEngine.isActive
   }
 
@@ -152,7 +168,6 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     player.retryLoop?.playIntentChanged(player.shouldPlayWhenReady)
     if (!playWhenReady) player.cancelRetry()
     if (!playWhenReady) player.dropLiveConnection()
-    // Deduped: the ENDED path in setPlaybackState may already have emitted it, before queue-ended.
     player.emitPlayWhenReadyChanged(playWhenReady)
     player.refreshPlayingState()
     player.rebuildIfDueLater()
@@ -175,6 +190,12 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
     val engineState = player.sessionPlayer.playbackState
     val left = lastEngineState == MediaPlayer.STATE_IDLE && engineState != MediaPlayer.STATE_IDLE
     lastEngineState = engineState
+    if (left) {
+      connectionEnded = false
+      player.restoredUnprepared = false
+      player.liveConnectionDropped = false
+      player.resetPlayedSinceConnect()
+    }
     val loop = player.retryLoop
     // A prepare: the retry's reconnect, or the listener's play, which after a give-up or a stop is
     // a new Load.
@@ -234,11 +255,13 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
         player.setPlaybackState(state)
       }
     }
+    player.nowPlaying.renderIfPlayWhenReadyChanged()
     // The retry loop's state moved with these events, after the session's listeners heard them.
     player.forwardingPlayer.refreshViews()
   }
 
   override fun onPlayerError(error: PlaybackException) {
+    if (connectionEnded) return
     if (player.localEngine.isActive && recoverLocally(error)) return
     surface(error)
   }
@@ -317,14 +340,11 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onRepeatModeChanged(repeatMode: Int) {
-    val mode = RepeatModeFactory.fromMedia3(repeatMode)
-    player.callbacks?.onPlaybackRepeatModeChanged(mode)
-    player.playbackStateStore.repeatMode = mode
+    player.callbacks?.onPlaybackRepeatModeChanged(RepeatModeFactory.fromMedia3(repeatMode))
   }
 
   override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
     player.callbacks?.onPlaybackShuffleModeChanged(shuffleModeEnabled)
-    player.playbackStateStore.shuffleEnabled = shuffleModeEnabled
   }
 
   override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -332,13 +352,12 @@ class PlayerListener(private val player: Player) : MediaPlayer.Listener {
   }
 
   override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-    if (reason == MediaPlayer.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
-      player.onPlaylistChanged()
-      player.callbacks?.onPlaybackQueueChanged(player.tracks)
-      // Replacing the current item with one of the same URL updates it in place, without a
-      // transition, so a changed `live` arrives only here.
-      player.updateLiveState(player.currentTrack?.live == true)
-    }
+    val tracks = player.changedQueueTracks() ?: return
+    player.callbacks?.onPlaybackQueueChanged(tracks)
+    player.playbackStateStore.saveQueue(tracks)
+    // Replacing the current item with one of the same URL updates it in place, without a
+    // transition, so a changed `live` arrives only here.
+    player.updateLiveState(player.currentTrack?.live == true)
   }
 
   override fun onAudioSessionIdChanged(audioSessionId: Int) {

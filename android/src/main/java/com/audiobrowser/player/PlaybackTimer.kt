@@ -16,18 +16,17 @@ class PlaybackTimer(
 ) {
   private val scope = MainScope()
   private var job: Job? = null
-  // Seconds.
-  private var interval: Double? = null
+  private var intervalSeconds: Double? = null
   private var active = false
 
   /**
-   * Sets the tick interval in seconds; null or <= 0 stops the timer. A new value restarts the
-   * timer, so the next tick comes a full new interval later.
+   * Sets the tick interval; null or <= 0 stops the timer. A new value restarts the timer, so the
+   * next tick comes a full new interval later.
    */
-  fun setInterval(value: Double?) {
-    val normalized = if (value != null && value > 0) value else null
-    if (normalized == interval) return
-    interval = normalized
+  fun setIntervalSeconds(seconds: Double?) {
+    val normalized = if (seconds != null && seconds > 0) seconds else null
+    if (normalized == intervalSeconds) return
+    intervalSeconds = normalized
     stop() // start() is a no-op while a job runs
     reconcile()
   }
@@ -38,16 +37,16 @@ class PlaybackTimer(
   }
 
   private fun reconcile() {
-    val interval = interval
+    val interval = intervalSeconds
     if (interval != null && active) start(interval) else stop()
   }
 
-  private fun start(interval: Double) {
+  private fun start(intervalSeconds: Double) {
     if (job != null) return
     job =
       scope.launch {
         while (true) {
-          delay((interval * 1000).toLong())
+          delay((intervalSeconds * 1000).toLong())
           onTick()
         }
       }

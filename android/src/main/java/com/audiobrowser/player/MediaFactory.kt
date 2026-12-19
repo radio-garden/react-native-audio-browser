@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
+import com.audiobrowser.http.HttpClient
 import com.audiobrowser.model.RetryPolicy
 import com.audiobrowser.util.TrackFactory
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
@@ -39,8 +40,6 @@ class MediaFactory(
 ) : MediaSource.Factory {
 
   companion object {
-    private const val DEFAULT_USER_AGENT = "react-native-audio-browser"
-
     /**
      * The client media requests go out on, one per process so connections are reused. Not
      * `HttpClient`'s browse client, whose read timeout is sized for JSON and would cut a long media
@@ -102,7 +101,7 @@ class MediaFactory(
         // already carrying one would send two. As a default request property it is merged under
         // dataSpec.httpRequestHeaders and applied with header(), so TransformingDataSource's
         // per-request override wins.
-        setDefaultRequestProperties(mapOf("User-Agent" to DEFAULT_USER_AGENT))
+        setDefaultRequestProperties(mapOf("User-Agent" to HttpClient.DEFAULT_USER_AGENT))
         transferListener?.let { setTransferListener(it) }
       }
     val baseFactory: DataSource.Factory = DefaultDataSource.Factory(context, httpFactory)
@@ -135,7 +134,11 @@ class MediaFactory(
       factory.setLoadErrorHandlingPolicy(
         RetryLoadErrorHandlingPolicy(sources, { isCurrent(mediaItem) }, cache, onLoadFailure)
       )
-    val source = factory.setDataSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
+    val source =
+      ResolvingOnReloadSource(
+        factory.setDataSourceFactory(dataSourceFactory).createMediaSource(mediaItem),
+        transformingFactory,
+      )
     // Adaptive sources retry in place: the policy never ends their connection.
     return if (retrying && sources != RetryLoadErrorHandlingPolicy.Sources.ADAPTIVE)
       ConnectionEndSource(source)

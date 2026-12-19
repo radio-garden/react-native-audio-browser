@@ -18,7 +18,8 @@ import org.junit.runners.Parameterized
 @RunWith(Parameterized::class)
 class RetryCaseTest(private val name: String, private val case: JsonObject) {
   companion object {
-    private val CASE_KEYS = setOf("name", "maxRetries", "recoveryMs", "firstConnectMs", "steps")
+    private val CASE_KEYS =
+      setOf("name", "canon", "maxRetries", "recoveryMs", "firstConnectMs", "steps")
     private val STEP_KEYS = setOf("at", "event", "delivered", "startedAt", "deadline", "wait")
 
     @JvmStatic
@@ -45,6 +46,7 @@ class RetryCaseTest(private val name: String, private val case: JsonObject) {
     }
   }
 
+  /** @canon-cases spec/retry-cases.json */
   @Test
   fun runs() {
     (case.keys - CASE_KEYS).firstOrNull()?.let { error("unknown key $it") }

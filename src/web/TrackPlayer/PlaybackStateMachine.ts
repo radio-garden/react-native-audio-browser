@@ -71,11 +71,11 @@ export function nextPlaybackState(
     case 'paused':
       // A stopped player owns its state; a stray pause must not disturb it.
       if (current === 'stopped') return null
-      // No asset means the element paused because it was emptied → nothing loaded.
-      if (!event.hasAsset) return 'none'
       // Preserve a terminal error: the unload that follows an error pauses the
       // element, and that pause must not clear the error the UI is rendering.
       if (current === 'error') return null
+      // No asset means the element paused because it was emptied → nothing loaded.
+      if (!event.hasAsset) return 'none'
       return 'paused'
     case 'bufferingSufficient':
       // A rebuffer that finishes mid-playback should stay playing, not flash

@@ -22,40 +22,37 @@ public extension HybridAudioBrowser {
   }
 
   func play() throws {
-    onMainActor { player?.play() }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(true) }
   }
 
   func pause() throws {
-    onMainActor { player?.pause() }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(false) }
   }
 
   func togglePlayback() throws {
-    onMainActor { player?.togglePlayback() }
+    dispatchOnMain { [self] in stagedPlayerState.togglePlayback() }
   }
 
   func stop() throws {
-    onMainActor { player?.stop() }
+    dispatchOnMain { [self] in stagedPlayerState.stop() }
   }
 
   func setPlayWhenReady(playWhenReady: Bool) throws {
-    onMainActor {
-      if let player { player.setPlayWhenReady(playWhenReady) }
-      else { pendingPlayWhenReady = playWhenReady }
-    }
+    dispatchOnMain { [self] in stagedPlayerState.setPlayWhenReady(playWhenReady) }
   }
 
   func getPlayWhenReady() throws -> Bool {
-    onMainActor { player?.playWhenReady ?? pendingPlayWhenReady ?? false }
+    bridgePlayerState.snapshot.playWhenReady
   }
 
   func seekTo(position: Double) throws {
     guard let position = finite(position, "seekTo") else { return }
-    onMainActor { player?.seek(to: position) }
+    dispatchOnMain { [self] in player?.seek(to: position) }
   }
 
   func seekBy(offset: Double) throws {
     guard let offset = finite(offset, "seekBy") else { return }
-    onMainActor { player?.seek(by: offset) }
+    dispatchOnMain { [self] in player?.seek(by: offset) }
   }
 
   private func finite(_ seconds: Double, _ method: String) -> Double? {
@@ -67,58 +64,52 @@ public extension HybridAudioBrowser {
   }
 
   func seekToLiveEdge() throws {
-    onMainActor { player?.seekToLiveEdge() }
+    dispatchOnMain { [self] in player?.seekToLiveEdge() }
   }
 
   func setVolume(level: Double) throws {
-    onMainActor { engine?.volume = Float(level) }
+    guard let volume = clampedVolume(level) else {
+      logger.error("setVolume ignored a NaN level")
+      return
+    }
+    dispatchOnMain { [self] in engine?.volume = volume }
   }
 
   func getVolume() throws -> Double {
-    onMainActor { Double(engine?.volume ?? 1.0) }
+    bridgePlayerState.snapshot.volume
   }
 
   func setRate(rate: Double) throws {
-    onMainActor { player?.rate = Float(rate) }
+    dispatchOnMain { [self] in player?.rate = Float(rate) }
   }
 
   func getRate() throws -> Double {
-    onMainActor { Double(player?.rate ?? 1.0) }
+    bridgePlayerState.snapshot.rate
   }
 
   func getProgress() throws -> Progress {
-    onMainActor {
-      Progress(
-        position: player?.currentTime ?? 0,
-        duration: engine?.duration ?? 0,
-        buffered: engine?.bufferedPosition ?? 0,
-      )
-    }
+    let state = bridgePlayerState.snapshot
+    return Progress(position: state.position, duration: state.duration, buffered: state.buffered)
   }
 
   func getPlayback() throws -> Playback {
-    onMainActor { player?.getPlayback() ?? Playback(state: .none, error: nil) }
+    bridgePlayerState.snapshot.playback
   }
 
   func getPlayingState() throws -> PlayingState {
-    onMainActor {
-      player?.playingState ?? PlayingState(playing: false, buffering: false)
-    }
+    bridgePlayerState.snapshot.playing
   }
 
   func getRepeatMode() throws -> RepeatMode {
-    onMainActor { player?.repeatMode ?? pendingRepeatMode ?? .off }
+    bridgePlayerState.snapshot.repeatMode
   }
 
   func setRepeatMode(mode: RepeatMode) throws {
-    onMainActor {
-      if let player { player.repeatMode = mode }
-      else { pendingRepeatMode = mode }
-    }
+    onMainActor { stagedPlayerState.setRepeatMode(mode) }
   }
 
   func getShuffleEnabled() throws -> Bool {
-    onMainActor { player?.shuffleEnabled ?? false }
+    bridgePlayerState.snapshot.shuffleEnabled
   }
 
   func setShuffleEnabled(enabled: Bool) throws {
@@ -167,7 +158,7 @@ public extension HybridAudioBrowser {
     try onMainActor {
       guard let player else { return }
       if let index = insertBeforeIndex {
-        try player.add(tracks, at: Int(index))
+        try player.add(tracks, at: Int(queueIndex: index))
       } else {
         try player.add(tracks)
       }
@@ -176,7 +167,7 @@ public extension HybridAudioBrowser {
 
   func move(fromIndex: Double, toIndex: Double) throws {
     try onMainActor {
-      try player?.move(fromIndex: Int(fromIndex), toIndex: Int(toIndex))
+      try player?.move(fromIndex: Int(queueIndex: fromIndex), toIndex: Int(queueIndex: toIndex))
     }
   }
 
@@ -184,8 +175,8 @@ public extension HybridAudioBrowser {
     try onMainActor {
       guard let player else { return }
       // Highest index first, so earlier removals don't shift the ones still to go.
-      for index in indexes.sorted().reversed() {
-        try player.remove(Int(index))
+      for index in try indexes.map({ try Int(queueIndex: $0) }).sorted().reversed() {
+        try player.remove(index)
       }
     }
   }
@@ -196,7 +187,7 @@ public extension HybridAudioBrowser {
 
   func skip(index: Double, initialPosition: Double?) throws {
     try onMainActor {
-      try player?.skipTo(Int(index))
+      try player?.skipTo(Int(queueIndex: index))
       if let position = initialPosition.flatMap({ finite($0, "skip") }) {
         player?.seek(to: position)
       }
@@ -222,20 +213,18 @@ public extension HybridAudioBrowser {
   }
 
   func setActiveTrackFavorited(favorited: Bool) throws {
-    try favoriteActiveTrack(favorited)
+    favoriteActiveTrack(favorited)
   }
 
-  /// Sets the active track's favorite state: in the favorite set first, so the now-playing
-  /// heart (hydrated from it) flips at once, then on the queued track. False when nothing is
-  /// playing or the track has no identity.
+  /// Sets the active track's favorite state in the favorite set, which restamps every copy of
+  /// the track, on screen and queued. False when nothing is playing or the track has no
+  /// identity.
   @discardableResult
-  internal func favoriteActiveTrack(_ favorited: Bool) throws -> Bool {
-    try onMainActor {
+  internal func favoriteActiveTrack(_ favorited: Bool) -> Bool {
+    onMainActor {
       guard let player, let track = player.currentTrack, let identity = track.identity else { return false }
       browserManager.setFavorited(identity: identity, favorited: favorited)
-      // Hydration never overrides a track's own flag, so the queued copy must carry it.
-      let updated = track.copying(favorited: favorited)
-      try player.replace(player.queue.currentIndex, updated)
+      let updated = player.currentTrack ?? track
       // The only emit: a favorite toggle mutates the active track in place, so
       // onPlaybackActiveTrackChanged stays transition-only.
       let event = FavoriteChangedEvent(track: updated, favorited: favorited)
@@ -250,7 +239,7 @@ public extension HybridAudioBrowser {
   }
 
   func toggleActiveTrackFavorited() throws {
-    try favoriteActiveTrack(!isActiveTrackFavorited())
+    favoriteActiveTrack(!isActiveTrackFavorited())
   }
 
   func setQueue(tracks: [Track], startIndex: Double?, startPosition: Double?) throws {
@@ -258,39 +247,33 @@ public extension HybridAudioBrowser {
       guard let player else { return }
       try player.setQueue(
         tracks,
-        initialIndex: startIndex.map { Int($0) } ?? 0,
+        initialIndex: startIndex.map { try Int(queueIndex: $0) } ?? 0,
         startPositionMs: startPosition.flatMap { finite($0, "setQueue") }.map { $0 * 1000 },
       )
     }
   }
 
   func getQueue() throws -> [Track] {
-    onMainActor { player?.tracks ?? [] }
+    bridgePlayerState.snapshot.tracks
   }
 
   func getQueueVersion() throws -> Double {
-    onMainActor { Double(player?.queueVersion ?? -1) }
+    Double(bridgePlayerState.snapshot.queueVersion)
   }
 
   func getTrack(index: Double) throws -> Track? {
-    onMainActor {
-      guard let tracks = player?.tracks else { return nil }
-      let i = Int(index)
-      guard i >= 0, i < tracks.count else { return nil }
-      return tracks[i]
-    }
+    let tracks = bridgePlayerState.snapshot.tracks
+    guard let i = try? Int(queueIndex: index), i >= 0, i < tracks.count else { return nil }
+    return tracks[i]
   }
 
   func getActiveTrackIndex() throws -> Double? {
-    onMainActor {
-      guard let index = player?.queue.currentIndex, index >= 0 else { return nil }
-      return Double(index)
-    }
+    bridgePlayerState.snapshot.activeIndex
   }
 
   func getActiveTrack() throws -> Track? {
-    // The now-playing track is loaded outside the browse cache: a missing `favorited` is filled
-    // from the favorite set, but a track's own value wins, so writers must update the queued copy too.
+    // A queued track that carries no `favorited` (a queue set from JS) is filled from the
+    // favorite set; one that carries it is kept current by `setFavorites` and the heart toggle.
     onMainActor { player?.currentTrack.map(browserManager.hydrateFavorite) }
   }
 

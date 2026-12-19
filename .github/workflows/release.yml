@@ -120,9 +120,6 @@ jobs:
       - name: Install npm dependencies
         run: yarn install
 
-      - name: Build lib
-        run: yarn build
-
       - name: Release
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}

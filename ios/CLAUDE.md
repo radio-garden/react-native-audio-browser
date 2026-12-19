@@ -106,8 +106,9 @@ ios/
 ├── PlaybackEvent.swift               # PlaybackEvent enum (transition triggers)
 ├── TrackSelector.swift               # @MainActor shared track selection decision tree
 │                                     # Used by HybridAudioBrowser and CarPlaySession
-│                                     # Returns SelectionResult enum (play/intercepted/browse/none)
-│                                     # Handles contextual URL expansion, queue reuse, handler interception
+│                                     # Returns SelectionResult enum (play/intercepted/browse/superseded/none)
+│                                     # Handles contextual URL expansion, queue reuse, handler interception;
+│                                     # of the selections still resolving, only the latest plays
 ├── Browser/
 │   ├── BrowserManager.swift          # @MainActor state (path/content/tabs), caches, favorites, load,
 │   │                                 #   search cache, queue expansion
@@ -124,6 +125,7 @@ ios/
 │   │                                 #   contextual-path stamping of a page
 │   ├── BrowserError.swift            # Browser errors (content not found, invalid config, callback)
 │   ├── FavoriteSet.swift             # Favorited identities + enabled; hydrates `favorited` (tested)
+│   ├── Favorites.swift               # The set, restamping the content then the queue on a change (tested)
 │   ├── RequestLayer.swift            # Request-Config Layer rules: merge, apply, buildUrl, and the
 │   │                                 #   artwork request order (tested)
 │   ├── SearchDrillIn.swift           # Browsable-first drill-in for "play X" voice intents
@@ -154,8 +156,9 @@ ios/
 │   ├── NowPlayingLines.swift         # Pure line ranking: flash, formatter, override, track (tested);
 │   │                                 #   NowPlayingSource protocol
 │   ├── ErrorStatus.swift             # ErrorStatus value and its after(event:from:to:) rule (tested)
-│   ├── AudioSessionController.swift  # @MainActor AVAudioSession: category, activate, release,
-│   │                                 #   interruption/route/reset/volume observers; AudioSessionPlayer
+│   ├── AudioSessionController.swift  # @MainActor session policy: category, activate, release,
+│   │                                 #   interruptions, stale refusals; AudioSessionPlayer (tested)
+│   ├── AudioSessionController+System.swift # Its AVAudioSession calls and observers (iOS only)
 │   ├── DeferredSeek.swift            # Pure state: a seek held while the item loads (idle/pending/inFlight)
 │   ├── SleepTimerManager.swift       # @MainActor sleep timer (time & end-of-track), fade via VolumeFader
 │   ├── RetryLoop.swift               # @MainActor classify, pace reconnects (ReconnectPacer) and
@@ -167,8 +170,10 @@ ios/
 │   ├── NowPlayingInfoController.swift # @MainActor MPNowPlayingSession + nowPlayingInfo fields by key
 │   └── SilentAudioPrimer.swift       # Renders silence so iOS elects the app (ADR 0005)
 ├── RemoteCommand/
-│   └── RemoteCommandController.swift # @MainActor MPRemoteCommandCenter: one handler for every command
-│                                     # Session command-center switching
+│   ├── RemoteCommandController.swift # @MainActor MPRemoteCommandCenter: one handler for every command
+│   │                                 # Session command-center switching
+│   └── RemoteCommandCallbacks.swift  # @MainActor protocol the controller calls; the play/pause
+│                                     #   toggle's routing (tested)
 ├── CarPlay/
 │   ├── CarPlayController.swift       # @MainActor @objc(RNABCarPlayController): shell that waits for
 │   │                                 #   the player + configured browser, then runs a CarPlaySession
@@ -221,7 +226,7 @@ ios/
 │   ├── Emitter.swift                 # Generic multi-listener event emitter
 │   ├── ConcurrentMap.swift           # Array.concurrentMap: task group, results in order (tested)
 │   ├── ReadyValue.swift              # Waits for a provider to have a value (cold start)
-│   ├── GenerationMemo.swift          # Value computed once per generation, shared by its callers
+│   ├── GenerationMemo.swift          # Value kept per generation, shared by its callers
 │   ├── NetworkMonitor.swift          # NWPathMonitor wrapper; `changed` emitter
 │   ├── Connectivity.swift            # NetworkStatusProviding; which path status counts as online
 │   ├── OutputPicker.swift            # @MainActor system audio route picker

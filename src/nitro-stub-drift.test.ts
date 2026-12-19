@@ -43,14 +43,20 @@ type Struct = { kind: 'struct'; members: Map<string, string> }
 type Enum = { kind: 'enum'; members: Map<string, string> }
 type Shape = Struct | Enum
 
-/** Splits a parameter/case list on top-level commas, ignoring `[]`, `()`, `<>`. */
+/**
+ * Splits a parameter/case list on top-level commas, ignoring `[]`, `()`, `<>`;
+ * the `>` of a closure's `->` closes nothing.
+ */
 function splitTopLevel(text: string): string[] {
   const parts: string[] = []
   let depth = 0
   let current = ''
+  let previous = ''
   for (const char of text) {
     if (char === '[' || char === '(' || char === '<') depth++
-    else if (char === ']' || char === ')' || char === '>') depth--
+    else if (char === ']' || char === ')' || (char === '>' && previous !== '-'))
+      depth--
+    previous = char
     if (char === ',' && depth === 0) {
       parts.push(current)
       current = ''

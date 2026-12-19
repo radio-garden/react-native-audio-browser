@@ -35,7 +35,7 @@ class PlaybackTimerTest {
     var callCount = 0
     val timer = playingTimer { callCount++ }
 
-    timer.setInterval(0.1)
+    timer.setIntervalSeconds(0.1)
 
     advanceTimeBy(500)
     assertEquals(0, callCount)
@@ -57,7 +57,7 @@ class PlaybackTimerTest {
     var callCount = 0
     val timer = playingTimer { callCount++ }
 
-    timer.setInterval(0.1)
+    timer.setIntervalSeconds(0.1)
     timer.onPlaybackStateChanged(PlaybackState.PLAYING)
 
     advanceTimeBy(350)
@@ -75,17 +75,17 @@ class PlaybackTimerTest {
     var callCount = 0
     val timer = playingTimer { callCount++ }
 
-    timer.setInterval(0.1)
+    timer.setIntervalSeconds(0.1)
     timer.onPlaybackStateChanged(PlaybackState.PLAYING)
     advanceTimeBy(350)
     assertTrue("Expected events while running, got $callCount", callCount > 0)
 
     val before = callCount
-    timer.setInterval(0.2)
+    timer.setIntervalSeconds(0.2)
     advanceTimeBy(500)
     assertTrue("Expected more events after interval change", callCount > before)
 
-    timer.setInterval(null)
+    timer.setIntervalSeconds(null)
   }
 
   @Test
@@ -93,12 +93,12 @@ class PlaybackTimerTest {
     var callCount = 0
     val timer = playingTimer { callCount++ }
 
-    timer.setInterval(0.1)
+    timer.setIntervalSeconds(0.1)
     timer.onPlaybackStateChanged(PlaybackState.PLAYING)
     advanceTimeBy(350)
     assertTrue("Expected events before clearing", callCount > 0)
 
-    timer.setInterval(null)
+    timer.setIntervalSeconds(null)
     val afterNil = callCount
 
     advanceTimeBy(500)
@@ -109,11 +109,11 @@ class PlaybackTimerTest {
   fun `isActive predicate gates which states run`() = runTest {
     var playingOnly = 0
     val strict = playingTimer { playingOnly++ }
-    strict.setInterval(0.1)
+    strict.setIntervalSeconds(0.1)
     strict.onPlaybackStateChanged(PlaybackState.BUFFERING)
     advanceTimeBy(350)
     assertEquals(0, playingOnly)
-    strict.setInterval(null)
+    strict.setIntervalSeconds(null)
 
     var progress = 0
     val lenient =
@@ -126,10 +126,10 @@ class PlaybackTimerTest {
       ) {
         progress++
       }
-    lenient.setInterval(0.1)
+    lenient.setIntervalSeconds(0.1)
     lenient.onPlaybackStateChanged(PlaybackState.BUFFERING)
     advanceTimeBy(350)
     assertTrue("Expected events when buffering with lenient predicate", progress > 0)
-    lenient.setInterval(null)
+    lenient.setIntervalSeconds(null)
   }
 }

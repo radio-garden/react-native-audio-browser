@@ -187,19 +187,54 @@ export function hasSearch(): boolean {
 }
 
 /**
+ * A kind of request a car or other media controller makes of the browser:
+ * - `browse`: a listing or an item
+ * - `search`: a search from the car's search box
+ * - `playFromSearch`: a spoken "play …"
+ * - `play`: a track chosen to play
+ * - `resume`: playback resumed from the last session
+ */
+export type FailedRequestKind =
+  | 'browse'
+  | 'search'
+  | 'playFromSearch'
+  | 'play'
+  | 'resume'
+
+/** How many requests of one kind failed before the browser registered. */
+export type FailedRequestCount = {
+  kind: FailedRequestKind
+  count: number
+}
+
+/**
+ * Returns the requests that failed because the browser had not registered in
+ * time, by kind, and clears them (Android only; always empty on iOS and web).
+ *
+ * A car's request made before the browser registers waits up to 10 s, then
+ * fails; on a cold start the app's JS has not run to hear of it. Each such
+ * request counts once; one cancelled while it waits does not. The browser
+ * registers after {@link configureBrowser}, once the player service is
+ * connected, and JS is not told when: a take straight after `configureBrowser`
+ * can miss a timeout still to come, so take again later, such as when a car
+ * connects. A take after registration is final for the requests made before
+ * it.
+ */
+export function takeRequestsFailedBeforeRegistration(): FailedRequestCount[] {
+  return nativeBrowser.takeRequestsFailedBeforeRegistration()
+}
+
+/**
  * Searches for tracks using the configured search source.
  *
  * When a search source is configured, resolves `[]` only when it found
  * nothing; a failed search rejects, so a caller can tell "no results" from
- * "the request failed". Exception: on Android an HTTP search source
- * (`TransformableRequestConfig`) resolves `[]` on any failure (non-2xx,
- * network or decode error); a callback source still rejects there. With no
- * search source configured, Android and web resolve `[]` and iOS rejects;
- * call {@link hasSearch} first.
+ * "the request failed". With no search source configured, Android and web
+ * resolve `[]` and iOS rejects; call {@link hasSearch} first.
  *
- * The rejection's message describes the failure; on native platforms JS sees
- * only that message. On web, a failed search request's `Error` also carries a
- * `code`, the
+ * The rejection's message describes the failure, without a native class or
+ * stack trace.
+ * On web, a failed search request's `Error` also carries a `code`, the
  * {@link features/errors!NavigationErrorType | NavigationErrorType} the
  * browse path reports as a
  * {@link features/errors!NavigationError | NavigationError}

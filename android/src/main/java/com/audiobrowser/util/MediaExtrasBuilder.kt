@@ -51,6 +51,18 @@ object MediaExtrasBuilder {
       artwork = track.artwork?.url,
     )
 
+  /**
+   * Extras for a section's "view more" [navigation] row. It is never a category item, whatever it
+   * is drawn with: Android Auto draws a category item's artwork small and scales it up.
+   */
+  fun buildNavigation(navigation: Track, section: Section): Bundle =
+    build(
+      groupTitle = section.title,
+      itemDisplay = section.style?.display,
+      promisedDisplay = navigation.style?.display,
+      artwork = null,
+    )
+
   private fun build(
     groupTitle: String?,
     itemDisplay: StyleDisplay?,

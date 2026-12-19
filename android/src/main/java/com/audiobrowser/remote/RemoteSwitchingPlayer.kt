@@ -8,6 +8,7 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player as MediaPlayer
 import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.SimpleBasePlayer.PositionSupplier
 import androidx.media3.common.Timeline
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -31,6 +32,8 @@ import timber.log.Timber
  * - Moving between remotes, or to a remote's new session, goes from receiver to receiver.
  * - A receiver's failure, or an item it hasn't started within [startTimeoutMs] of being sent or
  *   played, is the player error until [prepare] loads the item again. [stop] stops the receiver.
+ * - While the remote's session is suspended, playback stays there, and the item loaded or the stop
+ *   made meanwhile goes to the receiver at the resume. Other commands made then are lost.
  * - [setVolume] sets the receiver's device volume while remote.
  */
 internal class RemoteSwitchingPlayer(
@@ -52,6 +55,14 @@ internal class RemoteSwitchingPlayer(
   /** False while a handover resolves: the phone still plays. */
   val isRemote: Boolean
     get() = route is Route.Remote
+
+  /** The route and, while remote, its load, for a failure message. */
+  internal val routeDescription: String
+    get() =
+      when (val current = route) {
+        is Route.Remote -> "Remote(${current.load::class.simpleName})"
+        else -> current::class.simpleName.orEmpty()
+      }
 
   private val queue = RemoteQueue()
   private var playIntent = false
@@ -76,6 +87,12 @@ internal class RemoteSwitchingPlayer(
 
       /** The receiver's last timed metadata for the current item; none until it holds that item. */
       var timedMetadata = NO_TIMED_METADATA
+
+      /** [RemotePlayback.isSuspended] as last followed: a send or a stop waits for the resume. */
+      var suspended = output.isSuspended
+
+      /** A stop made while [suspended], for the resume; a later send replaces it. */
+      var stopHeld = false
     }
   }
 
@@ -90,8 +107,14 @@ internal class RemoteSwitchingPlayer(
     /** [item] went to the receiver, which doesn't report holding it yet. */
     class Sent(val item: MediaItem, val positionMs: Long) : Load
 
-    /** The receiver holds [item]: what it reports is the current item's. */
-    class Playing(val item: MediaItem) : Load
+    /**
+     * The receiver holds [item]: what it reports is the current item's. [lastPosition] is where it
+     * last reported [item] loaded, running on while it played; until then, where it was sent from.
+     */
+    class Playing(val item: MediaItem, var lastPosition: PositionSupplier) : Load {
+      /** Whether the receiver has reported [item] past its first buffering. */
+      var wasReady = false
+    }
 
     class Failed(val error: PlaybackException, val positionMs: Long) : Load
 
@@ -164,10 +187,41 @@ internal class RemoteSwitchingPlayer(
         val remote = remoteRoute ?: return
         if (player !== remote.receiver) return
         val changed = followReceiver(remote)
+        noteReport(remote)
         if (remote.startTimeout != null && started(remote)) disarmStart(remote)
         if (changed) invalidateState()
       }
     }
+
+  private fun noteReport(remote: Route.Remote) {
+    val load = remote.load as? Load.Playing ?: return
+    if (!reportsPosition(remote, load)) {
+      // Where it stopped reporting is the last it can be known to have played to.
+      load.lastPosition = PositionSupplier.getConstant(load.lastPosition.get())
+      return
+    }
+    val receiver = remote.receiver
+    // Cast reports a load buffering at 0 before its first PLAYING or PAUSED (Media3's ready) at
+    // the position it was sent from.
+    if (receiver.playbackState != STATE_BUFFERING) load.wasReady = true
+    else if (!load.wasReady) return
+    val running =
+      PositionSupplier.getExtrapolating(
+        receiver.currentPosition,
+        if (receiver.isPlaying) receiver.playbackParameters.speed else 0f,
+      )
+    val durationMs = receiver.duration
+    load.lastPosition =
+      if (durationMs == C.TIME_UNSET) running
+      else PositionSupplier { minOf(running.get(), durationMs) }
+  }
+
+  /**
+   * Whether the receiver holds [load]'s item, not idle, so that its position is the item's. Cast's
+   * player takes a failed status, idle at 0, before the failure is reported.
+   */
+  private fun reportsPosition(remote: Route.Remote, load: Load.Playing): Boolean =
+    receiverHolds(remote, load.item) && remote.receiver.playbackState != STATE_IDLE
 
   private fun enter(remote: Route.Remote, load: Load) {
     remote.load = load
@@ -194,6 +248,7 @@ internal class RemoteSwitchingPlayer(
         current.output.isSessionAvailable &&
         current.output.player === current.receiver
     ) {
+      followSuspension(current)
       return
     }
     val next = remotes.firstOrNull { it.isSessionAvailable }
@@ -206,6 +261,32 @@ internal class RemoteSwitchingPlayer(
       next == null -> if (current != null) handOverToLocal(current)
       current != null -> moveTo(current, next)
       else -> handOverToRemote(next)
+    }
+  }
+
+  /**
+   * No start times out while the receiver is out of reach. At the resume, the item sent meanwhile,
+   * or sent just before and never seen there, goes to the receiver, and a stop made meanwhile stops
+   * it.
+   */
+  private fun followSuspension(remote: Route.Remote) {
+    val suspended = remote.output.isSuspended
+    if (suspended == remote.suspended) return
+    remote.suspended = suspended
+    if (suspended) {
+      disarmStart(remote)
+      return
+    }
+    if (remote.stopHeld) {
+      remote.stopHeld = false
+      stopReceiver(remote)
+    }
+    when (val load = remote.load) {
+      is Load.Sent ->
+        if (receiverHolds(remote, load.item)) armStart(remote)
+        else send(remote, load.item, load.positionMs)
+      is Load.Playing -> if (playIntent && !started(remote)) armStart(remote)
+      else -> Unit
     }
   }
 
@@ -282,8 +363,11 @@ internal class RemoteSwitchingPlayer(
       is Load.Sent -> load.positionMs
       is Load.Failed -> load.positionMs
       is Load.Playing ->
-        if (load.item.isRemoteLive || !receiverHolds(remote, load.item)) C.TIME_UNSET
-        else remote.receiver.currentPosition
+        when {
+          load.item.isRemoteLive -> C.TIME_UNSET
+          reportsPosition(remote, load) -> remote.receiver.currentPosition
+          else -> load.lastPosition.get()
+        }
       is Load.Ended -> C.TIME_UNSET
     }
 
@@ -317,6 +401,11 @@ internal class RemoteSwitchingPlayer(
     remote.startTimeout = null
   }
 
+  /** Holds the stop back for the resume while [remote] is suspended. */
+  private fun stopReceiver(remote: Route.Remote) {
+    if (remote.suspended) remote.stopHeld = true else stopReceiver(remote.receiver)
+  }
+
   /** A receiver whose session already ended refuses commands; it has stopped by itself. */
   private fun stopReceiver(receiver: MediaPlayer) {
     try {
@@ -332,7 +421,7 @@ internal class RemoteSwitchingPlayer(
     val item = queue.current
     if (item == null) {
       remote.load = Load.Idle(C.TIME_UNSET)
-      stopReceiver(remote.receiver)
+      stopReceiver(remote)
       return
     }
     remote.load =
@@ -351,6 +440,10 @@ internal class RemoteSwitchingPlayer(
 
   private fun send(remote: Route.Remote, item: MediaItem, positionMs: Long) {
     remote.load = Load.Sent(item, positionMs)
+    if (remote.suspended) {
+      remote.stopHeld = false
+      return
+    }
     armStart(remote)
     try {
       // Before the load, which autoplays as this says. Told again, a receiver plays what it holds.
@@ -401,6 +494,8 @@ internal class RemoteSwitchingPlayer(
   private fun onReceiverPlaying() {
     val remote = remoteRoute ?: return
     val changed = followReceiver(remote)
+    // Sonos reports each poll this way, a seek made in its own app included.
+    noteReport(remote)
     when (remote.load) {
       is Load.Playing -> {
         remote.reportedPlaying = true
@@ -497,7 +592,9 @@ internal class RemoteSwitchingPlayer(
               .setContentPositionMs(position(load.positionMs))
           is Load.Ended ->
             setPlaybackState(STATE_ENDED).setContentPositionMs(position(load.positionMs))
-          is Load.Playing -> if (!holds) setPlaybackState(STATE_IDLE).setContentPositionMs(0)
+          is Load.Playing ->
+            if (!holds)
+              setPlaybackState(STATE_IDLE).setContentPositionMs(position(positionOn(remote)))
         }
         if (queue.isEmpty) setPlaybackState(STATE_IDLE)
         if (pendingAutoTransition) {
@@ -530,7 +627,7 @@ internal class RemoteSwitchingPlayer(
     when (val load = remote.load) {
       is Load.Sent ->
         if (receiverHolds(remote, load.item)) {
-          remote.load = Load.Playing(load.item)
+          remote.load = Load.Playing(load.item, PositionSupplier.getConstant(load.positionMs))
           playIntent = remote.receiver.playWhenReady
           if (remote.reportedPlaying) disarmStart(remote)
           return true
@@ -553,7 +650,7 @@ internal class RemoteSwitchingPlayer(
     // item while the next resolves is not told to play it.
     if (!playWhenReady || remote.load !is Load.Resolving)
       remote.receiver.playWhenReady = playWhenReady
-    if (remote.load is Load.Playing) {
+    if (remote.load is Load.Playing && !remote.suspended) {
       if (resumes) armStart(remote) else if (!playWhenReady) disarmStart(remote)
     }
     return done()
@@ -564,7 +661,7 @@ internal class RemoteSwitchingPlayer(
     when (val load = remote.load) {
       is Load.Idle -> load(remote, load.positionMs)
       is Load.Failed -> load(remote, load.positionMs)
-      is Load.Playing -> if (!receiverHolds(remote, load.item)) load(remote, C.TIME_UNSET)
+      is Load.Playing -> if (!receiverHolds(remote, load.item)) load(remote, positionOn(remote))
       else -> Unit
     }
     return done()
@@ -575,7 +672,7 @@ internal class RemoteSwitchingPlayer(
     if (remote == null) return super.handleStop()
     val positionMs = positionOn(remote)
     cancelLoad(remote)
-    stopReceiver(remote.receiver)
+    stopReceiver(remote)
     remote.load = Load.Idle(positionMs)
     return done()
   }
@@ -640,7 +737,7 @@ internal class RemoteSwitchingPlayer(
       nothingAfter && repeat == REPEAT_MODE_ALL -> queue.moveTo(0)
       nothingAfter && playing -> {
         cancelLoad(remote)
-        stopReceiver(remote.receiver)
+        stopReceiver(remote)
         remote.load = Load.Ended(0)
         return done()
       }

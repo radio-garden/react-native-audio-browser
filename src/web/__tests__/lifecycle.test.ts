@@ -179,6 +179,29 @@ describe('characterization — what the player emits today', () => {
     ])
   })
 
+  it('removing the last track ends in none without emitting stopped', async () => {
+    h.browser.setQueue([trackA], 0)
+    h.browser.setPlayWhenReady(true)
+    await h.flush()
+    await h.completeLoad()
+    h.clear()
+
+    h.browser.remove([0])
+    await h.flush()
+
+    expect(h.browser.getPlayback().state).toBe('none')
+    expect(h.browser.getPlayWhenReady()).toBe(false)
+    expect(h.recorded).toContain('state:none')
+    expect(h.recorded).not.toContain('state:stopped')
+
+    h.clear()
+    h.browser.add([trackB])
+    h.browser.play()
+    await h.flush()
+    await h.completeLoad()
+    expect(h.browser.getPlayback().state).toBe('playing')
+  })
+
   it('a load Shaka rejects', async () => {
     h.failLoad()
     h.browser.load(trackA)

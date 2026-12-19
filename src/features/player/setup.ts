@@ -3,6 +3,7 @@
 import type { Track } from '../../types'
 import type { PlaybackError } from '../errors'
 import type { NowPlayingUpdate, TimedMetadata } from '../metadata'
+import type { PlaybackState } from '../playback/state'
 import type { RepeatMode } from '../queue/repeatMode'
 import type {
   AndroidUpdateOptions,
@@ -33,6 +34,8 @@ export type FormatNowPlayingParams = {
   timedMetadata?: TimedMetadata
   /** The play/pause intent — `false` while paused. Stays `true` through buffers, so the song line won't flicker. */
   playWhenReady: boolean
+  /** The current playback state, from the same snapshot as `stalled` and `error`. */
+  state: PlaybackState
   /**
    * Present (truthy) only while ongoing playback has stalled waiting for data — a mid-stream halt,
    * never an initial connect or a seek (it won't flash on track start or bleed into playback). The
@@ -97,6 +100,14 @@ export type StallReason = 'buffering' | 'offline'
 export type FormatNowPlayingCallback = (
   params: FormatNowPlayingParams
 ) => NowPlayingUpdate | undefined
+
+/**
+ * @internal Wire callback passed across Nitro. Always returns a {@link NowPlayingUpdate}
+ * (`undefined` from {@link FormatNowPlayingCallback} is coalesced to `{}` in JS).
+ */
+export type NativeFormatNowPlayingCallback = (
+  params: FormatNowPlayingParams
+) => NowPlayingUpdate
 
 /**
  * AndroidAudioContentType options:
@@ -525,6 +536,7 @@ export interface NativeSetupPlayerOptions extends Pick<
   | 'repeatMode'
   | 'retry'
   | 'keepSessionAliveOnError'
+  | 'restore'
   | 'remoteOutputs'
 > {
   /** Android-specific configuration options for setup */
@@ -551,7 +563,7 @@ export interface NativeSetupPlayerOptions extends Pick<
    * Normalized from `nowPlaying` when it's a function. Customizes what's
    * rendered on the now-playing surface.
    */
-  nowPlayingMetadataFormatter?: FormatNowPlayingCallback
+  nowPlayingMetadataFormatter?: NativeFormatNowPlayingCallback
 }
 
 // MARK: - Lifecycle
@@ -593,7 +605,7 @@ export type SetupPlayerOptions = Pick<
    * `true` so the first queued track starts playing the moment it loads.
    *
    * Interleaves with `setPlayWhenReady` by strict last-write-wins, whether or not the
-   * player exists yet.
+   * player exists yet, and on iOS while a re-setup that nobody awaited is still waiting.
    *
    * @default false
    */
@@ -601,7 +613,8 @@ export type SetupPlayerOptions = Pick<
 
   /**
    * The initial repeat mode, applied natively as soon as the player exists. Interleaves with
-   * `setRepeatMode` by strict last-write-wins, whether or not the player exists yet.
+   * `setRepeatMode` by strict last-write-wins, whether or not the player exists yet, and on iOS
+   * while a re-setup that nobody awaited is still waiting.
    *
    * @default 'off'
    */
@@ -637,6 +650,28 @@ export type SetupPlayerOptions = Pick<
    * @default true
    */
   keepSessionAliveOnError?: boolean
+
+  /**
+   * Restores the last session at setup, paused, when the queue is empty: the persisted track
+   * current in the queue a tap on its contextual path queues now, else in the queue it was
+   * persisted with. A track gone from that page goes in at the top of its section. Nothing is
+   * loaded until a play: no stream opens, no notification or foreground service starts (Android),
+   * and the audio session stays inactive (iOS) unless a car connects. Until a play or a stop, a
+   * connected car's now-playing card offers the restored track, still unloaded: Android shows the
+   * session a paused, ready player; iOS activates the session, when no other app plays audio, for
+   * a fraction of a second of silence, once per restore unless the activation is cut short. On
+   * iOS a car is its audio output or the CarPlay scene; `isCarConnected()` stays the scene alone.
+   * When there is a session to restore,
+   * setup starts paused: it overrides `playWhenReady` and a `setPlayWhenReady(true)` called
+   * before setup. A play or pause sent after setup is the one the restored queue keeps, so a
+   * remote play on a cold start resumes it. A queue set since setup, or a
+   * `clearPersistedSession()` since, is left alone. A `repeatMode`, from setup or a
+   * `setRepeatMode` called before it, wins over the stored one.
+   *
+   * No-op on the web.
+   * @default false
+   */
+  restore?: boolean
 
   /**
    * Offers remote speakers and TVs in the system Output Switcher (`openOutputPicker`), and
@@ -697,19 +732,15 @@ function resolveNowPlaying(
 }
 
 /**
- * Wraps a {@link FormatNowPlayingCallback} so it never resolves the native callback to `null`.
+ * Wraps a {@link FormatNowPlayingCallback} so the native bridge only ever receives a
+ * non-optional {@link NowPlayingUpdate}.
  *
- * The callback contract lets consumers `return undefined` to mean "use the default". But Nitro's
- * `Promise<T | undefined>.await()` throws `Failed to cast Object to T!` when the callback resolves
- * to null/undefined — which surfaces on Android as the misleading "Cannot reject Promise … it is
- * already resolved!" (the cast error is swallowed, then a reject is attempted on the
- * already-resolved promise). So we coalesce `undefined` to an empty update before it crosses the
- * boundary: the native side already falls back to the track's own title/artist for each missing
- * field, so `{}` is equivalent to "use the default" without ever sending a null across.
+ * The public contract lets consumers `return undefined` to mean "use the default", which
+ * coalesces to `{}` before crossing Nitro so native platforms never see `null`/`nil`.
  */
 function wrapNowPlayingFormatter(
   formatter: FormatNowPlayingCallback
-): FormatNowPlayingCallback {
+): NativeFormatNowPlayingCallback {
   return (params) => formatter(params) ?? {}
 }
 
@@ -738,6 +769,17 @@ function nonEmpty<K extends string, T extends object>(
 }
 
 /**
+ * Deletes the persisted session — the last track, its queue and position — so
+ * neither a `restore` at setup nor a system resume brings it back. The player
+ * and its queue are left as they are: the next save persists the track again,
+ * and its queue once the queue next changes. Call it where the app clears its
+ * listening history.
+ */
+export function clearPersistedSession(): void {
+  nativeBrowser.clearPersistedSession()
+}
+
+/**
  * Initializes the player with the specified options — the full launch description in one
  * declarative, atomic call. Runtime options (`capabilities`, jump intervals,
  * `remoteButtonLayout`, …) and the initial `playWhenReady` / `repeatMode` are applied
@@ -746,8 +788,8 @@ function nonEmpty<K extends string, T extends object>(
  *
  * Calling it again is how a setup-only option changes after launch, and works differently per
  * platform. On Android, newly provided fields are merged over the previous ones, except
- * `remoteOutputs`, which is off when left out, and `nowPlaying`, which is on when left out
- * and keeps an earlier formatter until a call passes another one. The audio engine is rebuilt
+ * `remoteOutputs`, which is off when left out, and `nowPlaying`, which is `true` when left
+ * out: an earlier formatter stays only when the call passes it again. The audio engine is rebuilt
  * only when construction-bound fields (buffers, wake mode, …) changed. On iOS, each call
  * replaces the player: the queue is cleared, and setup-only fields you omit (`ios` session
  * category and `buffer`, `retry`, …) go back to their defaults. Runtime options set earlier

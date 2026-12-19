@@ -19,15 +19,39 @@ internal class ServiceBinding(private val context: Context) {
 
   /**
    * Binds unless already bound, and returns what [Context.bindService] returned for the binding
-   * held: a second call while bound repeats that answer without binding again.
+   * held: a second call while bound repeats that answer without binding again. Rethrows the
+   * [SecurityException] of a bind Android refuses, holding no binding, so the next call tries
+   * again.
    */
   fun bind(intent: Intent, connection: ServiceConnection): Boolean {
     if (isBound) return bindSucceeded
     // Bound even when bindService returns false: Android has already registered the connection,
     // and "regardless of the return value, you should later call unbindService()".
     isBound = true
-    bindSucceeded = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+    bindSucceeded = false
+    try {
+      bindSucceeded = context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+    } catch (refused: SecurityException) {
+      unbind(connection)
+      throw refused
+    }
     return bindSucceeded
+  }
+
+  /**
+   * Holds a binding when Android allows one, and never throws. A refused bind leaves nothing bound,
+   * and a bind that returned false is released, so the next call tries again. Returns whether a
+   * binding holds.
+   */
+  fun ensureBound(intent: Intent, connection: ServiceConnection): Boolean {
+    if (isBound && bindSucceeded) return true
+    unbind(connection)
+    return try {
+      bind(intent, connection)
+    } catch (refused: SecurityException) {
+      Timber.w(refused, "Service bind refused")
+      false
+    }
   }
 
   /**

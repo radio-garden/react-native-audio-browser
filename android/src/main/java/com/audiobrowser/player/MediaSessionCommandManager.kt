@@ -6,6 +6,7 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionCommands
+import com.audiobrowser.model.PlayerUpdateOptions
 import com.margelo.nitro.audiobrowser.PlayerCapabilities
 import com.margelo.nitro.audiobrowser.RemoteButton
 import com.margelo.nitro.audiobrowser.RemoteButtonLayout
@@ -43,15 +44,12 @@ internal fun media3SlotsFor(slot: ButtonSlot): IntArray =
  * legacy PlaybackState that Android Auto and the Android 13+ media controls read. A per-controller
  * layout would reach neither: Android Auto connects as a legacy controller.
  */
-class MediaSessionCommandManager(private val automotive: Boolean) {
+class MediaSessionCommandManager(private val automotive: Boolean, searchAvailable: Boolean = true) {
 
   companion object {
     private const val CUSTOM_ACTION_JUMP_BACKWARD = "JUMP_BACKWARD"
     private const val CUSTOM_ACTION_JUMP_FORWARD = "JUMP_FORWARD"
     const val CUSTOM_ACTION_FAVORITE = "FAVORITE"
-
-    // Seconds; matches PlayerUpdateOptions' default.
-    private const val DEFAULT_JUMP_INTERVAL = 15.0
   }
 
   /**
@@ -94,6 +92,7 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
       seekTo = null,
       skipToNext = null,
       skipToPrevious = null,
+      skipToQueueItem = null,
       jumpForward = null,
       jumpBackward = null,
       favorite = null,
@@ -104,8 +103,11 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
   private var currentRemoteButtonLayout: RemoteButtonLayout? = null
   private var currentFavorited: Boolean? = null
   private var currentLive: Boolean = false
-  private var currentForwardJumpInterval: Double = DEFAULT_JUMP_INTERVAL
-  private var currentBackwardJumpInterval: Double = DEFAULT_JUMP_INTERVAL
+  private var currentSearchAvailable: Boolean = searchAvailable
+  private var currentForwardJumpIntervalSeconds: Double =
+    PlayerUpdateOptions.DEFAULT_JUMP_INTERVAL_SECONDS
+  private var currentBackwardJumpIntervalSeconds: Double =
+    PlayerUpdateOptions.DEFAULT_JUMP_INTERVAL_SECONDS
 
   /**
    * FAVORITE is a session command, so it is absent here. Skip maps to two commands: Media3
@@ -124,6 +126,7 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
           MediaPlayer.COMMAND_SEEK_TO_PREVIOUS,
           MediaPlayer.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
         ),
+      Capability.SKIP_TO_QUEUE_ITEM to listOf(MediaPlayer.COMMAND_SEEK_TO_MEDIA_ITEM),
       Capability.JUMP_FORWARD to listOf(MediaPlayer.COMMAND_SEEK_FORWARD),
       Capability.JUMP_BACKWARD to listOf(MediaPlayer.COMMAND_SEEK_BACK),
     )
@@ -134,7 +137,7 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
     val defaultCapabilities = currentCapabilities
 
     playerCommands = buildPlayerCommands(defaultCapabilities, live = false)
-    sessionCommands = buildSessionCommands(defaultCapabilities, searchAvailable = false)
+    sessionCommands = buildSessionCommands(defaultCapabilities, currentSearchAvailable)
     buttonPreferences =
       buildButtonPreferences(
         deriveButtonSlots(defaultCapabilities, layout = null),
@@ -151,23 +154,34 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
     mediaSession: MediaSession,
     capabilities: PlayerCapabilities,
     remoteButtonLayout: RemoteButtonLayout?,
-    searchAvailable: Boolean,
-    forwardJumpInterval: Double = DEFAULT_JUMP_INTERVAL,
-    backwardJumpInterval: Double = DEFAULT_JUMP_INTERVAL,
+    forwardJumpIntervalSeconds: Double = PlayerUpdateOptions.DEFAULT_JUMP_INTERVAL_SECONDS,
+    backwardJumpIntervalSeconds: Double = PlayerUpdateOptions.DEFAULT_JUMP_INTERVAL_SECONDS,
   ) {
     currentCapabilities = capabilities
     currentRemoteButtonLayout = remoteButtonLayout
-    currentForwardJumpInterval = forwardJumpInterval
-    currentBackwardJumpInterval = backwardJumpInterval
+    currentForwardJumpIntervalSeconds = forwardJumpIntervalSeconds
+    currentBackwardJumpIntervalSeconds = backwardJumpIntervalSeconds
 
     playerCommands = buildPlayerCommands(capabilities, currentLive)
-    sessionCommands = buildSessionCommands(capabilities, searchAvailable)
+    sessionCommands = buildSessionCommands(capabilities, currentSearchAvailable)
     buttonPreferences =
       buildButtonPreferences(deriveButtonSlots(capabilities, remoteButtonLayout), currentFavorited)
 
     // Commands first: Media3 disables a button whose command is not yet available.
     publishAvailableCommands(mediaSession)
     publishButtonPreferences(mediaSession)
+  }
+
+  /**
+   * Call with the configured browser's search. Until then the constructor's `searchAvailable` is
+   * offered: a legacy controller keeps the commands it connects with, and on a cold start it
+   * connects before the configuration.
+   */
+  fun updateSearchAvailable(mediaSession: MediaSession, available: Boolean) {
+    if (currentSearchAvailable == available) return
+    currentSearchAvailable = available
+    sessionCommands = buildSessionCommands(currentCapabilities, available)
+    publishAvailableCommands(mediaSession)
   }
 
   /**
@@ -250,11 +264,6 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
       CUSTOM_ACTION_JUMP_FORWARD -> {
         Timber.Forest.d("Executing jump forward command")
         player.forwardingPlayer.seekForward()
-        true
-      }
-      CUSTOM_ACTION_FAVORITE -> {
-        // Unreached: MediaSessionCallback.onCustomCommand handles the favorite itself.
-        Timber.Forest.d("Favorite command received")
         true
       }
       else -> {
@@ -342,10 +351,10 @@ class MediaSessionCommandManager(private val automotive: Boolean) {
         RemoteButton.SKIP_TO_NEXT ->
           CommandButton.Builder(CommandButton.ICON_NEXT).setDisplayName("Next")
         RemoteButton.JUMP_BACKWARD ->
-          CommandButton.Builder(jumpBackwardIcon(currentBackwardJumpInterval))
+          CommandButton.Builder(jumpBackwardIcon(currentBackwardJumpIntervalSeconds))
             .setDisplayName("Jump Backward")
         RemoteButton.JUMP_FORWARD ->
-          CommandButton.Builder(jumpForwardIcon(currentForwardJumpInterval))
+          CommandButton.Builder(jumpForwardIcon(currentForwardJumpIntervalSeconds))
             .setDisplayName("Jump Forward")
         RemoteButton.FAVORITE ->
           CommandButton.Builder(

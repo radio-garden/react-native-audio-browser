@@ -1,7 +1,7 @@
 package com.audiobrowser.sonos
 
-import android.os.Looper
 import androidx.media3.common.PlaybackException
+import com.audiobrowser.idleUntil
 import com.audiobrowser.remote.RemotePlayback
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -10,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
@@ -18,7 +17,6 @@ import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class SonosRemoteTest {
@@ -108,16 +106,6 @@ class SonosRemoteTest {
     assertFalse(remote.isSessionAvailable)
     assertFalse(SonosOutputs.hasSession("A"))
     assertEquals(emptyList<Boolean>(), sessions)
-  }
-
-  /** Polls, since commands run on a background thread that idling the main looper doesn't reach. */
-  private fun idleUntil(what: String, condition: () -> Boolean) {
-    repeat(200) {
-      shadowOf(Looper.getMainLooper()).idle()
-      if (condition()) return
-      Thread.sleep(10)
-    }
-    fail("never $what")
   }
 
   private fun room(id: String) =

@@ -46,8 +46,14 @@ namespace margelo::nitro::audiobrowser { enum class CardImage; }
 namespace margelo::nitro::audiobrowser { struct ChapterMetadata; }
 // Forward declaration of `EqualizerSettings` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct EqualizerSettings; }
+// Forward declaration of `FailedRequestCount` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FailedRequestCount; }
+// Forward declaration of `FailedRequestKind` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class FailedRequestKind; }
 // Forward declaration of `FavoriteChangedEvent` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct FavoriteChangedEvent; }
+// Forward declaration of `FindTrackParams` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { struct FindTrackParams; }
 // Forward declaration of `FormatNavigationErrorParams` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct FormatNavigationErrorParams; }
 // Forward declaration of `FormatNowPlayingParams` to properly resolve imports.
@@ -94,6 +100,8 @@ namespace margelo::nitro::audiobrowser { struct MediaRequestConfig; }
 namespace margelo::nitro::audiobrowser { struct MediaTransformParams; }
 // Forward declaration of `NativeAndroidSetupOptions` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeAndroidSetupOptions; }
+// Forward declaration of `NativeGateReason` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class NativeGateReason; }
 // Forward declaration of `NativeGateRequest` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct NativeGateRequest; }
 // Forward declaration of `NativeIOSSetupOptions` to properly resolve imports.
@@ -180,6 +188,8 @@ namespace margelo::nitro::audiobrowser { struct RetryConfig; }
 namespace margelo::nitro::audiobrowser { enum class SearchMode; }
 // Forward declaration of `SearchParams` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SearchParams; }
+// Forward declaration of `SectionQueue` to properly resolve imports.
+namespace margelo::nitro::audiobrowser { enum class SectionQueue; }
 // Forward declaration of `SectionStyle` to properly resolve imports.
 namespace margelo::nitro::audiobrowser { struct SectionStyle; }
 // Forward declaration of `Section` to properly resolve imports.
@@ -231,7 +241,10 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "CardImage.hpp"
 #include "ChapterMetadata.hpp"
 #include "EqualizerSettings.hpp"
+#include "FailedRequestCount.hpp"
+#include "FailedRequestKind.hpp"
 #include "FavoriteChangedEvent.hpp"
+#include "FindTrackParams.hpp"
 #include "FormatNavigationErrorParams.hpp"
 #include "FormatNowPlayingParams.hpp"
 #include "FormattedNavigationError.hpp"
@@ -255,6 +268,7 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "MediaRequestConfig.hpp"
 #include "MediaTransformParams.hpp"
 #include "NativeAndroidSetupOptions.hpp"
+#include "NativeGateReason.hpp"
 #include "NativeGateRequest.hpp"
 #include "NativeIOSSetupOptions.hpp"
 #include "NativeRouteEntry.hpp"
@@ -299,6 +313,7 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include "SearchMode.hpp"
 #include "SearchParams.hpp"
 #include "Section.hpp"
+#include "SectionQueue.hpp"
 #include "SectionStyle.hpp"
 #include "SleepTimerEndOfTrack.hpp"
 #include "SleepTimerTime.hpp"
@@ -317,8 +332,10 @@ namespace AudioBrowser { class HybridAudioBrowserSpec_cxx; }
 #include <NitroModules/Result.hpp>
 #include <exception>
 #include <functional>
+#include <jsi/jsi.h>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -688,6 +705,21 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.has_value();
   }
   inline SectionStyle get_std__optional_SectionStyle_(const std::optional<SectionStyle>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<SectionQueue>
+  /**
+   * Specialized version of `std::optional<SectionQueue>`.
+   */
+  using std__optional_SectionQueue_ = std::optional<SectionQueue>;
+  inline std::optional<SectionQueue> create_std__optional_SectionQueue_(const SectionQueue& value) noexcept {
+    return std::optional<SectionQueue>(value);
+  }
+  inline bool has_value_std__optional_SectionQueue_(const std::optional<SectionQueue>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline SectionQueue get_std__optional_SectionQueue_(const std::optional<SectionQueue>& optional) noexcept {
     return optional.value();
   }
   
@@ -1914,6 +1946,138 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::optional<Track>
+  /**
+   * Specialized version of `std::optional<Track>`.
+   */
+  using std__optional_Track_ = std::optional<Track>;
+  inline std::optional<Track> create_std__optional_Track_(const Track& value) noexcept {
+    return std::optional<Track>(value);
+  }
+  inline bool has_value_std__optional_Track_(const std::optional<Track>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline Track get_std__optional_Track_(const std::optional<Track>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<std::optional<Track>>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<std::optional<Track>>>`.
+   */
+  using std__shared_ptr_Promise_std__optional_Track___ = std::shared_ptr<Promise<std::optional<Track>>>;
+  inline std::shared_ptr<Promise<std::optional<Track>>> create_std__shared_ptr_Promise_std__optional_Track___() noexcept {
+    return Promise<std::optional<Track>>::create();
+  }
+  inline PromiseHolder<std::optional<Track>> wrap_std__shared_ptr_Promise_std__optional_Track___(std::shared_ptr<Promise<std::optional<Track>>> promise) noexcept {
+    return PromiseHolder<std::optional<Track>>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const std::optional<Track>& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const std::optional<Track>&)>`.
+   */
+  using Func_void_std__optional_Track_ = std::function<void(const std::optional<Track>& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::optional<Track>& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__optional_Track__Wrapper final {
+  public:
+    explicit Func_void_std__optional_Track__Wrapper(std::function<void(const std::optional<Track>& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::optional<Track>& /* result */)>>(std::move(func))) {}
+    inline void call(std::optional<Track> result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::optional<Track>& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__optional_Track_ create_Func_void_std__optional_Track_(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__optional_Track__Wrapper wrap_Func_void_std__optional_Track_(Func_void_std__optional_Track_ value) noexcept {
+    return Func_void_std__optional_Track__Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>
+  /**
+   * Specialized version of `std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams&)>`.
+   */
+  using Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams = std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>;
+  /**
+   * Wrapper class for a `std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& / * params * /)>`, this can be used from Swift.
+   */
+  class Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams_Wrapper final {
+  public:
+    explicit Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams_Wrapper(std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>&& func): _function(std::make_unique<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>(std::move(func))) {}
+    inline std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>> call(FindTrackParams params) const noexcept {
+      auto __result = _function->operator()(params);
+      return __result;
+    }
+  private:
+    std::unique_ptr<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams create_Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams_Wrapper wrap_Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams(Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams value) noexcept {
+    return Func_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______FindTrackParams_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>`.
+   */
+  using std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track_____ = std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>;
+  inline std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>> create_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track_____() noexcept {
+    return Promise<std::shared_ptr<Promise<std::optional<Track>>>>::create();
+  }
+  inline PromiseHolder<std::shared_ptr<Promise<std::optional<Track>>>> wrap_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track_____(std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>> promise) noexcept {
+    return PromiseHolder<std::shared_ptr<Promise<std::optional<Track>>>>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>&)>`.
+   */
+  using Func_void_std__shared_ptr_Promise_std__optional_Track___ = std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__shared_ptr_Promise_std__optional_Track____Wrapper final {
+  public:
+    explicit Func_void_std__shared_ptr_Promise_std__optional_Track____Wrapper(std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& /* result */)>>(std::move(func))) {}
+    inline void call(std::shared_ptr<Promise<std::optional<Track>>> result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::shared_ptr<Promise<std::optional<Track>>>& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__shared_ptr_Promise_std__optional_Track___ create_Func_void_std__shared_ptr_Promise_std__optional_Track___(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__shared_ptr_Promise_std__optional_Track____Wrapper wrap_Func_void_std__shared_ptr_Promise_std__optional_Track___(Func_void_std__shared_ptr_Promise_std__optional_Track___ value) noexcept {
+    return Func_void_std__shared_ptr_Promise_std__optional_Track____Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>
+  /**
+   * Specialized version of `std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& / * params * /)>>`.
+   */
+  using std__optional_std__function_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______const_FindTrackParams_____params______ = std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>;
+  inline std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>> create_std__optional_std__function_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______const_FindTrackParams_____params______(const std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>& value) noexcept {
+    return std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______const_FindTrackParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)> get_std__optional_std__function_std__shared_ptr_Promise_std__shared_ptr_Promise_std__optional_Track______const_FindTrackParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<std::shared_ptr<Promise<std::optional<Track>>>>>(const FindTrackParams& /* params */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::vector<FailedRequestCount>
+  /**
+   * Specialized version of `std::vector<FailedRequestCount>`.
+   */
+  using std__vector_FailedRequestCount_ = std::vector<FailedRequestCount>;
+  inline std::vector<FailedRequestCount> create_std__vector_FailedRequestCount_(size_t size) noexcept {
+    std::vector<FailedRequestCount> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
   // pragma MARK: std::optional<Gate>
   /**
    * Specialized version of `std::optional<Gate>`.
@@ -1927,6 +2091,17 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
   }
   inline Gate get_std__optional_Gate_(const std::optional<Gate>& optional) noexcept {
     return optional.value();
+  }
+  
+  // pragma MARK: std::vector<NativeGateReason>
+  /**
+   * Specialized version of `std::vector<NativeGateReason>`.
+   */
+  using std__vector_NativeGateReason_ = std::vector<NativeGateReason>;
+  inline std::vector<NativeGateReason> create_std__vector_NativeGateReason_(size_t size) noexcept {
+    std::vector<NativeGateReason> vector;
+    vector.reserve(size);
+    return vector;
   }
   
   // pragma MARK: std::shared_ptr<Promise<GateDecision>>
@@ -2510,21 +2685,6 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.value();
   }
   
-  // pragma MARK: std::optional<NowPlayingUpdate>
-  /**
-   * Specialized version of `std::optional<NowPlayingUpdate>`.
-   */
-  using std__optional_NowPlayingUpdate_ = std::optional<NowPlayingUpdate>;
-  inline std::optional<NowPlayingUpdate> create_std__optional_NowPlayingUpdate_(const NowPlayingUpdate& value) noexcept {
-    return std::optional<NowPlayingUpdate>(value);
-  }
-  inline bool has_value_std__optional_NowPlayingUpdate_(const std::optional<NowPlayingUpdate>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline NowPlayingUpdate get_std__optional_NowPlayingUpdate_(const std::optional<NowPlayingUpdate>& optional) noexcept {
-    return optional.value();
-  }
-  
   // pragma MARK: std::optional<TimedMetadata>
   /**
    * Specialized version of `std::optional<TimedMetadata>`.
@@ -2570,75 +2730,75 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.value();
   }
   
-  // pragma MARK: std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>
+  // pragma MARK: std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>
   /**
-   * Specialized version of `std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams&)>`.
+   * Specialized version of `std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams&)>`.
    */
-  using Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams = std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>;
+  using Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams = std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>;
   /**
-   * Wrapper class for a `std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& / * params * /)>`, this can be used from Swift.
+   * Wrapper class for a `std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& / * params * /)>`, this can be used from Swift.
    */
-  class Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_Wrapper final {
+  class Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_Wrapper final {
   public:
-    explicit Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_Wrapper(std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>&& func): _function(std::make_unique<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>(std::move(func))) {}
-    inline std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>> call(FormatNowPlayingParams params) const noexcept {
+    explicit Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_Wrapper(std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>&& func): _function(std::make_unique<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>(std::move(func))) {}
+    inline std::shared_ptr<Promise<NowPlayingUpdate>> call(FormatNowPlayingParams params) const noexcept {
       auto __result = _function->operator()(params);
       return __result;
     }
   private:
-    std::unique_ptr<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> _function;
+    std::unique_ptr<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>> _function;
   } SWIFT_NONCOPYABLE;
-  Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams create_Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(void* NON_NULL swiftClosureWrapper) noexcept;
-  inline Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_Wrapper wrap_Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams(Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams value) noexcept {
-    return Func_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____FormatNowPlayingParams_Wrapper(std::move(value));
+  Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams create_Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_Wrapper wrap_Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams(Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams value) noexcept {
+    return Func_std__shared_ptr_Promise_NowPlayingUpdate___FormatNowPlayingParams_Wrapper(std::move(value));
   }
   
-  // pragma MARK: std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>
+  // pragma MARK: std::shared_ptr<Promise<NowPlayingUpdate>>
   /**
-   * Specialized version of `std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>`.
+   * Specialized version of `std::shared_ptr<Promise<NowPlayingUpdate>>`.
    */
-  using std__shared_ptr_Promise_std__optional_NowPlayingUpdate___ = std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>;
-  inline std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>> create_std__shared_ptr_Promise_std__optional_NowPlayingUpdate___() noexcept {
-    return Promise<std::optional<NowPlayingUpdate>>::create();
+  using std__shared_ptr_Promise_NowPlayingUpdate__ = std::shared_ptr<Promise<NowPlayingUpdate>>;
+  inline std::shared_ptr<Promise<NowPlayingUpdate>> create_std__shared_ptr_Promise_NowPlayingUpdate__() noexcept {
+    return Promise<NowPlayingUpdate>::create();
   }
-  inline PromiseHolder<std::optional<NowPlayingUpdate>> wrap_std__shared_ptr_Promise_std__optional_NowPlayingUpdate___(std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>> promise) noexcept {
-    return PromiseHolder<std::optional<NowPlayingUpdate>>(std::move(promise));
+  inline PromiseHolder<NowPlayingUpdate> wrap_std__shared_ptr_Promise_NowPlayingUpdate__(std::shared_ptr<Promise<NowPlayingUpdate>> promise) noexcept {
+    return PromiseHolder<NowPlayingUpdate>(std::move(promise));
   }
   
-  // pragma MARK: std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>
+  // pragma MARK: std::function<void(const NowPlayingUpdate& /* result */)>
   /**
-   * Specialized version of `std::function<void(const std::optional<NowPlayingUpdate>&)>`.
+   * Specialized version of `std::function<void(const NowPlayingUpdate&)>`.
    */
-  using Func_void_std__optional_NowPlayingUpdate_ = std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>;
+  using Func_void_NowPlayingUpdate = std::function<void(const NowPlayingUpdate& /* result */)>;
   /**
-   * Wrapper class for a `std::function<void(const std::optional<NowPlayingUpdate>& / * result * /)>`, this can be used from Swift.
+   * Wrapper class for a `std::function<void(const NowPlayingUpdate& / * result * /)>`, this can be used from Swift.
    */
-  class Func_void_std__optional_NowPlayingUpdate__Wrapper final {
+  class Func_void_NowPlayingUpdate_Wrapper final {
   public:
-    explicit Func_void_std__optional_NowPlayingUpdate__Wrapper(std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>>(std::move(func))) {}
-    inline void call(std::optional<NowPlayingUpdate> result) const noexcept {
+    explicit Func_void_NowPlayingUpdate_Wrapper(std::function<void(const NowPlayingUpdate& /* result */)>&& func): _function(std::make_unique<std::function<void(const NowPlayingUpdate& /* result */)>>(std::move(func))) {}
+    inline void call(NowPlayingUpdate result) const noexcept {
       _function->operator()(result);
     }
   private:
-    std::unique_ptr<std::function<void(const std::optional<NowPlayingUpdate>& /* result */)>> _function;
+    std::unique_ptr<std::function<void(const NowPlayingUpdate& /* result */)>> _function;
   } SWIFT_NONCOPYABLE;
-  Func_void_std__optional_NowPlayingUpdate_ create_Func_void_std__optional_NowPlayingUpdate_(void* NON_NULL swiftClosureWrapper) noexcept;
-  inline Func_void_std__optional_NowPlayingUpdate__Wrapper wrap_Func_void_std__optional_NowPlayingUpdate_(Func_void_std__optional_NowPlayingUpdate_ value) noexcept {
-    return Func_void_std__optional_NowPlayingUpdate__Wrapper(std::move(value));
+  Func_void_NowPlayingUpdate create_Func_void_NowPlayingUpdate(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NowPlayingUpdate_Wrapper wrap_Func_void_NowPlayingUpdate(Func_void_NowPlayingUpdate value) noexcept {
+    return Func_void_NowPlayingUpdate_Wrapper(std::move(value));
   }
   
-  // pragma MARK: std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>
+  // pragma MARK: std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>
   /**
-   * Specialized version of `std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& / * params * /)>>`.
+   * Specialized version of `std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& / * params * /)>>`.
    */
-  using std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______ = std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>;
-  inline std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>> create_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______(const std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>& value) noexcept {
-    return std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>(value);
+  using std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______ = std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>;
+  inline std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>> create_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______(const std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>& value) noexcept {
+    return std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>(value);
   }
-  inline bool has_value_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>& optional) noexcept {
+  inline bool has_value_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>& optional) noexcept {
     return optional.has_value();
   }
-  inline std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)> get_std__optional_std__function_std__shared_ptr_Promise_std__optional_NowPlayingUpdate____const_FormatNowPlayingParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<std::optional<NowPlayingUpdate>>>(const FormatNowPlayingParams& /* params */)>>& optional) noexcept {
+  inline std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)> get_std__optional_std__function_std__shared_ptr_Promise_NowPlayingUpdate___const_FormatNowPlayingParams_____params______(const std::optional<std::function<std::shared_ptr<Promise<NowPlayingUpdate>>(const FormatNowPlayingParams& /* params */)>>& optional) noexcept {
     return optional.value();
   }
   
@@ -2821,21 +2981,6 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
   Func_void_TimedMetadata create_Func_void_TimedMetadata(void* NON_NULL swiftClosureWrapper) noexcept;
   inline Func_void_TimedMetadata_Wrapper wrap_Func_void_TimedMetadata(Func_void_TimedMetadata value) noexcept {
     return Func_void_TimedMetadata_Wrapper(std::move(value));
-  }
-  
-  // pragma MARK: std::optional<Track>
-  /**
-   * Specialized version of `std::optional<Track>`.
-   */
-  using std__optional_Track_ = std::optional<Track>;
-  inline std::optional<Track> create_std__optional_Track_(const Track& value) noexcept {
-    return std::optional<Track>(value);
-  }
-  inline bool has_value_std__optional_Track_(const std::optional<Track>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline Track get_std__optional_Track_(const std::optional<Track>& optional) noexcept {
-    return optional.value();
   }
   
   // pragma MARK: std::function<void(const PlaybackActiveTrackChangedEvent& /* data */)>
@@ -3374,6 +3519,21 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
     return optional.value();
   }
   
+  // pragma MARK: std::optional<NowPlayingUpdate>
+  /**
+   * Specialized version of `std::optional<NowPlayingUpdate>`.
+   */
+  using std__optional_NowPlayingUpdate_ = std::optional<NowPlayingUpdate>;
+  inline std::optional<NowPlayingUpdate> create_std__optional_NowPlayingUpdate_(const NowPlayingUpdate& value) noexcept {
+    return std::optional<NowPlayingUpdate>(value);
+  }
+  inline bool has_value_std__optional_NowPlayingUpdate_(const std::optional<NowPlayingUpdate>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline NowPlayingUpdate get_std__optional_NowPlayingUpdate_(const std::optional<NowPlayingUpdate>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::optional<NowPlayingMetadata>
   /**
    * Specialized version of `std::optional<NowPlayingMetadata>`.
@@ -3584,6 +3744,15 @@ namespace margelo::nitro::audiobrowser::bridge::swift {
   }
   inline Result_std__optional_FormattedNavigationError__ create_Result_std__optional_FormattedNavigationError__(const std::exception_ptr& error) noexcept {
     return Result<std::optional<FormattedNavigationError>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::vector<FailedRequestCount>>
+  using Result_std__vector_FailedRequestCount__ = Result<std::vector<FailedRequestCount>>;
+  inline Result_std__vector_FailedRequestCount__ create_Result_std__vector_FailedRequestCount__(const std::vector<FailedRequestCount>& value) noexcept {
+    return Result<std::vector<FailedRequestCount>>::withValue(value);
+  }
+  inline Result_std__vector_FailedRequestCount__ create_Result_std__vector_FailedRequestCount__(const std::exception_ptr& error) noexcept {
+    return Result<std::vector<FailedRequestCount>>::withError(error);
   }
   
   // pragma MARK: Result<bool>

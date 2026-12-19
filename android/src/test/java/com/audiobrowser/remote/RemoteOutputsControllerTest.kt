@@ -2,6 +2,7 @@ package com.audiobrowser.remote
 
 import android.os.Looper
 import com.margelo.nitro.audiobrowser.RemoteOutputsOptions
+import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,6 +27,7 @@ class RemoteOutputsControllerTest {
       resolveUrls = { RemoteUrls(it.src ?: "", null) },
       castRemote = { _, receiver -> FakeRemote(looper).also { casts += it to receiver } },
       sonosRemote = { _, _ -> FakeRemote(looper).also { sonoses += it } },
+      resolveContext = EmptyCoroutineContext,
     )
 
   @After fun release() = controller.release()
@@ -73,5 +75,26 @@ class RemoteOutputsControllerTest {
     assertNull(controller.player)
     assertTrue(casts.single().first.released)
     assertTrue(sonoses.single().released)
+  }
+
+  /** @canon spec-a-refused-cast-setup-plays-without-cast */
+  @Test
+  fun `a Cast remote the system refuses leaves Cast off and the other outputs on`() {
+    val refusingCast =
+      RemoteOutputsController(
+        RuntimeEnvironment.getApplication(),
+        resolveUrls = { RemoteUrls(it.src ?: "", null) },
+        castRemote = { _, _ -> throw RuntimeException("Too many NetworkRequests filed") },
+        sonosRemote = { _, _ -> FakeRemote(looper).also { sonoses += it } },
+        resolveContext = EmptyCoroutineContext,
+      )
+    try {
+      assertTrue(refusingCast.apply(options(cast = true, sonos = true), local))
+
+      assertNotNull(refusingCast.player)
+      assertFalse(sonoses.single().released)
+    } finally {
+      refusingCast.release()
+    }
   }
 }

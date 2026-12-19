@@ -32,7 +32,4 @@ enum SearchDrillIn {
   }
 }
 
-// The test target builds without NitroModules and uses its own item.
-#if canImport(NitroModules)
-  extension Track: PlayableSearchItem {}
-#endif
+extension Track: PlayableSearchItem {}

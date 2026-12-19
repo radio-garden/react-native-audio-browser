@@ -9,12 +9,13 @@ import os.log
 
 extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
   public func playerDidChangePlayback(_ playback: Playback) {
+    refreshPlayerSnapshot()
     onPlaybackChanged(playback)
   }
 
   public func playerDidChangeActiveTrack(_ event: PlaybackActiveTrackChangedEvent) {
-    // The queue track's `favorited` is not kept in sync; hydrate it so useActiveTrack matches
-    // getActiveTrack().
+    refreshPlayerSnapshot()
+    // A queued track that carries no `favorited` is hydrated here, as getActiveTrack() does.
     let hydrated = PlaybackActiveTrackChangedEvent(
       lastIndex: event.lastIndex,
       lastTrack: event.lastTrack,
@@ -27,76 +28,93 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
   }
 
   public func playerDidUpdateProgress(_ event: PlaybackProgressUpdatedEvent) {
+    refreshPlayerSnapshot()
     onPlaybackProgressUpdated(event)
   }
 
   public func playerDidFirePlaybackInterval() {
+    refreshPlayerSnapshot()
     onPlaybackInterval()
   }
 
-  public func playerDidChangePlayWhenReady(_ playWhenReady: Bool) {
-    onPlaybackPlayWhenReadyChanged(PlaybackPlayWhenReadyChangedEvent(playWhenReady: playWhenReady))
+  public func playerDidChangePlayWhenReady(_: Bool) {
+    refreshPlayerSnapshot()
+    stagedPlayerState.announce()
   }
 
   public func playerDidChangePlayingState(_ state: PlayingState) {
+    refreshPlayerSnapshot()
     onPlaybackPlayingState(state)
   }
 
   public func playerDidEndQueue(_ event: PlaybackQueueEndedEvent) {
+    refreshPlayerSnapshot()
     onPlaybackQueueEnded(event)
   }
 
   public func playerDidChangeQueue(_ tracks: [Track]) {
+    refreshPlayerSnapshot()
     onPlaybackQueueChanged(tracks)
     queueChangedEmitter.emit(tracks)
   }
 
-  public func playerDidChangeRepeatMode(_ event: RepeatModeChangedEvent) {
-    onPlaybackRepeatModeChanged(event)
-    repeatModeChangedEmitter.emit(event)
+  public func playerDidChangeRepeatMode(_: RepeatModeChangedEvent) {
+    refreshPlayerSnapshot()
+    stagedPlayerState.announce()
   }
 
   public func playerDidChangeShuffleEnabled(_ enabled: Bool) {
+    refreshPlayerSnapshot()
     onPlaybackShuffleModeChanged(enabled)
     shuffleChangedEmitter.emit(enabled)
   }
 
   public func playerDidError(_ event: PlaybackErrorEvent) {
+    refreshPlayerSnapshot()
     onPlaybackError(event)
   }
 
   public func playerDidChangeSleepTimer(_ state: SleepTimer?) {
+    refreshPlayerSnapshot()
     onSleepTimerChanged(state)
   }
 
   public func playerDidChangeNowPlaying(_ metadata: NowPlayingMetadata) {
+    refreshPlayerSnapshot()
     onNowPlayingChanged(metadata)
   }
 
   public func playerDidReceiveCommonMetadata(_ items: [AVMetadataItem]) {
+    refreshPlayerSnapshot()
     let metadata = TrackMetadata.from(items: items)
     onTrackMetadata(metadata)
   }
 
   public func playerDidReceiveTimedMetadata(_ metadata: TimedMetadata) {
+    refreshPlayerSnapshot()
     onTimedMetadata(metadata)
   }
 
   public func playerDidReceiveChapterMetadata(_ groups: [AVTimedMetadataGroup]) {
+    refreshPlayerSnapshot()
     let chapters = ChapterMetadata.from(groups: groups)
     onChapterMetadata(chapters)
   }
 
+  var remoteIsPlaying: Bool {
+    stagedPlayerState.isPlaying()
+  }
+
   public func remotePlay() {
-    dispatchRemote(handler: handleRemotePlay, report: onRemotePlay) { player?.play() }
+    dispatchRemote(handler: handleRemotePlay, report: onRemotePlay) { stagedPlayerState.setPlayWhenReady(true) }
   }
 
   public func remotePause() {
-    dispatchRemote(handler: handleRemotePause, report: onRemotePause) { player?.pause() }
+    dispatchRemote(handler: handleRemotePause, report: onRemotePause) { stagedPlayerState.setPlayWhenReady(false) }
   }
 
   public func remoteStop() {
-    dispatchRemote(handler: handleRemoteStop, report: onRemoteStop) { player?.stop() }
+    dispatchRemote(handler: handleRemoteStop, report: onRemoteStop) { stagedPlayerState.stopFromRemote() }
   }
 
   public func remoteNext() {
@@ -107,21 +125,21 @@ extension HybridAudioBrowser: PlayerCallbacks, AVPlayerEngineCallbacks {
     dispatchRemote(handler: handleRemotePrevious, report: onRemotePrevious) { player?.previous() }
   }
 
-  public func remoteJumpForward(interval: Double) {
+  public func remoteJumpForward(intervalSeconds: Double) {
     dispatchRemote(
-      RemoteJumpForwardEvent(interval: interval), handler: handleRemoteJumpForward, report: onRemoteJumpForward,
-    ) { player?.seek(by: interval) }
+      RemoteJumpForwardEvent(interval: intervalSeconds), handler: handleRemoteJumpForward, report: onRemoteJumpForward,
+    ) { player?.seek(by: intervalSeconds) }
   }
 
-  public func remoteJumpBackward(interval: Double) {
+  public func remoteJumpBackward(intervalSeconds: Double) {
     dispatchRemote(
-      RemoteJumpBackwardEvent(interval: interval), handler: handleRemoteJumpBackward, report: onRemoteJumpBackward,
-    ) { player?.seek(by: -interval) }
+      RemoteJumpBackwardEvent(interval: intervalSeconds), handler: handleRemoteJumpBackward, report: onRemoteJumpBackward,
+    ) { player?.seek(by: -intervalSeconds) }
   }
 
-  public func remoteSeek(position: Double) {
-    dispatchRemote(RemoteSeekEvent(position: position), handler: handleRemoteSeek, report: onRemoteSeek) {
-      player?.seek(to: position)
+  public func remoteSeek(positionSeconds: Double) {
+    dispatchRemote(RemoteSeekEvent(position: positionSeconds), handler: handleRemoteSeek, report: onRemoteSeek) {
+      player?.seek(to: positionSeconds)
     }
   }
 

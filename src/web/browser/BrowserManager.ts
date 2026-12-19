@@ -1,11 +1,18 @@
 import type { NavigationErrorType } from '../../features'
 import type {
+  ArtworkRequestConfig,
+  ImageContext,
+  ImageSource,
   Track,
   ResolvedTrack,
+  SearchParams,
   Section,
   TransformableRequestConfig
 } from '../../types'
-import type { NativeBrowserConfiguration } from '../../types/browser-native'
+import type {
+  NativeBrowserConfiguration,
+  NativeRouteEntry
+} from '../../types/browser-native'
 import type { HttpClient } from '../http/HttpClient'
 import type { FavoriteManager } from './FavoriteManager'
 import type { NavigationErrorManager } from './NavigationErrorManager'
@@ -14,6 +21,8 @@ import { assertedNotNullish } from '../../utils/validation'
 import { RequestConfigBuilder } from '../http/RequestConfigBuilder'
 import { SimpleRouter } from '../SimpleRouter'
 import { BrowserPathHelper } from '../util/BrowserPathHelper'
+import { fromCallback, runCallback } from '../util/callback'
+import { GenerationMemo } from '../util/GenerationMemo'
 import { assertBrowsePageShape } from './assertBrowsePageShape'
 import { parseSearchResponse } from './parseSearchResponse'
 import {
@@ -22,6 +31,9 @@ import {
   normalizePage,
   sectionContaining
 } from './sections'
+
+/** The page a linked path queues marks the tapped track disabled: the tap plays nothing. */
+export class DisabledOnLinkedPageError extends Error {}
 
 /**
  * Manages browser navigation, route resolution, and content loading.
@@ -35,18 +47,15 @@ export class BrowserManager {
   private _configuration: NativeBrowserConfiguration = {}
   private router = new SimpleRouter()
 
-  // Layer resolution: any present request/browse resolver is invoked once per
-  // content generation, and the resolved TransformableRequestConfig is cached
-  // and fed into applyLayers in place of the static request/browse config. The
-  // generation bumps on config-set and on invalidateAllContent().
-  private _layerGeneration = 0
-  private _resolvedLayerGeneration = -1
-  private _resolvedRequest?: TransformableRequestConfig
-  private _resolvedBrowse?: TransformableRequestConfig
-  // Dedupes concurrent resolution within a generation (config-set triggers an
-  // initial navigate that can overlap with an explicit navigatePath), so a
-  // resolver is invoked exactly once per generation even under concurrency.
-  private _layerResolution?: { generation: number; promise: Promise<void> }
+  // The request and browse layers: each resolver's result, else the static
+  // layer, for the current content generation. The generation bumps on
+  // config-set and on invalidateAllContent().
+  private requestLayer = new GenerationMemo<
+    TransformableRequestConfig | undefined
+  >()
+  private browseLayer = new GenerationMemo<
+    TransformableRequestConfig | undefined
+  >()
 
   // Navigation tracking to prevent race conditions (matches Android's @Volatile currentNavigationId)
   private currentNavigationId = 0
@@ -68,8 +77,15 @@ export class BrowserManager {
   /**
    * Handles navigation errors by extracting error details and setting the navigation error.
    * Extracts code, message, and statusCode from typed errors, or falls back to generic network error.
+   * Does nothing once a navigation newer than `navigationId` has started, so a
+   * late failure never lands on the page the user moved to.
    */
-  private handleNavigationError(error: unknown, path: string): void {
+  private handleNavigationError(
+    error: unknown,
+    path: string,
+    navigationId: number
+  ): void {
+    if (navigationId !== this.currentNavigationId) return
     if (
       error &&
       typeof error === 'object' &&
@@ -109,7 +125,6 @@ export class BrowserManager {
    */
   set path(value: string | undefined) {
     if (this.hasValidConfiguration()) {
-      this.navigationErrorManager.clearNavigationError()
       const pathToNavigate =
         value ?? this._configuration.path ?? this.getDefaultPath()
       if (pathToNavigate) {
@@ -130,6 +145,28 @@ export class BrowserManager {
    */
   get content(): ResolvedTrack | undefined {
     return this._content
+  }
+
+  /**
+   * Replaces each track of the current content that `restamp` returns a
+   * track for, and emits the content when any was replaced.
+   */
+  restampContent(restamp: (track: Track) => Track | undefined): void {
+    const sections = this._content?.sections
+    if (!this._content || !sections) return
+    let replaced = false
+    const updated = sections.map((section) => ({
+      ...section,
+      children: section.children.map((track) => {
+        const replacement = restamp(track)
+        if (!replacement) return track
+        replaced = true
+        return replacement
+      })
+    }))
+    if (!replaced) return
+    this._content = { ...this._content, sections: updated }
+    this.onContentChanged(this._content)
   }
 
   /**
@@ -159,23 +196,30 @@ export class BrowserManager {
    */
   set configuration(value: NativeBrowserConfiguration) {
     this._configuration = value
-    this._layerGeneration += 1
-    this.navigationErrorManager.clearNavigationError()
+    this.invalidateLayers()
     this.navigationErrorManager.setFormatCallback(value.formatNavigationError)
+
+    const tabsRoute = value.routes?.find((r) => r.path === '__tabs__')
+    if (!tabsRoute && this._tabs) {
+      this._tabs = undefined
+      this.onTabsChanged([])
+    }
 
     // Determine initial path
     let initialPath = value.path
 
     // If no path specified, try to get first tab path
     if (!initialPath) {
-      const tabsRoute = value.routes?.find((r) => r.path === '__tabs__')
       const staticTabs = tabsRoute?.browseStatic
         ? flattenedChildren(tabsRoute.browseStatic)
         : []
       initialPath = staticTabs[0]?.path ?? '/'
     }
 
-    if (initialPath) {
+    if (
+      initialPath &&
+      (this.hasValidConfiguration() || this.hasBrowseLayer())
+    ) {
       void this.navigate(initialPath)
     }
   }
@@ -184,7 +228,6 @@ export class BrowserManager {
    * Navigates to a specific path.
    */
   async navigatePath(path: string): Promise<void> {
-    this.navigationErrorManager.clearNavigationError()
     await this.navigate(path)
   }
 
@@ -207,7 +250,7 @@ export class BrowserManager {
    */
   notifyContentChanged(path: string): void {
     if (this._path === path) {
-      void this.navigate(path)
+      void this.navigate(path, { refresh: true })
     }
   }
 
@@ -217,9 +260,9 @@ export class BrowserManager {
    * to re-resolve it.
    */
   invalidateAllContent(): void {
-    this._layerGeneration += 1
+    this.invalidateLayers()
     if (this._path) {
-      void this.navigate(this._path)
+      void this.navigate(this._path, { refresh: true })
     }
   }
 
@@ -227,18 +270,26 @@ export class BrowserManager {
    * Main navigation logic.
    * Resolves content for the given path and updates state.
    * Uses navigation ID to prevent race conditions (matches Android's BrowserManager.kt:586-607).
+   * A `refresh` keeps the current content until a new page replaces it, so a
+   * failed reload leaves it on screen.
    */
-  private async navigate(path: string): Promise<void> {
+  private async navigate(
+    path: string,
+    { refresh = false }: { refresh?: boolean } = {}
+  ): Promise<void> {
     // Increment navigation ID and capture for this navigation
     // This prevents stale responses from overwriting newer ones
     const navigationId = ++this.currentNavigationId
 
     try {
-      // Update path and clear content immediately to show loading state
+      // Show the loading state: a refresh keeps the content meanwhile
       this._path = path
-      this._content = undefined
+      this.navigationErrorManager.clearNavigationError()
       this.onPathChanged(path)
-      this.onContentChanged(undefined)
+      if (!refresh) {
+        this._content = undefined
+        this.onContentChanged(undefined)
+      }
 
       // Resolve content for this path
       // Search paths use a separate code path that doesn't add contextual URLs
@@ -266,14 +317,15 @@ export class BrowserManager {
         }
       }
 
-      // Hydrate favorites on all children
-      if (content) {
-        content = this.favoriteManager.hydrateChildren(content)
-      }
-
       // Transform artwork URLs (populates artworkSource)
       if (content) {
         content = await this.transformArtworkForContent(content)
+      }
+
+      // After the last await, so a setFavorites made while the page resolved
+      // reaches it.
+      if (content) {
+        content = this.favoriteManager.hydrateChildren(content)
       }
 
       // Final check before applying result
@@ -281,8 +333,10 @@ export class BrowserManager {
         return
       }
 
-      this._content = content
-      this.onContentChanged(content)
+      if (content || !refresh) {
+        this._content = content
+        this.onContentChanged(content)
+      }
 
       // Query and update tabs if configuration has __tabs__ route
       const tabsRoute = this._configuration.routes?.find(
@@ -296,8 +350,10 @@ export class BrowserManager {
           return
         }
 
-        this._tabs = tabs
-        this.onTabsChanged(tabs)
+        if (tabs) {
+          this._tabs = tabs
+          this.onTabsChanged(tabs)
+        }
       }
     } catch (error) {
       // Only apply error if this is still the current navigation
@@ -306,10 +362,12 @@ export class BrowserManager {
       }
 
       console.error('Navigation failed:', error)
-      this._content = undefined
-      this.onContentChanged(undefined)
+      if (!refresh) {
+        this._content = undefined
+        this.onContentChanged(undefined)
+      }
 
-      this.handleNavigationError(error, path)
+      this.handleNavigationError(error, path, navigationId)
     }
   }
 
@@ -318,25 +376,36 @@ export class BrowserManager {
    * contextual path carrying its identity (id ?? src) so the queue can be
    * re-expanded from it later, plus its flat page position (children
    * concatenated in section order — ADR 0009/0010) as a duplicate-identity
-   * tie-breaker. Non-playable tracks are shallow-copied to avoid mutating
-   * original config objects (e.g., browseStatic from routes).
+   * tie-breaker. A section that queues its `path` stamps its tracks against
+   * that page, by identity alone. Non-playable tracks are shallow-copied to
+   * avoid mutating original config objects (e.g., browseStatic from routes).
    */
   private addContextualPaths(path: string, sections: Section[]): Section[] {
     let index = 0
-    return sections.map((section) => ({
-      ...section,
-      children: section.children.map((track) => {
-        const flatIndex = index++
-        const identity = getTrackIdentity(track)
-        if (track.src && identity) {
-          return {
-            ...track,
-            path: BrowserPathHelper.build(path, identity, flatIndex)
+    return sections.map((section) => {
+      const linkedPath = section.queue === 'path' ? section.path : undefined
+      return {
+        ...section,
+        children: section.children.map((track) => {
+          const flatIndex = index++
+          const identity = getTrackIdentity(track)
+          if (track.src && identity) {
+            return {
+              ...track,
+              path: linkedPath
+                ? BrowserPathHelper.buildLinked(
+                    linkedPath,
+                    identity,
+                    path,
+                    flatIndex
+                  )
+                : BrowserPathHelper.build(path, identity, flatIndex)
+            }
           }
-        }
-        return { ...track }
-      })
-    }))
+          return { ...track }
+        })
+      }
+    })
   }
 
   /**
@@ -362,29 +431,13 @@ export class BrowserManager {
     }
     const query = decodeURIComponent(queryMatch[1] ?? '')
 
-    // Find __search__ route entry
-    const searchRoute = this._configuration.routes?.find(
-      (r) => r.path === '__search__'
-    )
-    if (!searchRoute) {
+    const searchResults = await this.executeSearch({
+      query,
+      reference: 'unknown'
+    })
+    if (!searchResults) {
       console.warn('No __search__ route configured')
       return undefined
-    }
-
-    let searchResults: Track[] = []
-
-    // Handle callback-based search
-    if (searchRoute.searchCallback) {
-      searchResults = await searchRoute.searchCallback({
-        query,
-        reference: 'unknown'
-      })
-    }
-    // Handle request config-based search via the shared layered fetch.
-    else if (searchRoute.searchConfig) {
-      searchResults = await this.fetchSearchResults(searchRoute.searchConfig, {
-        q: query
-      })
     }
 
     // Search callbacks should return fresh tracks without contextual paths (like Android)
@@ -409,28 +462,12 @@ export class BrowserManager {
     // meant an app with no `artwork` block never populated the field at all —
     // `resolveArtworkSourceAsync` already handles the no-config case the way
     // `resolveArtworkUrl` does on Android.
-    const artworkConfig = this._configuration.artwork
-    // The shared request layer applies to artwork too — use the resolved layer
-    // (resolver result or static config) so a resolver-only config still works.
-    await this.ensureLayersResolved()
-    const requestConfig = this._resolvedRequest
-
     // Transform parent artwork
-    const parentArtworkSource =
-      await RequestConfigBuilder.resolveArtworkSourceAsync(
-        content,
-        requestConfig,
-        artworkConfig
-      )
+    const parentArtworkSource = await this.resolveArtworkSource(content)
 
     // Transform children artwork, section by section
     const transformTrack = async (track: Track): Promise<Track> => {
-      const artworkSource =
-        await RequestConfigBuilder.resolveArtworkSourceAsync(
-          track,
-          requestConfig,
-          artworkConfig
-        )
+      const artworkSource = await this.resolveArtworkSource(track)
       if (artworkSource && !track.artworkSource) {
         return { ...track, artworkSource }
       }
@@ -454,76 +491,43 @@ export class BrowserManager {
   }
 
   /**
-   * Resolves content from a route using browseCallback, browseStatic, or browseConfig.
-   * Single source of truth for route resolution logic. Returns canonical
-   * sectioned pages (normalizePage) — consumers never see authored `children`.
-   *
-   * @param route The route configuration to resolve
-   * @param path The path being navigated to
-   * @param routeParams Extracted route parameters
-   * @param errorContext Context string for error logging
-   * @returns ResolvedTrack or undefined if resolution fails
+   * Resolves content for a single route entry (callback, static, or config).
+   * Returns `undefined` only when the route defines no source; any failure
+   * throws so `navigate` turns it into a navigation error and `queryTabs` can
+   * keep prior tabs without surfacing an error.
    */
   private async resolveRouteContent(
-    route: {
-      browseCallback?: NativeBrowserConfiguration['routes'] extends
-        | (infer R)[]
-        | undefined
-        ? R extends { browseCallback?: infer C }
-          ? C
-          : never
-        : never
-      browseStatic?: ResolvedTrack
-      browseConfig?: NativeBrowserConfiguration['routes'] extends
-        | (infer R)[]
-        | undefined
-        ? R extends { browseConfig?: infer C }
-          ? C
-          : never
-        : never
-    },
+    route: NativeRouteEntry,
     path: string,
-    routeParams: Record<string, string>,
-    errorContext: string
+    routeParams: Record<string, string>
   ): Promise<ResolvedTrack | undefined> {
-    // Handle callback-based route
     if (route.browseCallback) {
-      const result = await route.browseCallback({ path, routeParams })
+      const browseCallback = route.browseCallback
+      const result = await runCallback(() =>
+        browseCallback({ path, routeParams })
+      )
       if ('error' in result) {
-        console.error(`${errorContext} browse error:`, result.error)
-        this.navigationErrorManager.setNavigationError(
-          'callback-error',
-          result.error,
-          path
-        )
-        return undefined
+        throw Object.assign(new Error(result.error), {
+          code: 'callback-error' satisfies NavigationErrorType
+        })
       }
       return normalizePage(result)
     }
 
-    // Handle static ResolvedTrack route (normalizePage also copies, so the
-    // config object itself is never handed out)
+    // normalizePage also copies, so the config object itself is never handed out
     if (route.browseStatic) {
       return normalizePage(route.browseStatic)
     }
 
-    // Handle request config-based route via the layered request → browse → route
-    // chain (matches native's resolveRouteEntry → resolveFromConfig).
     if (route.browseConfig) {
-      try {
-        return normalizePage(
-          await this.resolveFromConfig(
-            this._configuration.browse,
-            route.browseConfig,
-            path,
-            routeParams
-          )
+      return normalizePage(
+        await this.resolveFromConfig(
+          this._configuration.browse,
+          route.browseConfig,
+          path,
+          routeParams
         )
-      } catch (error: unknown) {
-        console.error(`Failed to resolve ${errorContext}:`, error)
-        this.handleNavigationError(error, path)
-        return undefined
-      }
+      )
     }
 
     return undefined
@@ -543,48 +547,58 @@ export class BrowserManager {
   async resolvedRequestConfig(): Promise<
     TransformableRequestConfig | undefined
   > {
-    await this.ensureLayersResolved()
-    return this._resolvedRequest
+    return this.requestLayer.value(async () => {
+      const { requestResolver, request } = this._configuration
+      return requestResolver ? runCallback(() => requestResolver()) : request
+    })
   }
 
   /**
-   * Ensures the request/browse layer configs are resolved for the current
-   * generation. Any present resolver is invoked once per generation and the
-   * result cached; a static config (no resolver) passes through unchanged.
+   * {@link resolvedRequestConfig} for media and artwork, where a failing
+   * resolver costs only its own layer: `undefined` once it rejects. Mirrors
+   * Android's `resolvedRequestConfigOrNull`.
    */
-  private async ensureLayersResolved(): Promise<void> {
-    if (this._resolvedLayerGeneration === this._layerGeneration) return
-    // Reuse an in-flight resolution for the same generation so concurrent
-    // navigations (e.g. config-set's initial navigate overlapping an explicit
-    // navigatePath) don't each invoke the resolver.
-    if (this._layerResolution?.generation === this._layerGeneration) {
-      return this._layerResolution.promise
+  async resolvedRequestConfigOrNone(
+    what: string
+  ): Promise<TransformableRequestConfig | undefined> {
+    try {
+      return await this.resolvedRequestConfig()
+    } catch (e) {
+      console.error(`Failed to resolve the request layer for ${what}`, e)
+      return undefined
     }
-    const generation = this._layerGeneration
-    const promise = (async () => {
-      const cfg = this._configuration
-      const resolvedRequest = cfg.requestResolver
-        ? await cfg.requestResolver()
-        : cfg.request
-      const resolvedBrowse = cfg.browseResolver
-        ? await cfg.browseResolver()
-        : cfg.browse
-      // Only commit if no newer generation superseded us mid-resolution.
-      if (this._layerGeneration === generation) {
-        this._resolvedRequest = resolvedRequest
-        this._resolvedBrowse = resolvedBrowse
-        this._resolvedLayerGeneration = generation
-      }
-    })().catch((err) => {
-      // A failed resolution must not wedge the generation — clear the in-flight
-      // cache so the next navigation retries (e.g. a transient async resolver error).
-      if (this._layerResolution?.generation === generation) {
-        this._layerResolution = undefined
-      }
-      throw err
+  }
+
+  /**
+   * `track`'s artwork through the resolved request layer and `artworkConfig`,
+   * else the `artwork` config.
+   */
+  async resolveArtworkSource(
+    track: Track,
+    imageContext?: ImageContext,
+    artworkConfig: ArtworkRequestConfig | undefined = this._configuration
+      .artwork
+  ): Promise<ImageSource | undefined> {
+    return RequestConfigBuilder.resolveArtworkSourceAsync(
+      track,
+      await this.resolvedRequestConfigOrNone('artwork'),
+      artworkConfig,
+      imageContext
+    )
+  }
+
+  private invalidateLayers(): void {
+    this.requestLayer.invalidate()
+    this.browseLayer.invalidate()
+  }
+
+  private resolvedBrowseConfig(): Promise<
+    TransformableRequestConfig | undefined
+  > {
+    return this.browseLayer.value(async () => {
+      const { browseResolver, browse } = this._configuration
+      return browseResolver ? runCallback(() => browseResolver()) : browse
     })
-    this._layerResolution = { generation, promise }
-    return promise
   }
 
   /**
@@ -602,41 +616,78 @@ export class BrowserManager {
     path: string,
     params: Record<string, string>
   ): Promise<ResolvedTrack> {
-    await this.ensureLayersResolved()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path },
-      [
-        this._resolvedRequest,
-        // fall back to the route's kind config when no browse layer is configured
-        this._resolvedBrowse ?? kindConfig,
-        routeConfig
-      ],
-      params
+    const request = await this.resolvedRequestConfig()
+    const browse = await this.resolvedBrowseConfig()
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path },
+        [
+          request,
+          // fall back to the route's kind config when no browse layer is configured
+          browse ?? kindConfig,
+          routeConfig
+        ],
+        params
+      )
     )
-    const response = await this.httpClient.executeRequest(merged)
-    return assertBrowsePageShape(response, path)
+    return this.httpClient.executeRequest(merged, (body) =>
+      assertBrowsePageShape(body, path)
+    )
   }
 
   /**
-   * Fetches search results from a `searchConfig` via the layered
-   * `request → search` chain (search is its own kind — no browse layer). The
-   * query params are seeded on the base so they survive both the static merge
-   * and a search `transform`. Shared by `resolveSearchContent` (navigating to a
-   * search path) and `SearchManager` (the voice/`search` API), so the ladder
-   * isn't duplicated. Errors propagate to the caller.
+   * Executes a search against the configured `__search__` route.
+   * Returns `undefined` when no `__search__` route is configured.
    */
-  async fetchSearchResults(
+  async executeSearch(params: SearchParams): Promise<Track[] | undefined> {
+    const searchRoute = this._configuration.routes?.find(
+      (r) => r.path === '__search__'
+    )
+    if (!searchRoute) {
+      return undefined
+    }
+
+    if (searchRoute.searchCallback) {
+      const searchCallback = searchRoute.searchCallback
+      return runCallback(() => searchCallback(params))
+    }
+
+    if (searchRoute.searchConfig) {
+      const searchQueryParams: Record<string, string> = { q: params.query }
+      if (params.mode) searchQueryParams.mode = params.mode
+      if (params.reference === 'my') searchQueryParams.reference = 'my'
+      if (params.genre) searchQueryParams.genre = params.genre
+      if (params.artist) searchQueryParams.artist = params.artist
+      if (params.album) searchQueryParams.album = params.album
+      if (params.title) searchQueryParams.title = params.title
+      if (params.playlist) searchQueryParams.playlist = params.playlist
+      return this.fetchSearchResults(
+        searchRoute.searchConfig,
+        searchQueryParams
+      )
+    }
+
+    return []
+  }
+
+  /**
+   * Fetches search results via the layered `request → search` chain (search is
+   * its own kind — no browse layer). Query params are seeded on the base so
+   * they survive both static merge and a search `transform`.
+   */
+  private async fetchSearchResults(
     searchConfig: TransformableRequestConfig,
     queryParams: Record<string, string>
   ): Promise<Track[]> {
-    await this.ensureLayersResolved()
-    const merged = await RequestConfigBuilder.applyLayers(
-      { path: searchConfig.path, query: queryParams },
-      [this._resolvedRequest, searchConfig],
-      queryParams
+    const request = await this.resolvedRequestConfig()
+    const merged = await fromCallback(() =>
+      RequestConfigBuilder.applyLayers(
+        { path: searchConfig.path, query: queryParams },
+        [request, searchConfig],
+        queryParams
+      )
     )
-    const response = await this.httpClient.executeRequest(merged)
-    return parseSearchResponse(response)
+    return this.httpClient.executeRequest(merged, parseSearchResponse)
   }
 
   /**
@@ -644,93 +695,67 @@ export class BrowserManager {
    * Like the native resolve pipelines, the returned page is canonical
    * sectioned shape — `children` sugar is normalized away at this seam.
    */
-  private async resolveContent(
-    path: string
-  ): Promise<ResolvedTrack | undefined> {
+  private async resolveContent(path: string): Promise<ResolvedTrack> {
     const routes = this._configuration.routes
+    let matched:
+      | { route: NativeRouteEntry; params: Record<string, string> }
+      | undefined
 
     if (routes && routes.length > 0) {
-      // Convert routes array to record for SimpleRouter
-      const routePatterns: Record<
-        string,
-        {
-          browseCallback?: (typeof routes)[0]['browseCallback']
-          browseConfig?: (typeof routes)[0]['browseConfig']
-          browseStatic?: (typeof routes)[0]['browseStatic']
-        }
-      > = {}
-
+      const routePatterns: Record<string, NativeRouteEntry> = {}
       for (const route of routes) {
-        // Skip special routes
-        if (route.path.startsWith('__')) continue
-
-        routePatterns[route.path] = {
-          browseCallback: route.browseCallback,
-          browseConfig: route.browseConfig,
-          browseStatic: route.browseStatic
+        if (!route.path.startsWith('__') && !(route.path in routePatterns)) {
+          routePatterns[route.path] = route
         }
       }
 
-      // Try to match route
       const match = this.router.findBestMatch(path, routePatterns)
       if (match) {
-        const [matchedPattern, routeMatch] = match
-        const matchedRoute = routes.find((r) => r.path === matchedPattern)
-        if (matchedRoute) {
-          return this.resolveRouteContent(
-            matchedRoute,
-            path,
-            routeMatch.params,
-            'Route'
-          )
+        matched = {
+          route: routePatterns[match[0]]!,
+          params: match[1].params
+        }
+      } else {
+        const defaultRoute = routes.find((r) => r.path === '__default__')
+        if (defaultRoute) {
+          matched = { route: defaultRoute, params: { path } }
         }
       }
-
-      // Fall back to the custom __default__ route ('*') if configured
-      const defaultRoute = routes.find((r) => r.path === '__default__')
-      if (defaultRoute) {
-        return this.resolveRouteContent(
-          defaultRoute,
-          path,
-          { path },
-          'Default route'
-        )
-      }
     }
 
-    // Implicit default — no matching route, fetch the path via the layered
-    // request → browse chain. Only attempt this when there's something to fetch
-    // (a configured request or browse layer, static or resolver); otherwise
-    // there's no content.
-    if (
-      this._configuration.request ||
-      this._configuration.requestResolver ||
-      this._configuration.browse ||
-      this._configuration.browseResolver
+    if (matched) {
+      const content = await this.resolveRouteContent(
+        matched.route,
+        path,
+        matched.params
+      )
+      if (content) return content
+    } else if (
+      // Implicit default — no matching route, fetch the path via the layered
+      // request → browse chain.
+      this.hasBrowseLayer()
     ) {
-      try {
-        return normalizePage(
-          await this.resolveFromConfig(
-            this._configuration.browse,
-            undefined,
-            path,
-            { path }
-          )
+      return normalizePage(
+        await this.resolveFromConfig(
+          this._configuration.browse,
+          undefined,
+          path,
+          { path }
         )
-      } catch (error: unknown) {
-        console.error('Failed to resolve default browse content:', error)
-        this.handleNavigationError(error, path)
-        return undefined
-      }
+      )
     }
 
-    return undefined
+    throw Object.assign(new Error('Content not found'), {
+      code: 'content-not-found' satisfies NavigationErrorType
+    })
   }
 
   /**
-   * Queries tabs from the __tabs__ route.
+   * Queries tabs from the `__tabs__` route. Returns `[]` when the route has no
+   * source, and `undefined` when querying fails so the caller keeps prior tabs
+   * without setting a navigation error.
    */
-  private async queryTabs(): Promise<Track[]> {
+  private async queryTabs(): Promise<Track[] | undefined> {
     const tabsRoute = this._configuration.routes?.find(
       (r) => r.path === '__tabs__'
     )
@@ -738,32 +763,31 @@ export class BrowserManager {
       return []
     }
 
-    const result = await this.resolveRouteContent(tabsRoute, '/', {}, 'Tabs')
-    // Tabs are a flat list, not a page — a sectioned tabs source flattens.
-    const tabs = result ? flattenSections(result.sections) : []
+    try {
+      const result = await this.resolveRouteContent(tabsRoute, '/', {})
+      if (!result) {
+        return []
+      }
+      // Tabs are a flat list, not a page — a sectioned tabs source flattens.
+      const tabs = flattenSections(result.sections)
 
-    // Transform artwork URLs on tabs via the async resolver so the shared
-    // request layer (incl. its transform) applies, matching content/search.
-    // Gated per track inside the resolver, as on Android — see
-    // `transformArtworkForContent`.
-    const artworkConfig = this._configuration.artwork
-    // Resolved request layer (resolver or static), matching content/search.
-    await this.ensureLayersResolved()
-    const requestConfig = this._resolvedRequest
-    return Promise.all(
-      tabs.map(async (track) => {
-        const artworkSource =
-          await RequestConfigBuilder.resolveArtworkSourceAsync(
-            track,
-            requestConfig,
-            artworkConfig
-          )
-        if (artworkSource && !track.artworkSource) {
-          return { ...track, artworkSource }
-        }
-        return track
-      })
-    )
+      // Transform artwork URLs on tabs via the async resolver so the shared
+      // request layer (incl. its transform) applies, matching content/search.
+      // Gated per track inside the resolver, as on Android — see
+      // `transformArtworkForContent`.
+      return await Promise.all(
+        tabs.map(async (track) => {
+          const artworkSource = await this.resolveArtworkSource(track)
+          if (artworkSource && !track.artworkSource) {
+            return { ...track, artworkSource }
+          }
+          return track
+        })
+      )
+    } catch (error) {
+      console.error('Failed to query tabs:', error)
+      return undefined
+    }
   }
 
   /**
@@ -777,14 +801,51 @@ export class BrowserManager {
   }
 
   /**
+   * Whether a request or browse layer, static or resolver, can fetch a path
+   * that matches no route.
+   */
+  private hasBrowseLayer(): boolean {
+    return Boolean(
+      this._configuration.request ||
+      this._configuration.requestResolver ||
+      this._configuration.browse ||
+      this._configuration.browseResolver
+    )
+  }
+
+  /**
    * Expands a queue from a contextual URL.
    * Resolves the parent container to get all siblings.
    * Matches Android's BrowserManager.expandQueueFromContextualPath() behavior.
    *
+   * A `'path'`-queued section's child that its linked page does not queue
+   * queues its own section, on the page it was tapped on, which is then the
+   * queue's `sourcePath`; one the page disables throws
+   * `DisabledOnLinkedPageError` instead.
+   *
    * @param contextualPath The contextual path (format: /path?__trackId=trackSrc)
-   * @returns Object with tracks and selectedIndex, or undefined if expansion fails
+   * @returns The tracks, selectedIndex and source page, or undefined if expansion fails
    */
   async expandQueueFromContextualPath(
+    contextualPath: string
+  ): Promise<
+    { tracks: Track[]; selectedIndex: number; sourcePath: string } | undefined
+  > {
+    const linked = await this.expandScoped(contextualPath)
+    if (linked) {
+      return {
+        ...linked,
+        sourcePath: BrowserPathHelper.stripTrackId(contextualPath)
+      }
+    }
+    const origin = BrowserPathHelper.extractOrigin(contextualPath)
+    const fallback = origin && (await this.expandScoped(origin))
+    return origin && fallback
+      ? { ...fallback, sourcePath: BrowserPathHelper.stripTrackId(origin) }
+      : undefined
+  }
+
+  private async expandScoped(
     contextualPath: string
   ): Promise<{ tracks: Track[]; selectedIndex: number } | undefined> {
     const trackId = BrowserPathHelper.extractTrackId(contextualPath)
@@ -794,7 +855,7 @@ export class BrowserManager {
       // Resolve the parent container to get all siblings
       const parentPath = BrowserPathHelper.stripTrackId(contextualPath)
       const parentResolvedTrack = await this.resolveContent(parentPath)
-      const rawSections = parentResolvedTrack?.sections
+      const rawSections = parentResolvedTrack.sections
 
       if (!rawSections || rawSections.every((s) => s.children.length === 0)) {
         console.warn('Parent has no children, cannot expand queue')
@@ -808,9 +869,9 @@ export class BrowserManager {
       // Queue scope is the tapped section, not the whole page (ADR 0006).
       // The stamped flat index pins which section (and which copy) was
       // tapped when the same identity appears more than once; a stale index
-      // falls back to the first identity match. An identity that no longer
-      // appears on the page aborts the expansion — the caller falls back to
-      // the single track.
+      // falls back to the first section holding an enabled copy. An identity
+      // that no longer appears on the page aborts the expansion — the caller
+      // falls back to the single track.
       const tappedIndex = BrowserPathHelper.extractIndex(contextualPath)
       const scoped = sectionContaining(sections, trackId, tappedIndex)
       if (!scoped) {
@@ -826,6 +887,12 @@ export class BrowserManager {
       const isQueueable = (track: Track) =>
         track.src != null && track.disabled !== true
       const playableTracks = scoped.tracks.filter(isQueueable)
+      if (
+        scoped.onlyDisabled &&
+        BrowserPathHelper.extractOrigin(contextualPath)
+      ) {
+        throw new DisabledOnLinkedPageError(trackId)
+      }
 
       if (playableTracks.length === 0) {
         console.warn('Section has no playable tracks, cannot expand queue')
@@ -833,7 +900,7 @@ export class BrowserManager {
       }
 
       // Selected position: the pinned copy when the stamp survived, else
-      // the first identity match.
+      // the first enabled identity match.
       let selectedIndex = -1
       if (scoped.tappedOffset !== undefined) {
         const tapped = scoped.tracks[scoped.tappedOffset]
@@ -865,6 +932,7 @@ export class BrowserManager {
       }
       return { tracks: playableTracks, selectedIndex }
     } catch (error) {
+      if (error instanceof DisabledOnLinkedPageError) throw error
       console.error(
         `Error expanding queue from contextual path: ${contextualPath}`,
         error
@@ -882,14 +950,21 @@ export class BrowserManager {
    * @param startIndex The starting index
    * @param startPositionMs The starting position in milliseconds
    * @param searchQuery Optional search query that generated these tracks
-   * @returns Object with expanded tracks and starting index
+   * @returns Object with expanded tracks and starting index, and the parent
+   *   path the queue was expanded from, which the caller records as
+   *   {@link queueSourcePath} when it applies the queue
    */
   async resolveMediaItemsForPlayback(
     tracks: Track[],
     startIndex: number,
     startPositionMs: number,
     searchQuery?: string
-  ): Promise<{ tracks: Track[]; startIndex: number; startPositionMs: number }> {
+  ): Promise<{
+    tracks: Track[]
+    startIndex: number
+    startPositionMs: number
+    sourcePath?: string
+  }> {
     // Single track: check for search context or contextual path
     if (tracks.length === 1) {
       const track = assertedNotNullish(tracks[0])
@@ -933,16 +1008,14 @@ export class BrowserManager {
       // This matches Android where MediaSessionCallback handles the optimization before calling
       // BrowserManager.resolveMediaItemsForPlayback.
       if (trackPath && BrowserPathHelper.isContextual(trackPath)) {
-        const parentPath = BrowserPathHelper.stripTrackId(trackPath)
         const expanded = await this.expandQueueFromContextualPath(trackPath)
 
         if (expanded) {
-          // Store source path for optimization by caller on next invocation
-          this._queueSourcePath = parentPath
           return {
             tracks: expanded.tracks,
             startIndex: expanded.selectedIndex,
-            startPositionMs
+            startPositionMs,
+            sourcePath: expanded.sourcePath
           }
         }
       }

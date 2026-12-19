@@ -8,6 +8,7 @@ struct TrackIdentityTests {
 
   @Test func blankIdFallsBackToSrc() {
     #expect(Track(id: "", src: "https://cdn.example/stream").identity == "https://cdn.example/stream")
+    #expect(Track(id: "  ", src: "https://cdn.example/stream").identity == "https://cdn.example/stream")
   }
 
   @Test func nilIdFallsBackToSrc() {

@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # Formats staged files and re-stages them: oxfmt for JS/TS/JSON/Markdown,
-# SwiftFormat for `ios/`, ktfmt for `android/`.
+# SwiftFormat for `ios/` and `Package.swift`, ktfmt for `android/`.
 #
 # This exists because the three format checks are required in CI but nothing
 # runs them locally, so a commit can look fine and fail on something as small as
@@ -15,7 +15,7 @@
 # ~0.7s, SwiftFormat is instant, ktfmt is ~4s behind a warm Gradle daemon. A
 # commit touching no Kotlin never waits for Gradle.
 #
-# Install: `yarn hooks:install` (runs from `prepare`, so after `yarn codegen` or `yarn build`).
+# Install: `yarn hooks:install` (also run by `yarn codegen`).
 # Skip once: `git commit --no-verify`.
 
 root=$(git rev-parse --show-toplevel) || exit 0
@@ -67,7 +67,10 @@ else
 fi
 
 # --- Swift --------------------------------------------------------------------
-swift_files=$(matching 'ios/*.swift')
+swift_files=$(
+  matching 'ios/*.swift'
+  matching 'Package.swift'
+)
 if [ -n "$swift_files" ]; then
   # The wrapper enforces the version pinned in mise.toml and explains itself on
   # stderr when the local swiftformat is missing or a different build — running
@@ -92,9 +95,13 @@ if [ -n "$(matching 'android/*.kt')" ]; then
   if [ -z "$ANDROID_HOME" ] && [ -z "$ANDROID_SDK_ROOT" ] && [ -d "$HOME/Library/Android/sdk" ]; then
     export ANDROID_HOME="$HOME/Library/Android/sdk"
   fi
+  if ! command -v java >/dev/null 2>&1 && [ -d "$HOME/.local/share/mise/shims" ]; then
+    PATH="$HOME/.local/share/mise/shims:$PATH"
+    export PATH
+  fi
   if [ -x "$gradlew" ]; then
     (cd apps/example-native/android && ./gradlew -q --build-cache \
-      :react-native-audio-browser:ktfmtFormat >/dev/null 2>&1) ||
+      :react-native-audio-browser:format >/dev/null 2>&1) ||
       echo "pre-commit: ktfmt failed, skipping; run \`yarn android:format\` (needs a JDK, \`yarn install\` and ANDROID_HOME)" >&2
   else
     echo "pre-commit: $gradlew missing, skipping ktfmt" >&2

@@ -72,9 +72,29 @@ public struct MediaIntentCriteria: Sendable {
     }
   }
 
-  /// Whole-word subset match in either direction, case- and diacritic-insensitive. Siri may
-  /// deliver only part of the name, so a partial match counts; a substring match would swallow
-  /// any query inside the app name and make one-word stations unreachable by voice.
+  /// What slot resolution hands back to Siri, separate from `INMediaItem` so it stays in the
+  /// SwiftPM target.
+  struct ResolvedItem: Equatable, Sendable {
+    let title: String
+    let artist: String?
+
+    init(title: String, artist: String? = nil) {
+      self.title = title
+      self.artist = artist
+    }
+  }
+
+  /// The media item slot resolution passes back to Siri; nil when the intent needs none
+  /// (a resume, or a search with no query text such as "Play my favorites").
+  var resolvedItem: ResolvedItem? {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !isResume, !q.isEmpty else { return nil }
+    return ResolvedItem(title: q, artist: artist)
+  }
+
+  /// True when every word of `query` is a word of the app name, case- and diacritic-insensitive.
+  /// Siri may deliver only part of the name, so a partial match counts; a substring match would
+  /// swallow any query inside the app name and make one-word stations unreachable by voice.
   private static func queryMatchesAppName(_ query: String, appName: String?) -> Bool {
     guard let appName else { return false }
     let tokens: (String) -> Set<String> = {
@@ -86,6 +106,6 @@ public struct MediaIntentCriteria: Sendable {
     }
     let q = tokens(query), a = tokens(appName)
     guard !q.isEmpty, !a.isEmpty else { return false }
-    return q.isSubset(of: a) || a.isSubset(of: q)
+    return q.isSubset(of: a)
   }
 }
