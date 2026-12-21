@@ -1,3 +1,47 @@
+## [2.0.0-next.1](https://github.com/radio-garden/react-native-audio-browser/compare/v1.1.0...v2.0.0-next.1) (2026-12-21)
+
+### ⚠ BREAKING CHANGES
+
+* **android:** the react-native peer dependency is now >=0.80.0.
+
+### Features
+
+* **android:** add native PCM audio tap ([2d25c1d](https://github.com/radio-garden/react-native-audio-browser/commit/2d25c1d33825ba274044de97a7bb68b0cd4b0b64))
+* **android:** add native PCM audio tap ([#556](https://github.com/radio-garden/react-native-audio-browser/issues/556)) ([73a4507](https://github.com/radio-garden/react-native-audio-browser/commit/73a4507f0fd5c56a6046c554ef33271da0098b7d))
+
+### Bug Fixes
+
+* **android:** cancel headless task startup when destroyed early ([4fb202e](https://github.com/radio-garden/react-native-audio-browser/commit/4fb202e2df94fb7a1287b857e3928f3122b4d959))
+* **android:** create an equalizer effect only while the equalizer is on ([0ced550](https://github.com/radio-garden/react-native-audio-browser/commit/0ced550c5f19adfca90098f91cbf1eac0718d1af))
+* **android:** create, set and release the equalizer off the main thread ([043985c](https://github.com/radio-garden/react-native-audio-browser/commit/043985c7a464dddc2d158fb1d18298a90a5a9826))
+* **android:** hold equalizer values to the device, and keep it on through a refused session ([0083356](https://github.com/radio-garden/react-native-audio-browser/commit/008335632ce5adb34fc0dca40abf1bbd5fba0bac))
+* **android:** ignore levels that are not numbers, and create no effect before the device is described ([6b42671](https://github.com/radio-garden/react-native-audio-browser/commit/6b426717186d55ca21fd7ac181263f74859eae7d))
+* **android:** keep the equalizer's settings in its controller, and the effect write-only ([c71d96f](https://github.com/radio-garden/react-native-audio-browser/commit/c71d96f274ec879f596311fce2cd07aec5c4d018))
+* **android:** play locally when Cast fails to start ([cc16b3f](https://github.com/radio-garden/react-native-audio-browser/commit/cc16b3f01124417fd5e50435967f4b723dfc7273))
+* **android:** require React Native 0.80 or newer ([49cc4e7](https://github.com/radio-garden/react-native-audio-browser/commit/49cc4e74cfe47a153aed1cf3c8a4a75db9c013ae))
+* **android:** start Cast in a main-thread message of its own ([81b4825](https://github.com/radio-garden/react-native-audio-browser/commit/81b482542fa1d28fd8c3629a5d87171130176778))
+* **android:** start remote outputs' MediaRouter in a main-thread message of its own ([28cdcc4](https://github.com/radio-garden/react-native-audio-browser/commit/28cdcc42cc1f394bf013339291b23cd2c314483f))
+* **android:** start the headless task on the bridge too, from a plain service ([1bf49ad](https://github.com/radio-garden/react-native-audio-browser/commit/1bf49ad26c5c809ace0b6404aff9582eed512b4d))
+* **android:** start the headless task without React Native's wake lock ([3c02b61](https://github.com/radio-garden/react-native-audio-browser/commit/3c02b61940c45d7b938ea51baad367d60ba34f38))
+* **android:** start the headless task without React Native's wake lock ([#350](https://github.com/radio-garden/react-native-audio-browser/issues/350)) ([ce99cb4](https://github.com/radio-garden/react-native-audio-browser/commit/ce99cb4d28c14341ca84d2f7c01f56505d3773c1))
+* **android:** turn Sonos outputs on and off, and build their discovery, off the main thread ([fecdf68](https://github.com/radio-garden/react-native-audio-browser/commit/fecdf68fa3b25fef11be9f4bd01953eb008396d0))
+* **android:** wait on system audio and media-routing services off the main thread ([#561](https://github.com/radio-garden/react-native-audio-browser/issues/561)) ([67cf8b1](https://github.com/radio-garden/react-native-audio-browser/commit/67cf8b10251ebca7a733745dbfdf119808739de1))
+
+### Code Refactors
+
+* **android:** read the new phone player from the remote outputs provider ([7e06be2](https://github.com/radio-garden/react-native-audio-browser/commit/7e06be2aaac63de2d579b1afa13945b47913e33f))
+* **android:** report a remote player change through one callback ([8cdb200](https://github.com/radio-garden/react-native-audio-browser/commit/8cdb20008ebdaeda2cae13b38d365c4517c65c06))
+
+### Documentation
+
+* **android:** keep only the comments the code cannot say, and make them exact ([db1278e](https://github.com/radio-garden/react-native-audio-browser/commit/db1278e812a86030392f34e2622aa77800d17b16))
+* **android:** say the equalizer describes the device once for each player ([6aa9a22](https://github.com/radio-garden/react-native-audio-browser/commit/6aa9a223304f80e64fe03b5f9f9e043c7c3b8995))
+* **android:** state how the library waits on and asks the system, as canon ([c04f75f](https://github.com/radio-garden/react-native-audio-browser/commit/c04f75fde0940e1dcf4727ae36973e2ba680441b))
+
+### Other changes
+
+* sync main back to next [skip ci] ([11834ba](https://github.com/radio-garden/react-native-audio-browser/commit/11834bab8a1abe72466dd2a70815430ffd177e85))
+
 ## [1.1.0](https://github.com/radio-garden/react-native-audio-browser/compare/v1.0.1...v1.1.0) (2026-12-19)
 
 ### Features
