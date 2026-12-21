@@ -10,7 +10,8 @@ export type { EqualizerSettings }
 /**
  * Gets the current equalizer settings (Android only).
  * @returns Equalizer settings; undefined on iOS and web, and on Android before
- *   `setupPlayer` and until the player's audio session arrives
+ *   `setupPlayer` and until the device's equalizer is known: stored from an
+ *   earlier launch, or read at the first audio session
  */
 export function getEqualizerSettings(): EqualizerSettings | undefined {
   return nativeBrowser.getEqualizerSettings()
@@ -61,7 +62,8 @@ export const onEqualizerChanged =
 /**
  * Hook that returns the current equalizer settings and updates when they change (Android only).
  * @returns Current equalizer settings; undefined on iOS and web, and on
- *   Android before `setupPlayer` and until the player's audio session arrives
+ *   Android before `setupPlayer` and until the device's equalizer is known:
+ *   stored from an earlier launch, or read at the first audio session
  */
 export function useEqualizerSettings(): EqualizerSettings | undefined {
   return useNativeUpdatedValue(getEqualizerSettings, onEqualizerChanged)

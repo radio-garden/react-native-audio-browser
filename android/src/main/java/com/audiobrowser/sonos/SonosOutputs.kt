@@ -5,8 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.MainThread
+import androidx.annotation.VisibleForTesting
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import timber.log.Timber
 
 /**
@@ -35,13 +38,24 @@ internal object SonosOutputs {
 
   private var session: Session? = null
 
+  @VisibleForTesting
+  internal var componentThread: Executor =
+    Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "audiobrowser-sonos").apply { isDaemon = true }
+    }
+
   /**
-   * Enables or disables [SonosRouteProviderService]. The component state persists, so the system
-   * can bind the service before the app has set up its player. Disabling forgets the selected room.
+   * Enables or disables [SonosRouteProviderService] on [componentThread], in call order. The
+   * component state persists, so the system can bind the service before the app has set up its
+   * player. Disabling forgets the selected room before it returns.
    */
   @MainThread
   fun setEnabled(context: Context, enabled: Boolean) {
     if (!enabled) selected?.let(::unselect)
+    componentThread.execute { setComponentEnabled(context, enabled) }
+  }
+
+  private fun setComponentEnabled(context: Context, enabled: Boolean) {
     if (enabled && !canHoldMulticastLock(context)) {
       Timber.w(
         "Sonos: the app's manifest doesn't declare CHANGE_WIFI_MULTICAST_STATE, so Sonos discovery runs without a multicast lock and can miss rooms"

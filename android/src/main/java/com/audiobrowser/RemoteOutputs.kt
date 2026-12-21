@@ -61,6 +61,8 @@ object RemoteOutputs {
   // category's routes, as the app's discovery preference empties on the next GC.
   private var router: MediaRouter? = null
 
+  private var pendingStart: Runnable? = null
+
   @VisibleForTesting
   internal var mediaRouterProvider: (Context) -> MediaRouter = { context ->
     MediaRouter.getInstance(context.applicationContext)
@@ -97,7 +99,8 @@ object RemoteOutputs {
 
   /**
    * Turns remote outputs on or off, and with them the routes of each control category in [types],
-   * reported as its output type. Idempotent.
+   * reported as its output type. Idempotent. The router starts in a main-thread message after this
+   * call returns.
    */
   @MainThread
   internal fun setEnabled(context: Context, enabled: Boolean, types: Map<String, OutputType>) {
@@ -108,7 +111,7 @@ object RemoteOutputs {
       selector = selectorFor(types)
       router?.let(::listen)
     }
-    if (enabled) start(context)
+    if (enabled) scheduleStart(context)
   }
 
   private fun selectorFor(types: Map<String, OutputType>) =
@@ -126,8 +129,19 @@ object RemoteOutputs {
     listeners.remove(listener)
   }
 
+  // Its own main-thread message: building the router waits on the audio service, which a busy
+  // device answers slowly.
+  private fun scheduleStart(context: Context) {
+    if (router != null || pendingStart != null || !OutputSwitcher.isSupported()) return
+    val start = Runnable {
+      pendingStart = null
+      start(context)
+    }
+    pendingStart = start
+    mainHandler.post(start)
+  }
+
   private fun start(context: Context) {
-    if (router != null || !OutputSwitcher.isSupported()) return
     warnWithoutTransferReceiver(context)
     val router = mediaRouterProvider(context)
     this.router = router
@@ -142,6 +156,8 @@ object RemoteOutputs {
   }
 
   private fun stop() {
+    pendingStart?.let(mainHandler::removeCallbacks)
+    pendingStart = null
     val router = router ?: return
     router.removeCallback(callback)
     SonosOutputs.removeListener(onSonosSelectionChanged)

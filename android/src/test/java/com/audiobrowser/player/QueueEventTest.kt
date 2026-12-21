@@ -49,9 +49,10 @@ abstract class QueueEventTest {
   @Before
   fun setUp() {
     player.setup(PlayerSetupOptions(remoteOutputs = remoteOutputs))
-    assertEquals(remoteOutputs != null, player.sessionPlayer is RemoteSwitchingPlayer)
     session = MediaSession.Builder(app, player.sessionPlayer).build()
     player.setMediaSession(session)
+    idle()
+    assertEquals(remoteOutputs != null, player.sessionPlayer is RemoteSwitchingPlayer)
     player.applyOptions(
       PlayerUpdateOptions().let { it.copy(capabilities = it.capabilities.copy(favorite = true)) }
     )

@@ -33,6 +33,7 @@ import com.audiobrowser.extension.clampedVolume
 import com.audiobrowser.extension.identity
 import com.audiobrowser.extension.msToSeconds
 import com.audiobrowser.model.EngineOptionsStore
+import com.audiobrowser.model.EqualizerDescriptionStore
 import com.audiobrowser.model.PlayerSetupOptions
 import com.audiobrowser.model.PlayerUpdateOptions
 import com.audiobrowser.model.RetryPolicy
@@ -162,7 +163,11 @@ internal constructor(
   private lateinit var mediaSession: MediaSession
   val networkMonitor: NetworkConnectivityMonitor = NetworkConnectivityMonitor(context)
   internal val equalizer =
-    EqualizerController(onSettingsChanged = { settings -> callbacks?.onEqualizerChanged(settings) })
+    EqualizerController(
+      onSettingsChanged = { settings -> callbacks?.onEqualizerChanged(settings) },
+      loadDescription = { EqualizerDescriptionStore.load(context) },
+      saveDescription = { EqualizerDescriptionStore.save(context, it) },
+    )
   private val mediaSessionCallback =
     MediaSessionCallback(this, searchAvailable = SearchOfferStore.lastHasSearch(context))
   internal val playbackStateStore = PlaybackStateStore(this)
@@ -195,11 +200,13 @@ internal constructor(
   private val remoteOutputs =
     RemoteOutputsController(
       context,
+      { exoPlayer },
       ::resolveRemoteUrls,
       castRemote,
       sonosRemote,
       remoteResolveContext,
       localHeld = { retryLoop?.reconnecting == true },
+      onPlayerChanged = ::attachSessionPlayer,
     )
 
   internal val localEngine =
@@ -652,7 +659,7 @@ internal constructor(
       }
 
     setupEngine(setupOptions)
-    if (remoteOutputs.apply(setupOptions.remoteOutputs, exoPlayer)) attachSessionPlayer()
+    remoteOutputs.apply(setupOptions.remoteOutputs)
   }
 
   private fun setupEngine(setupOptions: PlayerSetupOptions) {
@@ -741,7 +748,7 @@ internal constructor(
     retryLoop?.suspend()
     // Before the listener and the session are attached, so neither hears the playback replayed.
     carried?.restoreTo(exoPlayer)
-    remoteOutputs.setLocal(exoPlayer)
+    remoteOutputs.localChanged()
     keepSessionAliveOnError = setupOptions.keepSessionAliveOnError
 
     if (isInitialSetup) playerListener = PlayerListener(this)
@@ -754,7 +761,7 @@ internal constructor(
 
     if (isInitialSetup) {
       callbacks?.onPlaybackChanged(Playback(PlaybackState.NONE, null))
-      equalizer.initialize(exoPlayer.audioSessionId)
+      equalizer.onAudioSessionChanged(exoPlayer.audioSessionId)
     } else if (localEngine.isActive) {
       // No listener heard the restore. Its prepare() leaves the engine buffering; an unprepared one
       // keeps its state. While remote, the receiver plays on unchanged.

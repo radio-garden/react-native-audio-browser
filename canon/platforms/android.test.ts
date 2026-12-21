@@ -37,6 +37,13 @@ android('BridgeSnapshotTest › progress volume and rate refresh without progres
 android('NavigateTrackTest › a track whose contextual path does not expand plays alone', () => {})
 
 /**
+ * android/src/test/java/com/audiobrowser/RemoteOutputsDiscoveryTest.kt
+ *
+ * @canon spec-the-media-router-starts-in-a-message-of-its-own
+ */
+android('RemoteOutputsDiscoveryTest › the router starts in a main-thread message of its own after enabling', () => {})
+
+/**
  * android/src/test/java/com/audiobrowser/ServiceBindingTest.kt
  *
  * @canon spec-a-refused-service-bind-is-tried-again-until-one-holds
@@ -427,6 +434,69 @@ android('ControllerPickHandBackTest › a move by the app after a car\'s pick co
  * @canon spec-the-apps-queue-change-after-a-pick-stands
  */
 android('ControllerPickHandBackTest › a new queue from the app after a car\'s play from another list completes stands', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-the-launch-creates-no-equalizer-effect
+ */
+android('EqualizerControllerTest › with a stored description, the launch creates no effect and answers from it', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-an-undescribed-device-is-described-once
+ */
+android('EqualizerControllerTest › without a stored description, one effect describes the device, then is released', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-the-launch-creates-no-equalizer-effect
+ */
+android('EqualizerControllerTest › a preset chosen while off reports its levels and creates nothing', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-the-launch-creates-no-equalizer-effect
+ */
+android('EqualizerControllerTest › levels set while off report no preset and create nothing', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-turning-the-equalizer-on-creates-its-effect-and-off-releases-it
+ */
+android('EqualizerControllerTest › enabling creates the effect with the values chosen while off', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-turning-the-equalizer-on-creates-its-effect-and-off-releases-it
+ */
+android('EqualizerControllerTest › disabling releases the effect and keeps its values for the next one', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-an-equalizer-effect-is-created-set-and-released-off-the-main-thread
+ */
+android('EqualizerControllerTest › effects are created, set and released on the worker, not the caller', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-the-equalizer-description-loads-off-the-main-thread
+ */
+android('EqualizerControllerTest › the description is loaded on the worker', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/player/EqualizerControllerTest.kt
+ *
+ * @canon spec-an-undescribed-device-is-described-once
+ */
+android('EqualizerControllerTest › a device that cannot be described is asked once', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/player/MediaUrlReloadTest.kt
@@ -862,9 +932,30 @@ android('TappedListQueueTest › tapping the second copy of a duplicate track wi
 /**
  * android/src/test/java/com/audiobrowser/remote/RemoteOutputsControllerTest.kt
  *
+ * @canon spec-cast-starts-in-a-message-of-its-own
+ */
+android('RemoteOutputsControllerTest › Cast starts in a main-thread message of its own, and builds the switch there', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/remote/RemoteOutputsControllerTest.kt
+ *
  * @canon spec-a-refused-cast-setup-plays-without-cast
  */
 android('RemoteOutputsControllerTest › a Cast remote the system refuses leaves Cast off and the other outputs on', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-the-sonos-provider-is-turned-on-and-off-on-its-own-thread
+ */
+android('SonosRoutesTest › enabling and disabling reach the package manager on the component thread', () => {})
+
+/**
+ * android/src/test/java/com/audiobrowser/sonos/SonosRoutesTest.kt
+ *
+ * @canon spec-the-sonos-provider-builds-its-discovery-at-its-first-scan
+ */
+android('SonosRoutesTest › a provider builds its discoverer at its first scan, off the main thread', () => {})
 
 /**
  * android/src/test/java/com/audiobrowser/sonos/SystemRoutingControllerIdTest.kt
@@ -956,6 +1047,13 @@ android('NetworkConnectivityMonitorRefusedTest › stops without unregistering a
  * @canon spec-a-refused-volume-receiver-reports-no-volume-changes
  */
 android('SystemVolumeMonitorTest › a receiver the system refuses leaves volume events off, and destroy unregisters nothing', () => {})
+
+/**
+ * android/src/testCast/java/com/audiobrowser/cast/CreateCastRemoteTest.kt
+ *
+ * @canon spec-a-cast-that-fails-to-start-leaves-playback-on-the-phone
+ */
+android('CreateCastRemoteTest › a Cast that fails to start leaves playback local', () => {})
 
 /**
  * android/src/testCast/java/com/audiobrowser/cast/DefaultNetworkWatchTest.kt
