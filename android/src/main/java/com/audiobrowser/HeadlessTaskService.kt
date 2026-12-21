@@ -13,6 +13,7 @@ import com.facebook.react.internal.featureflags.ReactNativeNewArchitectureFeatur
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.jstasks.HeadlessJsTaskEventListener
+import java.lang.ref.WeakReference
 import timber.log.Timber
 
 /**
@@ -26,11 +27,13 @@ class HeadlessTaskService : Service(), HeadlessJsTaskEventListener {
   }
 
   private val binder = LocalBinder()
-  private var taskContext: HeadlessJsTaskContext? = null
+  private var destroyed = false
+  private var removeInitListener: (() -> Unit)? = null
+  private var taskContext: WeakReference<HeadlessJsTaskContext>? = null
 
   override fun onBind(intent: Intent): IBinder {
     Timber.d("starting headless task")
-    startTask()
+    if (!destroyed) startTask()
     return binder
   }
 
@@ -45,37 +48,51 @@ class HeadlessTaskService : Service(), HeadlessJsTaskEventListener {
         startTaskOn(it)
         return
       }
-      host.addReactInstanceEventListener(
-        object : ReactInstanceEventListener {
-          override fun onReactContextInitialized(context: ReactContext) {
-            startTaskOn(context)
-            host.removeReactInstanceEventListener(this)
-          }
-        }
+      awaitContext(
+        addListener = host::addReactInstanceEventListener,
+        removeListener = host::removeReactInstanceEventListener,
+        start = host::start,
       )
-      host.start()
     } else {
       val manager = app.reactNativeHost.reactInstanceManager
       manager.currentReactContext?.let {
         startTaskOn(it)
         return
       }
-      manager.addReactInstanceEventListener(
-        object : ReactInstanceEventListener {
-          override fun onReactContextInitialized(context: ReactContext) {
-            startTaskOn(context)
-            manager.removeReactInstanceEventListener(this)
-          }
-        }
+      awaitContext(
+        addListener = manager::addReactInstanceEventListener,
+        removeListener = manager::removeReactInstanceEventListener,
+        start = manager::createReactContextInBackground,
       )
-      manager.createReactContextInBackground()
     }
   }
 
+  private fun awaitContext(
+    addListener: (ReactInstanceEventListener) -> Unit,
+    removeListener: (ReactInstanceEventListener) -> Unit,
+    start: () -> Unit,
+  ) {
+    val listener =
+      object : ReactInstanceEventListener {
+        override fun onReactContextInitialized(context: ReactContext) {
+          removeInitListener = null
+          removeListener(this)
+          if (destroyed) return
+          startTaskOn(context)
+        }
+      }
+    removeInitListener = { removeListener(listener) }
+    addListener(listener)
+    start()
+  }
+
   private fun startTaskOn(context: ReactContext) {
-    val taskContext = HeadlessJsTaskContext.getInstance(context).also { this.taskContext = it }
+    if (destroyed) return
+    val taskContext = HeadlessJsTaskContext.getInstance(context)
+    this.taskContext = WeakReference(taskContext)
     taskContext.addTaskEventListener(this)
     UiThreadUtil.runOnUiThread {
+      if (destroyed) return@runOnUiThread
       taskContext.startTask(
         HeadlessJsTaskConfig(
           TASK_KEY,
@@ -89,7 +106,11 @@ class HeadlessTaskService : Service(), HeadlessJsTaskEventListener {
 
   override fun onDestroy() {
     Timber.d("onDestroy")
-    taskContext?.removeTaskEventListener(this)
+    destroyed = true
+    removeInitListener?.invoke()
+    removeInitListener = null
+    taskContext?.get()?.removeTaskEventListener(this)
+    taskContext = null
     super.onDestroy()
   }
 

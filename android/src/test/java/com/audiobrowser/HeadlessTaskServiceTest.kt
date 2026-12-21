@@ -14,9 +14,12 @@ import com.facebook.react.bridge.JavaOnlyMap
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.common.LifecycleState
 import com.facebook.react.internal.featureflags.ReactNativeNewArchitectureFeatureFlags
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import com.facebook.react.jstasks.HeadlessJsTaskEventListener
 import com.facebook.react.modules.appregistry.AppRegistry
 import org.junit.After
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +30,7 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -111,7 +115,7 @@ class HeadlessTaskServiceTest {
     controller.create().startCommand(0, 1)
     idle()
 
-    verify(appRegistry, never()).startHeadlessTask(1, TASK_KEY, taskData)
+    verifyNoInteractions(appRegistry)
     assertNull(ShadowPowerManager.getLatestWakeLock())
   }
 
@@ -133,13 +137,44 @@ class HeadlessTaskServiceTest {
 
     val listener = addedListener()
     verify(host).start()
-    verify(appRegistry, never()).startHeadlessTask(1, TASK_KEY, taskData)
+    verifyNoInteractions(appRegistry)
 
     listener.onReactContextInitialized(reactContext)
     idle()
 
     verify(appRegistry).startHeadlessTask(1, TASK_KEY, taskData)
     verify(host).removeReactInstanceEventListener(listener)
+  }
+
+  @Test
+  fun `destroying before the React context initializes removes the host listener and starts nothing`() {
+    controller.create().bind()
+    idle()
+
+    val listener = addedListener()
+    controller.destroy()
+
+    verify(host).removeReactInstanceEventListener(listener)
+
+    listener.onReactContextInitialized(reactContext)
+    idle()
+
+    verifyNoInteractions(appRegistry)
+    assertTrue(taskEventListeners().isEmpty())
+  }
+
+  @Test
+  fun `destroying before the posted task runs removes the task listener and starts nothing`() {
+    `when`(host.currentReactContext).thenReturn(reactContext)
+
+    // Call lifecycle hooks directly because ServiceController drains the main looper between calls.
+    val service = controller.create().get()
+    service.onBind(Intent())
+    service.onDestroy()
+    idle()
+
+    verifyNoInteractions(appRegistry)
+    assertTrue(taskEventListeners().isEmpty())
   }
 
   @Test
@@ -176,12 +211,40 @@ class HeadlessTaskServiceTest {
     assertNull(ShadowPowerManager.getLatestWakeLock())
   }
 
+  @Test
+  fun `with the bridge, destroying before the React context initializes removes the listener and starts nothing`() {
+    bridge()
+
+    controller.create().bind()
+    idle()
+
+    val listener = ArgumentCaptor.forClass(ReactInstanceEventListener::class.java)
+    verify(manager).addReactInstanceEventListener(listener.capture())
+    controller.destroy()
+
+    verify(manager).removeReactInstanceEventListener(listener.value)
+
+    listener.value.onReactContextInitialized(reactContext)
+    idle()
+
+    verifyNoInteractions(appRegistry)
+    assertTrue(taskEventListeners().isEmpty())
+  }
+
   // ArgumentCaptor.capture() passes null, which ReactHost's Kotlin parameter refuses.
   private fun addedListener(): ReactInstanceEventListener =
     mockingDetails(host)
       .invocations
       .single { it.method.name == "addReactInstanceEventListener" }
       .getArgument(0)
+
+  @Suppress("UNCHECKED_CAST")
+  private fun taskEventListeners(): Set<HeadlessJsTaskEventListener> {
+    val taskContext = HeadlessJsTaskContext.getInstance(reactContext)
+    val field = HeadlessJsTaskContext::class.java.getDeclaredField("headlessJsTaskEventListeners")
+    field.isAccessible = true
+    return field.get(taskContext) as Set<HeadlessJsTaskEventListener>
+  }
 
   private fun bridge() {
     architectureFlags
