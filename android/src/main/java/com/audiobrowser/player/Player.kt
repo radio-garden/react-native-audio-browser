@@ -42,6 +42,8 @@ import com.audiobrowser.remote.RemoteOutputsController
 import com.audiobrowser.remote.RemotePlayback
 import com.audiobrowser.remote.RemoteUrls
 import com.audiobrowser.sonos.SonosRemote
+import com.audiobrowser.tap.AudioTapHub
+import com.audiobrowser.tap.AudioTapProcessor
 import com.audiobrowser.util.ArtworkRoutes
 import com.audiobrowser.util.Automotive
 import com.audiobrowser.util.BrowserPathHelper
@@ -124,6 +126,7 @@ internal constructor(
   sonosRemote: (Context, CoroutineScope) -> RemotePlayback,
   private val browserRegistrationTimeout: Duration = 10.seconds,
   remoteResolveContext: CoroutineContext = Dispatchers.IO,
+  private val audioTapHub: AudioTapHub = AudioTapHub.shared,
 ) {
   constructor(context: Context) : this(context, ::createCastRemote, ::SonosRemote)
 
@@ -131,6 +134,11 @@ internal constructor(
     context: Context,
     browserRegistrationTimeout: Duration,
   ) : this(context, ::createCastRemote, ::SonosRemote, browserRegistrationTimeout)
+
+  internal constructor(
+    context: Context,
+    audioTapHub: AudioTapHub,
+  ) : this(context, ::createCastRemote, ::SonosRemote, audioTapHub = audioTapHub)
 
   val appKilledPlaybackBehavior: AppKilledPlaybackBehavior
     get() = options.appKilledPlaybackBehavior
@@ -184,6 +192,8 @@ internal constructor(
   /** The local engine. Rebuilt when the engine options change. */
   internal lateinit var exoPlayer: ExoPlayer
     private set
+
+  private lateinit var tap: AudioTapProcessor
 
   /**
    * What plays: [exoPlayer], or while a remote output is on, the remote-switching player around it.
@@ -627,6 +637,7 @@ internal constructor(
     } catch (e: Exception) {
       Timber.w(e, "Could not build the engine from the stored options; building the defaults")
       // A first build that failed past the engine's construction leaves that engine unreleased.
+      if (::tap.isInitialized) audioTapHub.unregister(tap)
       if (::exoPlayer.isInitialized) exoPlayer.release()
       setupEngine(PlayerSetupOptions())
       // The previous engine's cache not yet released: the app's options stay for the next start.
@@ -708,6 +719,7 @@ internal constructor(
 
     if (!isInitialSetup) {
       forwardingPlayer.removeListener(playerListener)
+      audioTapHub.unregister(tap)
       exoPlayer.release()
       Timber.Forest.d("Player cleanup completed")
     }
@@ -738,10 +750,20 @@ internal constructor(
         onLoadFailure = ::onLoadFailure,
         isCurrent = { it.mediaId == playingMediaId },
         resolveMediaConfig = { url, track -> browser?.getMediaRequestConfig(url, track) },
+        tapHub = audioTapHub,
       )
     loadControl = engine.loadControl
     mediaFactory = engine.mediaFactory
     exoPlayer = engine.exoPlayer
+    tap = engine.tap
+    val audioOffload = setupOptions.audioOffload
+    val registration =
+      audioTapHub.register(engine.tap) { demanded ->
+        setAudioOffload(engine.exoPlayer, audioOffload, tapped = demanded)
+      }
+    if (registration != null) {
+      setAudioOffload(engine.exoPlayer, audioOffload, tapped = registration.hasConsumers)
+    }
     exoPlayer.addListener(engineTrackChanges)
     // A reconnect the old loop held between connections: the engine is carried idle and unprepared.
     val heldIdle = retryLoop?.reconnecting == true && localEngine.isActive
@@ -1479,6 +1501,7 @@ internal constructor(
     automaticBufferManager?.detach()
     automaticBufferManager = null
     remoteOutputs.release()
+    if (::tap.isInitialized) audioTapHub.unregister(tap)
     exoPlayer.release()
     cache?.release()
     cache = null

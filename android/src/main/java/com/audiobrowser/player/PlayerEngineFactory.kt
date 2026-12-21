@@ -8,8 +8,13 @@ import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import com.audiobrowser.model.AudioOffloadOptions
 import com.audiobrowser.model.PlayerSetupOptions
+import com.audiobrowser.tap.AudioTapHub
+import com.audiobrowser.tap.AudioTapProcessor
 import com.audiobrowser.util.AndroidAudioContentTypeFactory
 import com.margelo.nitro.audiobrowser.AndroidPlayerWakeMode
 import com.margelo.nitro.audiobrowser.MediaRequestConfig
@@ -25,6 +30,7 @@ internal class PlayerEngine(
   val loadControl: DynamicLoadControl,
   val mediaFactory: MediaFactory,
   val exoPlayer: ExoPlayer,
+  val tap: AudioTapProcessor,
 )
 
 /**
@@ -53,8 +59,22 @@ internal fun buildPlayerEngine(
   onLoadFailure: (exception: IOException, inPlace: Boolean) -> Unit,
   isCurrent: (MediaItem) -> Boolean,
   resolveMediaConfig: (url: String, track: Track) -> MediaRequestConfig?,
+  tapHub: AudioTapHub = AudioTapHub.shared,
 ): PlayerEngine {
-  val renderer = DefaultRenderersFactory(context)
+  val tap = AudioTapProcessor(tapHub)
+  val renderer =
+    object : DefaultRenderersFactory(context) {
+      override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+      ): AudioSink =
+        DefaultAudioSink.Builder(context)
+          .setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+          .setAudioProcessors(arrayOf(tap))
+          .build()
+    }
   renderer.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
   val bandwidthMeter = DefaultBandwidthMeter.Builder(context).build()
@@ -97,7 +117,7 @@ internal fun buildPlayerEngine(
     throw e
   }
 
-  return PlayerEngine(loadControl, mediaFactory, exoPlayer)
+  return PlayerEngine(loadControl, mediaFactory, exoPlayer, tap)
 }
 
 private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
@@ -109,21 +129,29 @@ private fun configure(exoPlayer: ExoPlayer, options: PlayerSetupOptions) {
     true, // handle audio focus
   )
 
-  options.audioOffload?.let {
-    val audioOffloadPreferences =
-      TrackSelectionParameters.AudioOffloadPreferences.Builder()
-        .setAudioOffloadMode(
-          TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        )
-        .setIsGaplessSupportRequired(it.gaplessSupportRequired)
-        .setIsSpeedChangeSupportRequired(it.rateChangeSupportRequired)
-        .build()
-    // Assigning the field directly throws IllegalAccessError on ART, and mutating the getter's
-    // snapshot never reaches the selector: go through the builder.
-    exoPlayer.trackSelectionParameters =
-      exoPlayer.trackSelectionParameters
-        .buildUpon()
-        .setAudioOffloadPreferences(audioOffloadPreferences)
-        .build()
-  }
+  setAudioOffload(exoPlayer, options.audioOffload, tapped = false)
+}
+
+// Audio offload bypasses Media3's AudioProcessor pipeline, so tapping forces it off.
+internal fun audioOffloadPreferences(
+  offload: AudioOffloadOptions?,
+  tapped: Boolean,
+): TrackSelectionParameters.AudioOffloadPreferences =
+  if (offload == null || tapped) TrackSelectionParameters.AudioOffloadPreferences.DEFAULT
+  else
+    TrackSelectionParameters.AudioOffloadPreferences.Builder()
+      .setAudioOffloadMode(
+        TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+      )
+      .setIsGaplessSupportRequired(offload.gaplessSupportRequired)
+      .setIsSpeedChangeSupportRequired(offload.rateChangeSupportRequired)
+      .build()
+
+internal fun setAudioOffload(exoPlayer: ExoPlayer, offload: AudioOffloadOptions?, tapped: Boolean) {
+  val preferences = audioOffloadPreferences(offload, tapped)
+  if (exoPlayer.trackSelectionParameters.audioOffloadPreferences == preferences) return
+  // Assigning the field directly throws IllegalAccessError on ART, and mutating the getter's
+  // snapshot never reaches the selector: go through the builder.
+  exoPlayer.trackSelectionParameters =
+    exoPlayer.trackSelectionParameters.buildUpon().setAudioOffloadPreferences(preferences).build()
 }
