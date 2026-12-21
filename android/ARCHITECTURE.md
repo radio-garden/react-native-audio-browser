@@ -420,8 +420,9 @@ trust anchors, so they cannot weaken trust.
   `MediaLibrarySession`. Parses `MEDIA_PLAY_FROM_SEARCH` voice intents, applies app-killed behavior,
   binds `HeadlessTaskService`, and records battery warnings on
   `onForegroundServiceStartNotAllowedException`.
-- **HeadlessTaskService.kt**: `HeadlessJsTaskService` running the "AudioBrowser" JS task for background
-  execution; bound once at service startup.
+- **HeadlessTaskService.kt**: Plain `Service` implementing `HeadlessJsTaskEventListener` to run the
+  "AudioBrowser" JS task for background execution without taking React Native's headless-task wake
+  lock; bound once at service startup.
 
 ### Artwork Pipeline
 

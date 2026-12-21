@@ -1,55 +1,126 @@
 package com.audiobrowser
 
+import android.app.Service
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
-import com.facebook.react.HeadlessJsTaskService
+import com.facebook.react.ReactApplication
+import com.facebook.react.ReactInstanceEventListener
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.internal.featureflags.ReactNativeNewArchitectureFeatureFlags
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import com.facebook.react.jstasks.HeadlessJsTaskEventListener
+import java.lang.ref.WeakReference
 import timber.log.Timber
 
-/** Runs the JS headless task while [Service] holds its binding; binding starts the task. */
-class HeadlessTaskService : HeadlessJsTaskService() {
+/**
+ * Runs the JS headless task while [Service] holds its binding; binding starts the task. Unlike
+ * React Native's `HeadlessJsTaskService`, it takes no wake lock.
+ */
+class HeadlessTaskService : Service(), HeadlessJsTaskEventListener {
 
   inner class LocalBinder : Binder() {
     fun getService() = this@HeadlessTaskService
   }
 
   private val binder = LocalBinder()
-
-  override fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig {
-    Timber.d("creating task config")
-    return HeadlessJsTaskConfig(
-      "AudioBrowser",
-      Arguments.createMap(),
-      0, // No timeout
-      true, // Allowed while the app is in the foreground
-    )
-  }
+  private var destroyed = false
+  private var removeInitListener: (() -> Unit)? = null
+  private var taskContext: WeakReference<HeadlessJsTaskContext>? = null
 
   override fun onBind(intent: Intent): IBinder {
     Timber.d("starting headless task")
-    startTask(getTaskConfig(intent))
+    if (!destroyed) startTask()
     return binder
   }
 
-  override fun onCreate() {
-    Timber.d("onCreate")
-    super.onCreate()
+  /** Starts the task on the app's React context, starting React first when it has none. */
+  @Suppress("DEPRECATION")
+  private fun startTask() {
+    UiThreadUtil.assertOnUiThread()
+    val app = application as ReactApplication
+    if (ReactNativeNewArchitectureFeatureFlags.enableBridgelessArchitecture()) {
+      val host = checkNotNull(app.reactHost) { "ReactHost is not initialized" }
+      host.currentReactContext?.let {
+        startTaskOn(it)
+        return
+      }
+      awaitContext(
+        addListener = host::addReactInstanceEventListener,
+        removeListener = host::removeReactInstanceEventListener,
+        start = host::start,
+      )
+    } else {
+      val manager = app.reactNativeHost.reactInstanceManager
+      manager.currentReactContext?.let {
+        startTaskOn(it)
+        return
+      }
+      awaitContext(
+        addListener = manager::addReactInstanceEventListener,
+        removeListener = manager::removeReactInstanceEventListener,
+        start = manager::createReactContextInBackground,
+      )
+    }
+  }
+
+  private fun awaitContext(
+    addListener: (ReactInstanceEventListener) -> Unit,
+    removeListener: (ReactInstanceEventListener) -> Unit,
+    start: () -> Unit,
+  ) {
+    val listener =
+      object : ReactInstanceEventListener {
+        override fun onReactContextInitialized(context: ReactContext) {
+          removeInitListener = null
+          removeListener(this)
+          if (destroyed) return
+          startTaskOn(context)
+        }
+      }
+    removeInitListener = { removeListener(listener) }
+    addListener(listener)
+    start()
+  }
+
+  private fun startTaskOn(context: ReactContext) {
+    if (destroyed) return
+    val taskContext = HeadlessJsTaskContext.getInstance(context)
+    this.taskContext = WeakReference(taskContext)
+    taskContext.addTaskEventListener(this)
+    UiThreadUtil.runOnUiThread {
+      if (destroyed) return@runOnUiThread
+      taskContext.startTask(
+        HeadlessJsTaskConfig(
+          TASK_KEY,
+          Arguments.createMap(),
+          0, // No timeout
+          true, // Allowed while the app is in the foreground
+        )
+      )
+    }
   }
 
   override fun onDestroy() {
     Timber.d("onDestroy")
+    destroyed = true
+    removeInitListener?.invoke()
+    removeInitListener = null
+    taskContext?.get()?.removeTaskEventListener(this)
+    taskContext = null
     super.onDestroy()
   }
 
+  override fun onHeadlessJsTaskStart(taskId: Int) {}
+
   override fun onHeadlessJsTaskFinish(taskId: Int) {
     Timber.d("task finished: $taskId")
-    // Skips super, which stops the service once no task runs; it lives while Service binds it.
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    Timber.d("onStartCommand")
-    return super.onStartCommand(intent, flags, startId)
+  companion object {
+    const val TASK_KEY = "AudioBrowser"
   }
 }
