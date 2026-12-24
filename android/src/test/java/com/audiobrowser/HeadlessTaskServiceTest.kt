@@ -18,6 +18,7 @@ import com.facebook.react.jstasks.HeadlessJsTaskContext
 import com.facebook.react.jstasks.HeadlessJsTaskEventListener
 import com.facebook.react.modules.appregistry.AppRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -41,7 +42,11 @@ import org.robolectric.shadows.ShadowPowerManager
 
 @Suppress("DEPRECATION")
 internal class ReactHostApplication : Application(), ReactApplication {
-  override val reactHost: ReactHost = mock(ReactHost::class.java)
+  val host: ReactHost = mock(ReactHost::class.java)
+  var hostRead = false
+  override val reactHost: ReactHost
+    get() = host.also { hostRead = true }
+
   val reactInstanceManager: ReactInstanceManager = mock(ReactInstanceManager::class.java)
   override val reactNativeHost: ReactNativeHost =
     mock(ReactNativeHost::class.java).also {
@@ -54,7 +59,7 @@ internal class ReactHostApplication : Application(), ReactApplication {
 class HeadlessTaskServiceTest {
 
   private val app = RuntimeEnvironment.getApplication() as ReactHostApplication
-  private val host = app.reactHost
+  private val host = app.host
   private val manager = app.reactInstanceManager
   private val appRegistry = mock(AppRegistry::class.java)
   private val reactContext =
@@ -117,6 +122,22 @@ class HeadlessTaskServiceTest {
 
     verifyNoInteractions(appRegistry)
     assertNull(ShadowPowerManager.getLatestWakeLock())
+  }
+
+  @Test
+  fun `binding asks the app for its host before it reads the architecture flag`() {
+    var hostReadBeforeFlag: Boolean? = null
+    architectureFlags
+      .`when`<Boolean> { ReactNativeNewArchitectureFeatureFlags.enableBridgelessArchitecture() }
+      .thenAnswer {
+        hostReadBeforeFlag = hostReadBeforeFlag ?: app.hostRead
+        true
+      }
+
+    controller.create().bind()
+    idle()
+
+    assertEquals(true, hostReadBeforeFlag)
   }
 
   @Test
