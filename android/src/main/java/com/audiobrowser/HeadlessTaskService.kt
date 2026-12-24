@@ -42,8 +42,11 @@ class HeadlessTaskService : Service(), HeadlessJsTaskEventListener {
   private fun startTask() {
     UiThreadUtil.assertOnUiThread()
     val app = application as ReactApplication
+    // The host getter comes before the flag: an app may load React Native in it, and the flag
+    // reads through JNI.
+    val host = app.reactHost
     if (ReactNativeNewArchitectureFeatureFlags.enableBridgelessArchitecture()) {
-      val host = checkNotNull(app.reactHost) { "ReactHost is not initialized" }
+      checkNotNull(host) { "ReactHost is not initialized" }
       host.currentReactContext?.let {
         startTaskOn(it)
         return
